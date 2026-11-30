@@ -29,6 +29,7 @@ import {
   type BackendPreference,
 } from '../src/audio/offline/compare303/voices';
 import { setupRunners } from './compare-303/runners';
+import { openrb338ModeForModel } from '../src/audio-worklets/openrb338';
 import { float32Wav } from './compare-303/wav';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -178,7 +179,7 @@ async function main(): Promise<number> {
   const cases = await buildCases(args);
   if (!cases.length) throw new Error('no non-silent 303 patterns found');
 
-  const { runners, notes } = await setupRunners({
+  const { runners, notes, openrb338Live } = await setupRunners({
     root: ROOT,
     cacheDir: join(ROOT, 'node_modules/.cache/compare303'),
     openrbWasm: args.openrbWasm,
@@ -202,6 +203,8 @@ async function main(): Promise<number> {
 
   mkdirSync(join(args.out, 'svg'), { recursive: true });
   const results: CaseResult[] = [];
+  /** openrb voices through the worklet's live path vs the openrb338-wasm reference (#1730). */
+  const workletParity: Array<{ case: string; voice: string; bitExact: boolean; maxAbsDiff: number }> = [];
   for (const c of cases) {
     const t0 = Date.now();
     const result = await runCase(c, voices, runners, args.ref);
@@ -212,6 +215,18 @@ async function main(): Promise<number> {
       const dir = join(args.out, 'wav', fileSafe(c.id));
       mkdirSync(dir, { recursive: true });
       for (const r of result.results) writeFileSync(join(dir, `${r.voice.id}.wav`), float32Wav(r.signal, c.script.sampleRate));
+    }
+    for (const r of result.results) {
+      const mode = openrb338ModeForModel(r.voice.id);
+      if (!openrb338Live || r.voice.backend !== 'openrb338-wasm' || !mode) continue;
+      const live = openrb338Live(mode, c.script);
+      let maxAbsDiff = 0;
+      let bitExact = live.length === r.signal.length;
+      for (let i = 0; i < Math.min(live.length, r.signal.length); i++) {
+        if (!Object.is(live[i], r.signal[i])) bitExact = false;
+        maxAbsDiff = Math.max(maxAbsDiff, Math.abs(live[i] - r.signal[i]));
+      }
+      workletParity.push({ case: c.id, voice: r.voice.id, bitExact, maxAbsDiff });
     }
     console.log(`${c.id}: ${result.results.length} voices in ${Date.now() - t0} ms`);
   }
@@ -228,13 +243,22 @@ async function main(): Promise<number> {
     backendPreference: args.backend,
     referenceId: args.ref,
   };
-  writeFileSync(join(args.out, 'report.md'), renderMarkdown(results, settings, uniqueSkipped));
+  const parityLine = workletParity.length
+    ? `openrb worklet path vs openrb338-wasm: ${workletParity.filter((p) => p.bitExact).length}/${workletParity.length} renders bit-exact` +
+      ` (max |diff| ${Math.max(...workletParity.map((p) => p.maxAbsDiff)).toExponential(2)})`
+    : 'openrb worklet path: not checked (openrb338.wasm not available)';
+  console.log(`· ${parityLine}`);
+  writeFileSync(
+    join(args.out, 'report.md'),
+    `${renderMarkdown(results, settings, uniqueSkipped).trimEnd()}\n\n## Worklet path (#1730)\n\n${parityLine}\n`,
+  );
   writeFileSync(
     join(args.out, 'report.json'),
     JSON.stringify(
       {
         settings,
         notes,
+        workletParity,
         skipped: uniqueSkipped,
         summary: summarize(results),
         matrix: meanMatrix(results),

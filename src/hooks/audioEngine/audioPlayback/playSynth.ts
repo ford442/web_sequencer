@@ -221,7 +221,7 @@ export function createPlaySynth(
               ? noteParams.drive
               : params.drive || 0;
           refs.open303ManagerRef.current?.scheduleParamAtTime('bass2', 'setDrive', driveAmount, noteTime);
-          refs.open303ManagerRef.current?.noteOnBass2(engineMidi, velocity, noteTime);
+          refs.open303ManagerRef.current?.noteOnBass2(engineMidi, velocity, noteTime, i === 0 && slideFromFreq !== undefined);
 
           if (slideFromFreq === undefined) {
             refs.open303ManagerRef.current?.noteOffBass2(engineMidi, noteTime + noteDuration);
@@ -253,7 +253,7 @@ export function createPlaySynth(
               ? noteParams.drive
               : params.drive || 0;
           refs.open303ManagerRef.current?.scheduleParamAtTime('bass1', 'setDrive', driveAmount, noteTime);
-          refs.open303ManagerRef.current?.noteOnBass1(engineMidi, velocity, noteTime);
+          refs.open303ManagerRef.current?.noteOnBass1(engineMidi, velocity, noteTime, i === 0 && slideFromFreq !== undefined);
 
           if (slideFromFreq === undefined) {
             refs.open303ManagerRef.current?.noteOffBass1(engineMidi, noteTime + noteDuration);
@@ -277,7 +277,7 @@ export function createPlaySynth(
               ? noteParams.drive
               : params.drive || 0;
           refs.open303ManagerRef.current?.scheduleParamAtTime('lead303', 'setDrive', driveAmount, noteTime);
-          refs.open303ManagerRef.current?.noteOnLead303(engineMidi, velocity, noteTime);
+          refs.open303ManagerRef.current?.noteOnLead303(engineMidi, velocity, noteTime, i === 0 && slideFromFreq !== undefined);
 
           if (slideFromFreq === undefined) {
             refs.open303ManagerRef.current?.noteOffLead303(engineMidi, noteTime + noteDuration);

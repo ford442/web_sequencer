@@ -71,6 +71,8 @@ export const FilterControls: React.FC<FilterControlsProps> = memo(({
   const caps = FILTER_CAPABILITIES[source];
   const poles: FilterPoles = snapFilterToSource(source, { type }).poles;
 
+  // A plain function: it only feeds native buttons, and the React Compiler cannot
+  // keep a useCallback whose dependency was passed into snapFilterToSource above.
   // Plain function: it is only called from inline onClick arrows, so a useCallback memoized nothing.
   const pickSource = (next: FilterSource) => {
     const snapped = snapFilterToSource(next, { type });

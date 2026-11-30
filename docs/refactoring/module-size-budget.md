@@ -90,7 +90,6 @@ and a shrunk file to prove the ratchet bites both ways.
 
 | Lines | Module | Status |
 |-------|--------|--------|
-| 703 | `src/engines/Open303Oscillator.ts` | tracked follow-up — the `openrb338-unavailable` branch (#1537) tipped it over; split plan: move `attachStatusListener` + the high-fid / openrb fallback handlers into a sibling `open303StatusListener.ts` |
 | 1019 | `src/components/KnobGPUContext.ts` | un-triaged — behavioural, see "Two shapes" below; 975 → 1019 for per-material pipelines (#1581) — the cap shader itself lives in `knobCapShader.ts` |
 | 774 | `src/components/PhonemePainter.tsx` | un-triaged |
 | 901 | `src/components/appParts/RackNode.tsx` | justified exception — see split plan below |

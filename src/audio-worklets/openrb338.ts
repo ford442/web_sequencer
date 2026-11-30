@@ -16,11 +16,14 @@
 // output gitignored) and verified bit-exact against openrb-338 by
 // `pnpm run verify:openrb338`.
 //
-// This file is the contract that module must satisfy plus the detection the
-// 303 worklet uses. Until the module ships, `isOpenrb338ModuleBundled()` is
-// false and the worklet plays Stock Open303 for these voices, telling the
-// main thread (`openrb338-unavailable`). The persisted voice id is kept, so a
-// song saved today plays bit-exact once the module lands — no migration.
+// This file is the contract that module must satisfy plus the build-time
+// detection. Only a `HYPHON_OPENRB338=1` build bundles the module
+// (`isOpenrb338ModuleBundled()`); the main thread fetches it on the first
+// openrb voice and posts it to the 303 worklet (`init-openrb338`), which plays
+// it through open303/openrb338LiveVoice.ts. Without it the worklet plays Stock
+// Open303 for these voices and says why (`openrb338-unavailable`). The
+// persisted voice id is kept either way, so a song plays bit-exact in a build
+// that has the module — no migration.
 //
 // Worklet-safe: no DOM, no fetch (see src/audio-worklets/tsconfig.json).
 
@@ -39,16 +42,29 @@ export const OPENRB338_MODE_IDS: Readonly<Record<Openrb338Mode, number>> = {
     v2: 1,
 };
 
+/**
+ * NOTE_ON `a0` (an engine-defined arg of the voice-core record) that marks a
+ * slide into the note. The native 303 engines ignore it; the openrb voice
+ * glides on it (open303/openrb338LiveVoice.ts).
+ */
+export const OPENRB338_SLIDE_ARG = 1;
+
 /** ABI revision the worklet speaks. The module reports its own via `openrb303_abi_version`. */
 export const OPENRB338_ABI_VERSION = 1;
 
 /**
- * Whether this build bundles `openrb338.wasm`. Flipped (or replaced by a
- * build-time define) when the #1537 extraction lands. Kept a function so the
- * check site does not change when it becomes a runtime probe.
+ * Whether this build can load `openrb338.wasm`: a `HYPHON_OPENRB338=1` build
+ * (the GPL flavour, which bundles it) or a private build that names it with
+ * `VITE_OPENRB338_WASM_URL`. A build-time define (scripts/openrb338-flavour.mjs)
+ * that reaches the main thread and every worklet bundle; absent (false) under
+ * Vitest unless a test stubs it.
+ *
+ * True only says the module can be fetched. Whether it actually plays is a
+ * runtime answer: a fetch, compile or ABI failure still arrives as
+ * `openrb338-unavailable` (engines/openrb338Status.ts).
  */
 export function isOpenrb338ModuleBundled(): boolean {
-    return false;
+    return typeof __HYPHON_OPENRB338__ !== 'undefined' && __HYPHON_OPENRB338__ === true;
 }
 
 export function isOpenrb338Model(id: string | undefined): id is Openrb338ModelId {
@@ -109,7 +125,8 @@ export interface Openrb338Exports {
     openrb303_render(handle: number, frames: number): void;
 }
 
-const REQUIRED_EXPORTS: readonly (keyof Openrb338Exports)[] = [
+/** The functions ABI 1 requires (the main thread checks a compiled module against them). */
+export const OPENRB338_REQUIRED_EXPORTS: readonly Exclude<keyof Openrb338Exports, 'memory'>[] = [
     'openrb303_abi_version',
     'openrb303_create',
     'openrb303_destroy',
@@ -127,7 +144,7 @@ export function supportsOpenrb338(exports: unknown): exports is Openrb338Exports
     if (!exports || typeof exports !== 'object') return false;
     const x = exports as Record<string, unknown>;
     if (!(x.memory instanceof WebAssembly.Memory)) return false;
-    for (const name of REQUIRED_EXPORTS) {
+    for (const name of OPENRB338_REQUIRED_EXPORTS) {
         if (typeof x[name] !== 'function') return false;
     }
     try {
@@ -137,6 +154,6 @@ export function supportsOpenrb338(exports: unknown): exports is Openrb338Exports
     }
 }
 
-/** Why the voice cannot play bit-exact right now (the stub's only answer). */
+/** Why the voice cannot play bit-exact: the default build's answer (no module). */
 export const OPENRB338_UNAVAILABLE_REASON =
     'openrb-338 module (GPL-3.0-only, optional) is not bundled in this build — playing Stock Open303';

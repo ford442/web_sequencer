@@ -246,9 +246,9 @@ export class Open303Manager {
     /**
      * Trigger note on bass1
      */
-    noteOnBass1(midiNote: number, velocity: number = 100, audioTime?: number): void {
+    noteOnBass1(midiNote: number, velocity: number = 100, audioTime?: number, slide = false): void {
         if (this.bass1Ready && this.bass1) {
-            this.bass1.noteOn(midiNote, velocity, audioTime);
+            this.bass1.noteOn(midiNote, velocity, audioTime, slide);
         }
     }
 
@@ -264,9 +264,9 @@ export class Open303Manager {
     /**
      * Trigger note on bass2
      */
-    noteOnBass2(midiNote: number, velocity: number = 100, audioTime?: number): void {
+    noteOnBass2(midiNote: number, velocity: number = 100, audioTime?: number, slide = false): void {
         if (this.bass2Ready && this.bass2) {
-            this.bass2.noteOn(midiNote, velocity, audioTime);
+            this.bass2.noteOn(midiNote, velocity, audioTime, slide);
         }
     }
 
@@ -282,9 +282,9 @@ export class Open303Manager {
     /**
      * Trigger note on lead303 (partA / SYNTH A LEAD)
      */
-    noteOnLead303(midiNote: number, velocity: number = 100, audioTime?: number): void {
+    noteOnLead303(midiNote: number, velocity: number = 100, audioTime?: number, slide = false): void {
         if (this.lead303Ready && this.lead303) {
-            this.lead303.noteOn(midiNote, velocity, audioTime);
+            this.lead303.noteOn(midiNote, velocity, audioTime, slide);
         }
     }
 
