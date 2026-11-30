@@ -203,6 +203,45 @@ export function logFilterSourceRecovered(source: string): void {
 }
 
 /**
+ * A distortion source could not run (#1663): the note plays undistorted. Unlike a
+ * filter there is no equivalent to fall back to, so the report says what is lost.
+ */
+export function logDistortionSourceFallback(
+  requestedSource: string,
+  reason: string,
+  issueId = 'distortion-source',
+): void {
+  const detail = `distortion source "${requestedSource}" unavailable, playing without distortion (${reason})`;
+  console.warn(`[DistortionSourceFallback] ${detail}`);
+  try {
+    engineTelemetry.registerResolution('distortion', 'none', detail);
+    engineTelemetry.recordDegradation('distortion', true, detail);
+    engineDegradationStore.report({
+      id: issueId,
+      subsystem: 'distortion',
+      category: 'wasm',
+      message: `Distortion is off: the ${requestedSource} distortion is unavailable`,
+      reason: detail,
+      status: 'active',
+      activeBackend: 'none',
+      requestedBackend: requestedSource,
+      retryable: false,
+    });
+  } catch {
+    /* telemetry must never break audio */
+  }
+}
+
+/** A distortion source that had fallen back runs again. */
+export function logDistortionSourceRecovered(source: string): void {
+  try {
+    engineTelemetry.recordDegradation('distortion', false, `${source} distortion is running again`);
+  } catch {
+    /* telemetry must never break audio */
+  }
+}
+
+/**
  * Loud fallback signal: always logs a concrete reason to the console and
  * records it in engineTelemetry before any JS-voice fallback is used.
  */

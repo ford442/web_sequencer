@@ -262,6 +262,8 @@ const REQUIRED_WORKLET_PROCESSORS = [
   'dwgs-osc-processor',
   // The "WASM OSC filter" stage (#1663): selected filters have no other implementation to run.
   'wam-filter-processor',
+  // The "WASM OSC distortion" stage: the same module, a post-filter waveshaper node.
+  'wam-distortion-processor',
   // The "Rust filter" stage (#1672), in the same module as the rust-* oscillator.
   'rust-filter-processor',
   // The "C++ filter" stage (#1673), in the same module as the cpp-* oscillator.
