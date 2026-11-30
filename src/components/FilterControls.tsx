@@ -1,4 +1,4 @@
-import React, { memo, useCallback } from 'react';
+import React, { memo } from 'react';
 import type { FilterSource, FilterType, OscillatorType, SynthParams } from '../types';
 import {
   FILTER_SOURCES,
@@ -71,11 +71,12 @@ export const FilterControls: React.FC<FilterControlsProps> = memo(({
   const caps = FILTER_CAPABILITIES[source];
   const poles: FilterPoles = snapFilterToSource(source, { type }).poles;
 
-  const pickSource = useCallback((next: FilterSource) => {
+  // Plain function: it is only called from inline onClick arrows, so a useCallback memoized nothing.
+  const pickSource = (next: FilterSource) => {
     const snapped = snapFilterToSource(next, { type });
     logFilterSubstitutions(next, snapped.substitutions);
     onChange(snapped.type !== type ? { filterSource: next, filterType: snapped.type } : { filterSource: next });
-  }, [onChange, type]);
+  };
 
   if (oscType !== undefined && !VOICE_FILTER_OSC_TYPES.has(oscType)) return null;
 
