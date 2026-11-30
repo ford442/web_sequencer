@@ -119,8 +119,8 @@ describe.each(SOURCES)('the $source filter stage: bounce == live', ({ source, wa
         let diff = 0;
         let energy = 0;
         for (let i = 0; i < FRAMES; i++) {
-            diff += (offline[i]! - input[i]!) ** 2;
-            energy += offline[i]! ** 2;
+            diff += (offline[i] - input[i]) ** 2;
+            energy += offline[i] ** 2;
         }
         expect(diff).toBeGreaterThan(1e-3);
         expect(energy).toBeGreaterThan(1e-3);

@@ -54,7 +54,7 @@ function fakeKernel(opts: { maxFrames?: number; refuse?: (cutoff: number) => boo
         },
         process(input, output, offset, frames) {
             blocks.push([offset, frames]);
-            for (let k = 0; k < frames; k++) output[offset + k] = input[offset + k]! * gain;
+            for (let k = 0; k < frames; k++) output[offset + k] = input[offset + k] * gain;
         },
     };
     return { kernel, configures, blocks };
@@ -151,14 +151,14 @@ describe('acquireOfflineFilterKernel', () => {
     });
 
     it('a stage whose module cannot load → null with its reason', async () => {
-        setFilterStage('rust', stage(async () => ({ module: null, bytes: 0, reason: 'rust_osc.wasm fetch HTTP 404', unsupported: false })));
+        setFilterStage('rust', stage(() => Promise.resolve({ module: null, bytes: 0, reason: 'rust_osc.wasm fetch HTTP 404', unsupported: false })));
         expect(await acquireOfflineFilterKernel('rust', SR)).toBeNull();
         expect(JSON.stringify(engineDegradationStore.getIssue(filterSourceIssueId('rust')))).toMatch(/HTTP 404/);
     });
 
     it('a module that is not the kernel → null, said', async () => {
         const wrong = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
-        setFilterStage('cpp', stage(async () => ({ module: wrong, bytes: 8, reason: null, unsupported: false })));
+        setFilterStage('cpp', stage(() => Promise.resolve({ module: wrong, bytes: 8, reason: null, unsupported: false })));
         expect(await acquireOfflineFilterKernel('cpp', SR)).toBeNull();
         expect(JSON.stringify(engineDegradationStore.getIssue(filterSourceIssueId('cpp')))).toMatch(/cflt_/);
     });
@@ -271,7 +271,7 @@ describe('renderSynthToBuffer with a wasm filter stage', () => {
     );
 
     it('a wam-* host under a wasm stage is rendered open, as live (not filtered twice)', async () => {
-        const wasmEngine = { isReady: true, generate: vi.fn((..._args: unknown[]) => new Float32Array(10)) };
+        const wasmEngine = { isReady: true, generate: vi.fn<(...args: unknown[]) => Float32Array>(() => new Float32Array(10)) };
         const { kernel, configures } = fakeKernel();
         await bounce(synth({ waveform: 'wam-saw', filterSource: 'cpp' }), kernel, { wasmEngine });
         const open = hostFilterRequest({ filterCutoff: 1800, filterResonance: 5 }, { source: 'cpp', type: 'lp' }, SR);
@@ -280,14 +280,14 @@ describe('renderSynthToBuffer with a wasm filter stage', () => {
     });
 
     it('a wam-* host with the legacy native lowpass bounces as it always did (its table is the filter)', async () => {
-        const wasmEngine = { isReady: true, generate: vi.fn((..._args: unknown[]) => new Float32Array(10)) };
+        const wasmEngine = { isReady: true, generate: vi.fn<(...args: unknown[]) => Float32Array>(() => new Float32Array(10)) };
         const { first } = await bounce(synth({ waveform: 'wam-saw' }), null, { wasmEngine });
         expect(wasmEngine.generate).toHaveBeenCalledWith(220, 0.25, SR, 'saw', 1800, 5);
         expect(first.biquads).toHaveLength(0);
     });
 
     it('a wam-* host with a native band pass is opened and band-passed by the biquad, as live', async () => {
-        const wasmEngine = { isReady: true, generate: vi.fn((..._args: unknown[]) => new Float32Array(10)) };
+        const wasmEngine = { isReady: true, generate: vi.fn<(...args: unknown[]) => Float32Array>(() => new Float32Array(10)) };
         const { first } = await bounce(synth({ waveform: 'wam-saw', filterType: 'bp' }), null, { wasmEngine });
         expect(wasmEngine.generate.mock.calls[0][4]).toBe(maxFilterCutoff(SR));
         expect(first.biquads.map((b) => b.type)).toEqual(['bandpass']);
