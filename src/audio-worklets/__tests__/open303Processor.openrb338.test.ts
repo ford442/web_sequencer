@@ -221,7 +221,7 @@ describe('open303-processor openrb-338 voice (stub module)', () => {
     const [left, right] = renderBlock(voice, 0);
 
     // Rendered in pieces cut at 10, 40, 100 and 101.
-    expect(x.openrb303_render.mock.calls.map(([, n]) => n)).toEqual([10, 30, 60, 1, 27]);
+    expect(x.openrb303_render.mock.calls.map(([, n]) => n as number)).toEqual([10, 30, 60, 1, 27]);
     expect(x.openrb303_set_param).toHaveBeenCalledWith(1, PARAM.cutoff, expect.closeTo(0.4, 6));
     // The slide lands while 36 is held (the gate's note-off was dropped): legato, no note-off.
     expect(x.openrb303_note_on.mock.calls).toEqual([[1, 36, NORMAL_VELOCITY], [1, 43, ACCENT_VELOCITY]]);
@@ -251,7 +251,7 @@ describe('open303-processor openrb-338 voice (stub module)', () => {
     const limit = 8 * 48000;
     for (let frame = 0; frame < limit + 2 * BLOCK; frame += BLOCK) renderBlock(voice, frame);
     expect(x.openrb303_note_off).toHaveBeenCalledWith(1, 36);
-    const rendered = x.openrb303_render.mock.calls.map(([, n]) => n);
+    const rendered = x.openrb303_render.mock.calls.map(([, n]) => n as number);
     // The chunk boundary falls exactly on the limit.
     let total = 0;
     expect(rendered.some((n) => (total += n) === limit)).toBe(true);

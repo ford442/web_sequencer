@@ -40,7 +40,7 @@ function moduleExporting(names: readonly string[]): WebAssembly.Module {
     return new WebAssembly.Module(new Uint8Array(bytes));
 }
 
-const okResponse = () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(8) }) as unknown as Response;
+const okResponse = () => ({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }) as unknown as Response;
 
 beforeEach(() => resetOpenrbModuleCache());
 afterEach(() => vi.restoreAllMocks());
@@ -60,9 +60,9 @@ describe('loadOpenrb338Module', () => {
     });
 
     it('fetches and compiles once per page', async () => {
-        const fetchImpl = vi.fn(async () => okResponse());
+        const fetchImpl = vi.fn(() => Promise.resolve(okResponse()));
         const module = moduleExporting(['a']);
-        const compile = vi.fn(async () => module);
+        const compile = vi.fn(() => Promise.resolve(module));
         const first = await loadOpenrb338Module(URL, fetchImpl, compile);
         const second = await loadOpenrb338Module(URL, fetchImpl, compile);
         expect(first).toEqual({ ok: true, module, url: URL });
@@ -73,16 +73,14 @@ describe('loadOpenrb338Module', () => {
 
     it('reports a failed fetch', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
-        const result = await loadOpenrb338Module(URL, vi.fn(async () => ({ ok: false, status: 404 }) as Response));
+        const result = await loadOpenrb338Module(URL, vi.fn(() => Promise.resolve({ ok: false, status: 404 } as Response)));
         expect(result).toMatchObject({ ok: false, kind: 'fetch-failed' });
         expect(!result.ok && result.reason).toContain('HTTP 404');
     });
 
     it('reports a failed compile', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
-        const result = await loadOpenrb338Module(URL, vi.fn(async () => okResponse()), async () => {
-            throw new Error('bad magic');
-        });
+        const result = await loadOpenrb338Module(URL, vi.fn(() => Promise.resolve(okResponse())), () => Promise.reject(new Error('bad magic')));
         expect(result).toMatchObject({ ok: false, kind: 'compile-failed' });
         expect(!result.ok && result.reason).toContain('bad magic');
     });
@@ -91,18 +89,18 @@ describe('loadOpenrb338Module', () => {
 describe('loadOpenrb338VoiceModule', () => {
     it('passes a module with the voice exports', async () => {
         const module = moduleExporting(OPENRB338_REQUIRED_EXPORTS);
-        expect(await loadOpenrb338VoiceModule(async () => ({ ok: true, module, url: URL }))).toEqual({ module });
+        expect(await loadOpenrb338VoiceModule(() => Promise.resolve({ ok: true, module, url: URL }))).toEqual({ module });
     });
 
     it('refuses a module without them (e.g. a low-pass-only build)', async () => {
         const module = moduleExporting(['openrb_lp_version']);
-        const data = await loadOpenrb338VoiceModule(async () => ({ ok: true, module, url: URL }));
+        const data = await loadOpenrb338VoiceModule(() => Promise.resolve({ ok: true, module, url: URL }));
         expect(data.module).toBeNull();
         expect(data.reason).toContain('openrb303_create');
     });
 
     it('carries the loader reason through', async () => {
-        const data = await loadOpenrb338VoiceModule(async () => ({ ok: false, kind: 'fetch-failed', reason: 'nope' }));
+        const data = await loadOpenrb338VoiceModule(() => Promise.resolve({ ok: false, kind: 'fetch-failed', reason: 'nope' }));
         expect(data).toEqual({ module: null, reason: 'nope' });
     });
 });
@@ -112,11 +110,15 @@ describe('Open303Oscillator + Openrb338ModuleLink', () => {
         const oscillator = new Open303Oscillator();
         const postMessage = vi.fn();
         const port = { postMessage } as unknown as MessagePort;
-        (oscillator as any).workletNode = { port } as unknown as AudioWorkletNode;
-        (oscillator as any).isReady = true;
-        (oscillator as any).events.open(port, { sampleRate: 44100, sharedMemory: false, voiceRing: false });
-        const load = vi.fn(async () => data);
-        (oscillator as any).openrb338 = new Openrb338ModuleLink(load);
+        const internals = oscillator as unknown as {
+            workletNode: AudioWorkletNode; isReady: boolean; openrb338: Openrb338ModuleLink;
+            events: { open(port: MessagePort, options: { sampleRate: number; sharedMemory: boolean; voiceRing: boolean }): unknown };
+        };
+        internals.workletNode = { port } as unknown as AudioWorkletNode;
+        internals.isReady = true;
+        internals.events.open(port, { sampleRate: 44100, sharedMemory: false, voiceRing: false });
+        const load = vi.fn(() => Promise.resolve(data));
+        internals.openrb338 = new Openrb338ModuleLink(load);
         const types = () => postMessage.mock.calls.map(([m]) => (m as { type?: string }).type).filter((t) => t === 'init-openrb338' || t === 'set-303-model');
         return { oscillator, postMessage, load, types };
     }
@@ -163,8 +165,9 @@ describe('Open303Oscillator + Openrb338ModuleLink', () => {
         const { oscillator, postMessage } = setup({ module: moduleExporting(['x']) });
         oscillator.setModel303('openrb338-vintage');
         oscillator.setModel303('jc303');
-        await vi.waitFor(() => expect(postMessage.mock.calls.some(([m]) => m.type === 'init-openrb338')).toBe(true));
-        const models = postMessage.mock.calls.filter(([m]) => m.type === 'set-303-model').map(([m]) => m.data.model);
+        const sent = () => postMessage.mock.calls.map(([m]) => m as { type: string; data?: { model?: string } });
+        await vi.waitFor(() => expect(sent().some((m) => m.type === 'init-openrb338')).toBe(true));
+        const models = sent().filter((m) => m.type === 'set-303-model').map((m) => m.data?.model);
         expect(models.at(-1)).toBe('jc303');
     });
 
@@ -178,14 +181,15 @@ describe('Open303Oscillator + Openrb338ModuleLink', () => {
 
     it('re-posts the compiled module to a new node without refetching', async () => {
         const module = moduleExporting(['x']);
-        const load = vi.fn(async () => ({ module }));
+        const load = vi.fn(() => Promise.resolve({ module }));
         const link = new Openrb338ModuleLink(load);
+        const postB = vi.fn();
         const a = { postMessage: vi.fn() } as unknown as MessagePort;
-        const b = { postMessage: vi.fn() } as unknown as MessagePort;
+        const b = { postMessage: postB } as unknown as MessagePort;
         await new Promise<void>((resolve) => link.ensure(a, () => a, resolve));
         link.detach();
         await new Promise<void>((resolve) => link.ensure(b, () => b, resolve));
         expect(load).toHaveBeenCalledTimes(1);
-        expect(b.postMessage).toHaveBeenCalledWith({ type: 'init-openrb338', data: { module } });
+        expect(postB).toHaveBeenCalledWith({ type: 'init-openrb338', data: { module } });
     });
 });

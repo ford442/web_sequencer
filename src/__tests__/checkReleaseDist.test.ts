@@ -12,8 +12,7 @@
  */
 
 import { describe, expect, it, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
     MANIFEST,
@@ -23,7 +22,6 @@ import {
     cleanupDistFixtures,
     makeDist,
     runCheck,
-    wasmExporting,
     workletChunkName,
 } from '../test/helpers/releaseDistFixture';
 
