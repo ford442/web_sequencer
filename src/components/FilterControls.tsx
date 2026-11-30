@@ -71,11 +71,13 @@ export const FilterControls: React.FC<FilterControlsProps> = memo(({
   const caps = FILTER_CAPABILITIES[source];
   const poles: FilterPoles = snapFilterToSource(source, { type }).poles;
 
+  // Reads the prop, not `type`: the compiler cannot see that a resolved value is never mutated.
   const pickSource = useCallback((next: FilterSource) => {
-    const snapped = snapFilterToSource(next, { type });
+    const current = resolveFilterType(filterType);
+    const snapped = snapFilterToSource(next, { type: current });
     logFilterSubstitutions(next, snapped.substitutions);
-    onChange(snapped.type !== type ? { filterSource: next, filterType: snapped.type } : { filterSource: next });
-  }, [onChange, type]);
+    onChange(snapped.type !== current ? { filterSource: next, filterType: snapped.type } : { filterSource: next });
+  }, [onChange, filterType]);
 
   if (oscType !== undefined && !VOICE_FILTER_OSC_TYPES.has(oscType)) return null;
 

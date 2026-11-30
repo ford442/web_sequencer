@@ -30,19 +30,21 @@ export function useAISongPreviewElements(parsedData: AISongData | null, trackSta
     ));
   }, [parsedData]);
 
+  const automation = parsedData?.automation;
+
   const parsedAutomationLanesList = useMemo(() => {
-    if (!parsedData?.automation) return null;
-    return parsedData.automation.map((lane, idx) => (
+    if (!automation) return null;
+    return automation.map((lane, idx) => (
       <span key={idx} className="text-[10px] text-cyan-400/50">
         {String(lane.target)}.{String(lane.parameter)}
-        {idx < parsedData.automation!.length - 1 ? ',' : ''}
+        {idx < automation.length - 1 ? ',' : ''}
       </span>
     ));
-  }, [parsedData?.automation]);
+  }, [automation]);
 
   const parsedAutomationRows = useMemo(() => {
-    if (!parsedData?.automation) return null;
-    return parsedData.automation.map((lane, idx) => {
+    if (!automation) return null;
+    return automation.map((lane, idx) => {
       // ⚡ Bolt Optimization: Removed .map()/.filter() and replaced Math.max(...array) with a single pass O(n) loop.
       // This prevents "Maximum call stack size exceeded" errors on large datasets and eliminates intermediate array GC allocations.
       let minVal = Infinity;
@@ -105,7 +107,7 @@ export function useAISongPreviewElements(parsedData: AISongData | null, trackSta
         </div>
       );
     });
-  }, [parsedData?.automation]);
+  }, [automation]);
 
   return {
     trackStatisticsRows,
