@@ -277,6 +277,29 @@ export class WasmFilterStage {
         this.isReady = false;
     }
 
+    private offlineLoad: Promise<FilterModuleLoad> | null = null;
+
+    /**
+     * The compiled kernel for an offline render (#1663): a bounce cannot use a
+     * node of the live context, so it instantiates this same module on its own
+     * thread (`OfflineFilterStage`). The live stage's module when it has one;
+     * otherwise it is loaded once (a stage whose worklet could not start may
+     * still have a module that compiles).
+     */
+    loadOfflineModule(): Promise<FilterModuleLoad> {
+        if (this.module) {
+            return Promise.resolve({ module: this.module, bytes: 0, reason: null, unsupported: false });
+        }
+        if (!this.offlineLoad) {
+            this.offlineLoad = this.loadModule().then((loaded) => {
+                // A failed load may succeed later (a network blip): do not cache it.
+                if (!loaded.module) this.offlineLoad = null;
+                return loaded;
+            });
+        }
+        return this.offlineLoad;
+    }
+
     /** Fetch, validate and compile the module this stage runs. Overridden by a stage whose module is shared. */
     protected async loadModule(): Promise<FilterModuleLoad> {
         const none = (reason: string, unsupported = false, bytes = 0) =>

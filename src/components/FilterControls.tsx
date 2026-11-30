@@ -1,4 +1,4 @@
-import React, { memo, useCallback } from 'react';
+import React, { memo } from 'react';
 import type { FilterSource, FilterType, OscillatorType, SynthParams } from '../types';
 import {
   FILTER_SOURCES,

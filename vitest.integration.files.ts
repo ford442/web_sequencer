@@ -43,4 +43,6 @@ export const INTEGRATION_TEST_GLOBS = [
   'src/audio-worklets/__tests__/cppFilter.realWasm.test.ts',
   // The "DWGS filter" (#1674) on the real dwgs_osc.wasm: LP/BP/HP vs the analytic 4-pole ladder, NOT the RBJ response of the other kernels, saturation, filters any oscillator, processor block handling.
   'src/audio-worklets/__tests__/dwgsFilter.realWasm.test.ts',
+  // The wasm filter stages in a bounce (#1663): the offline kernel == each live filter processor, bit for bit, on the real binaries.
+  'src/audio/offline/__tests__/offlineFilterStage.realWasm.test.ts',
 ] as const;

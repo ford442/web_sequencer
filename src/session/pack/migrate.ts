@@ -18,7 +18,15 @@ type RawPack = Record<string, unknown>;
 export type PackMigration = (raw: RawPack) => RawPack;
 
 /** Keyed by the version a migration upgrades *from*. */
-export const PACK_MIGRATIONS: Readonly<Record<number, PackMigration>> = {};
+export const PACK_MIGRATIONS: Readonly<Record<number, PackMigration>> = {
+  /**
+   * v1 → v2 (#1663): SYNTH A / B may carry `filterType` and `filterSource`. Purely
+   * additive — a v1 file is a valid v2 file as it stands (absent fields mean a native
+   * lowpass, as in a saved song). The bump is so that a build that predates the fields
+   * refuses a v2 file as "newer" instead of as a schema error.
+   */
+  1: (raw) => raw,
+};
 
 export interface MigrateOptions {
   /** Version to migrate to. Defaults to this build's `SESSION_PACK_FORMAT_VERSION`. */
