@@ -48,25 +48,24 @@ Optional extras (shown only when the selected source supports them):
 
 ## Mockup images
 
-Hardware-style mockups for each engine (cutoff / resonance / mode / poles) live alongside this doc or in the related issues. They are visual targets for a themed `FilterControls` component.
+Hardware-style mockups for each engine (cutoff / resonance / mode / poles) live in `docs/audio-engine/filter-ui/` (see the table under Implementation). They are visual targets for a themed `FilterControls` component.
 
 ## Implementation
 
 - `src/engines/backends/filterCapabilities.ts` — per-source capability table (`FILTER_CAPABILITIES`) and `snapFilterToSource`, which snaps mode/poles to the nearest supported value and reports substitutions (logged via `logFilterSubstitutions`).
 - `src/components/FilterControls.tsx` — shared panel: cutoff, resonance (optional sliders), mode, poles, source. Unsupported mode/pole options are disabled, not hidden. Poles reflect each source's fixed topology today (DWGS 4, all others 2); no engine takes a pole count yet, so the poles buttons stay non-interactive until one does.
-- Mockups live in `public/filter/` (visual targets for the themed panel):
+- Mockups live in `docs/audio-engine/filter-ui/` (visual targets for the themed panel):
 
 | Engine | Image |
 |--------|-------|
-| WebGPU | `public/filter/webgpu.jpg` |
-| C++ | `public/filter/cpp.jpg` |
-| Rust | `public/filter/rust.jpg` |
-| Open303 | `public/filter/open303.jpg` |
-| DWGS | `public/filter/dwgs.jpg` |
-| JC-303 | `public/filter/jc303.jpg` |
-| JS/TS | `public/filter/js.jpg` |
-| Pyodide | `public/filter/pyodide.jpg` |
-| WAM | `public/filter/wam.jpg` |
-| Prophecy | `public/filter/prophecy.jpg` |
-| PCM | `public/filter/pcm.jpg` |
-- Mockup images are not in the repo yet; add them under `docs/audio-engine/filter-ui/`.
+| WebGPU | ![webgpu](filter-ui/webgpu.jpg)<br>`filter-ui/webgpu.jpg` |
+| C++ | ![cpp](filter-ui/cpp.jpg)<br>`filter-ui/cpp.jpg` |
+| Rust | ![rust](filter-ui/rust.jpg)<br>`filter-ui/rust.jpg` |
+| Open303 | ![open303](filter-ui/open303.jpg)<br>`filter-ui/open303.jpg` |
+| DWGS | ![dwgs](filter-ui/dwgs.jpg)<br>`filter-ui/dwgs.jpg` |
+| JC-303 | ![jc303](filter-ui/jc303.jpg)<br>`filter-ui/jc303.jpg` |
+| JS/TS | ![js](filter-ui/js.jpg)<br>`filter-ui/js.jpg` |
+| Pyodide | ![pyodide](filter-ui/pyodide.jpg)<br>`filter-ui/pyodide.jpg` |
+| WAM | ![wam](filter-ui/wam.jpg)<br>`filter-ui/wam.jpg` |
+| Prophecy | ![prophecy](filter-ui/prophecy.jpg)<br>`filter-ui/prophecy.jpg` |
+| PCM | ![pcm](filter-ui/pcm.jpg)<br>`filter-ui/pcm.jpg` |
