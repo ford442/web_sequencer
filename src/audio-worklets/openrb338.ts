@@ -16,11 +16,15 @@
 // output gitignored) and verified bit-exact against openrb-338 by
 // `pnpm run verify:openrb338`.
 //
-// This file is the contract that module must satisfy plus the detection the
-// 303 worklet uses. Until the module ships, `isOpenrb338ModuleBundled()` is
-// false and the worklet plays Stock Open303 for these voices, telling the
-// main thread (`openrb338-unavailable`). The persisted voice id is kept, so a
-// song saved today plays bit-exact once the module lands — no migration.
+// This file is the contract that module must satisfy. The 303 worklet plays
+// these voices through the module once the main thread has posted it
+// (`init-openrb338`, #1729: open303/openrb338Host.ts, openrb338LiveVoice.ts);
+// without it — not posted, failed to load, wrong ABI, or trapped — it plays
+// Stock Open303 and tells the main thread why (`openrb338-unavailable`).
+// `isOpenrb338ModuleBundled()` is the main thread's build-level answer (still
+// false: no published build bundles the module). The persisted voice id is
+// kept, so a song saved today plays bit-exact once the module lands — no
+// migration.
 //
 // Worklet-safe: no DOM, no fetch (see src/audio-worklets/tsconfig.json).
 

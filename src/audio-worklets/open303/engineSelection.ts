@@ -1,7 +1,9 @@
 // src/audio-worklets/open303/engineSelection.ts
-// Which DSP engine (open303 / jc303 / live high-fid) is currently active for a
-// processor instance, and the model-registry + live high-fid lifecycle that
-// decides it. Delegates all WASM instance/handle access to Open303EngineSession.
+// Which DSP engine (open303 / jc303 / live high-fid / openrb-338) is currently
+// active for a processor instance, and the model-registry, live high-fid and
+// openrb-338 lifecycles that decide it. Delegates all hyphon_native
+// instance/handle access to Open303EngineSession; the openrb-338 voice lives on
+// the separate, optional openrb338.wasm (openrb338Host.ts).
 
 import { wlog } from '../wlog';
 import {
@@ -23,8 +25,10 @@ import {
 import {
     OPENRB338_UNAVAILABLE_REASON,
     isOpenrb338Model,
-    isOpenrb338ModuleBundled,
+    openrb338ModeForModel,
 } from '../openrb338';
+import { acquireOpenrb338Host, type Openrb338Host } from './openrb338Host';
+import { Openrb338LiveVoice, ParamShadow } from './openrb338LiveVoice';
 import type { Open303EngineSession } from './engineSession';
 import type { EngineFamily, RequestedEngineFamily } from './shared';
 
@@ -57,6 +61,20 @@ export class Open303EngineSelection {
     /** UI-written table, polled once per high-fid block (crossOriginIsolated only). */
     private coefficientTable: HighFidCoefficientTable | null = null;
 
+    // ── openrb-338 (#1729): only once the main thread posts the module ──
+    private openrbHost: Openrb338Host | null = null;
+    /** `init-openrb338` arrived and the instance is still coming up. */
+    private openrbLoading = false;
+    /** Why the last `init-openrb338` failed (instantiate / ABI), if it did. */
+    private openrbLoadFailure: string | null = null;
+    /** An openrb voice selected while the module was still loading. */
+    private openrbPendingModel: string | null = null;
+    /** This part's handle on the shared instance (created on first selection). */
+    private openrb: Openrb338LiveVoice | null = null;
+    private disposed = false;
+    /** Every param this part was sent, for an openrb voice created later. */
+    readonly params = new ParamShadow();
+
     private readonly session: Open303EngineSession;
     private readonly port: MessagePort;
 
@@ -66,6 +84,7 @@ export class Open303EngineSelection {
     private readonly abCpuMessage = { type: 'live-ab-cpu' as const, data: { stockPercent: 0, highFidPercent: 0 } };
     private readonly highFidUnavailableMessage = { type: 'live-highfid-unavailable' as const, data: { model: '', reason: '', fallbackModel: 'stock-open303' } };
     private readonly openrb338UnavailableMessage = { type: 'openrb338-unavailable' as const, data: { model: '', reason: '', fallbackModel: 'stock-open303' } };
+    private readonly openrb338ReadyMessage = { type: 'openrb338-ready' as const, data: { model: '', bitExact: false, rest: false, sampleRate: 0 } };
     private readonly highFidDegradedMessage = { type: 'live-highfid-degraded' as const, data: { reason: '', cpuPercent: 0, underruns: 0, fallbackModel: 'stock-open303', ab: false } };
     private readonly clearAllNotes: () => void;
 
@@ -91,6 +110,11 @@ export class Open303EngineSelection {
         return this.highFid;
     }
 
+    /** This part's openrb-338 voice, while one exists (idle or rendered). */
+    get liveOpenrb338(): Openrb338LiveVoice | null {
+        return this.openrb;
+    }
+
     /** A/B requested by the main thread (may outlive a CPU-gate step-down). */
     get isAbArmed(): boolean {
         return this.abArmed;
@@ -109,6 +133,8 @@ export class Open303EngineSelection {
      *  Clears any held notes before switching to avoid stuck notes. */
     setEngine(engine: EngineFamily): void {
         if (engine === this.engine) return;
+        // set-engine predates the voices registry; openrb-338 is a voice (set-303-model).
+        if (engine === 'openrb338') return;
 
         if (engine === 'jc303' && !this.session.hasJc303MultiApi) {
             console.warn('[Open303] Authentic JC303 engine not available — ignoring set-engine request');
@@ -122,6 +148,7 @@ export class Open303EngineSelection {
 
         // Release any held notes on the current engine before switching
         this.clearAllNotes();
+        this.leaveOpenrb338();
 
         this.engine = engine;
         wlog(`[Open303] Engine switched to: ${engine}`);
@@ -141,6 +168,8 @@ export class Open303EngineSelection {
             this.setOpenrb338Model(model);
             return;
         }
+        // A later pick wins over an openrb voice still waiting for its module.
+        this.openrbPendingModel = null;
 
         const entry = this.session.modelRegistry?.get(model);
         const isLiveHighFid = model === LIVE_HIGHFID_MODEL_ID || fallbackEngine === 'highfid';
@@ -184,6 +213,7 @@ export class Open303EngineSelection {
         if (engine !== this.engine) {
             // Release any held notes on the current engine before switching
             this.clearAllNotes();
+            this.leaveOpenrb338();
             this.engine = engine;
         }
 
@@ -195,25 +225,115 @@ export class Open303EngineSelection {
         this.port.postMessage(this.modelChangedMessage);
     }
 
-    // ── openrb-338 (optional GPL module, #1537) ──────────────────────────────
+    // ── openrb-338 (optional GPL module, #1537 / #1729) ──────────────────────
 
     /**
-     * openrb-338 Vintage / 2.0. The module is optional and not bundled yet,
-     * so the voice plays Stock Open303 and the main thread is told why; the
-     * song keeps the openrb id. When the module lands, this is where the
-     * worklet instantiates it (`supportsOpenrb338`) and routes to it.
+     * `init-openrb338`: the main thread compiled openrb338.wasm and posted the
+     * module. Instantiate it (shared by every 303 part of this context), check
+     * the ABI, then play the openrb voice that was waiting for it, if any. A
+     * failure is reported for that voice, which then plays stock.
      */
-    private setOpenrb338Model(model: string): void {
-        if (!isOpenrb338ModuleBundled()) {
-            this.openrb338UnavailableMessage.data.model = model;
-            this.openrb338UnavailableMessage.data.reason = OPENRB338_UNAVAILABLE_REASON;
-            this.port.postMessage(this.openrb338UnavailableMessage);
-            this.setModel('stock-open303', 'open303');
+    async attachOpenrb338Module(module: unknown): Promise<void> {
+        if (this.openrbHost && !this.openrbHost.poisoned) return;
+        this.openrbLoading = true;
+        const result = await acquireOpenrb338Host(module);
+        this.openrbLoading = false;
+        if (this.disposed) return;
+        const pending = this.openrbPendingModel;
+        this.openrbPendingModel = null;
+        if (!result.ok) {
+            this.openrbLoadFailure = result.reason;
+            console.warn(`[Open303] openrb-338 module unavailable: ${result.reason}`);
+            if (pending !== null) this.openrb338Unavailable(pending, result.reason);
             return;
         }
-        // Unreachable until isOpenrb338ModuleBundled() can return true.
-        console.warn(`[Open303] openrb-338 routing not implemented yet — "${model}" plays stock`);
+        this.openrbHost = result.host;
+        this.openrbLoadFailure = null;
+        wlog('[Open303] openrb-338 module ready');
+        if (pending !== null) this.setOpenrb338Model(pending);
+    }
+
+    /**
+     * openrb-338 Vintage / 2.0: the single routing / fallback point. With the
+     * module, the part gets its own voice handle (created once, then switched
+     * between Vintage and 2.0 in place, so held notes keep sounding). Without
+     * it — never posted, failed to load, or trapped — the voice plays Stock
+     * Open303 and the main thread is told why; the song keeps the openrb id.
+     */
+    private setOpenrb338Model(model: string): void {
+        const host = this.openrbHost;
+        if (!host || host.poisoned) {
+            if (this.openrbLoading) {
+                // init-openrb338 is ahead of this message: play it once the module is up.
+                this.openrbPendingModel = model;
+                return;
+            }
+            this.openrb338Unavailable(model, host?.poisonReason ?? this.openrbLoadFailure ?? OPENRB338_UNAVAILABLE_REASON);
+            return;
+        }
+        this.openrbPendingModel = null;
+
+        const mode = openrb338ModeForModel(model) ?? 'v2';
+        let voice = this.openrb;
+        if (voice && !voice.isReady) {
+            voice.destroy();
+            voice = this.openrb = null;
+        }
+        if (!voice) {
+            const created = new Openrb338LiveVoice(host);
+            const failure = created.create(this.session.sampleRateHz, mode, this.params);
+            if (failure !== null) {
+                this.openrb338Unavailable(model, failure);
+                return;
+            }
+            voice = this.openrb = created;
+        } else if (voice.mode !== mode) {
+            voice.setMode(mode);
+        }
+
+        if (this.engine !== 'openrb338') {
+            this.clearAllNotes();
+            this.engine = 'openrb338';
+        }
+        this.model = model;
+        wlog(`[Open303] 303 model set to: ${model} (engine=openrb338, bitExact=${voice.bitExact})`);
+        this.modelChangedMessage.data.model = model;
+        this.modelChangedMessage.data.engine = 'openrb338';
+        this.port.postMessage(this.modelChangedMessage);
+        this.openrb338ReadyMessage.data.model = model;
+        this.openrb338ReadyMessage.data.bitExact = voice.bitExact;
+        this.openrb338ReadyMessage.data.rest = voice.supportsRest;
+        this.openrb338ReadyMessage.data.sampleRate = this.session.sampleRateHz;
+        this.port.postMessage(this.openrb338ReadyMessage);
+    }
+
+    /** Tell the main thread `model` plays Stock Open303, and why. */
+    private openrb338Unavailable(model: string, reason: string): void {
+        this.openrb338UnavailableMessage.data.model = model;
+        this.openrb338UnavailableMessage.data.reason = reason;
+        this.port.postMessage(this.openrb338UnavailableMessage);
         this.setModel('stock-open303', 'open303');
+    }
+
+    /** The part leaves openrb-338 (after its notes were cleared): free the handle. */
+    private leaveOpenrb338(): void {
+        if (this.engine !== 'openrb338') return;
+        this.openrb?.destroy();
+        this.openrb = null;
+    }
+
+    /**
+     * Called by process() when the openrb voice could not render: the shared
+     * instance trapped. Step the part down to stock for good (until a new
+     * module is posted) and say why.
+     */
+    openrb338Failed(): void {
+        const voice = this.openrb;
+        const reason = voice?.failure ?? 'openrb338.wasm stopped responding';
+        voice?.destroy();
+        this.openrb = null;
+        console.warn(`[Open303] openrb-338 degraded to stock: ${reason}`);
+        if (this.engine === 'openrb338') this.openrb338Unavailable(this.model, reason);
     }
 
     // ── Live high-fid (Phase L1) ─────────────────────────────────────────────
@@ -337,6 +457,10 @@ export class Open303EngineSelection {
 
     /** Destroy the live high-fid handle (processor teardown). */
     dispose(): void {
+        this.disposed = true;
+        this.openrb?.destroy();
+        this.openrb = null;
+        this.openrbPendingModel = null;
         this.highFid?.destroy();
         this.highFid = null;
         this.engine = 'open303';

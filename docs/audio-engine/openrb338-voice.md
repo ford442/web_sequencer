@@ -1,12 +1,16 @@
 # openrb-338 TB-303 voice (Vintage / 2.0)
 
-Status: **voices selectable; module built and verified, not wired in.** The
-two voices are in the 303 voice selector, persist in songs and can be set by
-RBS import. The extraction spike (#1537) produced
-[`openrb338/`](../../openrb338/README.md), a standalone GPL-3.0-only crate. It
-builds a 40 KB `openrb338.wasm` with no imports, and that module's output
-matches openrb-338 bit for bit at 44.1 kHz ([Verification](#verification)).
-The worklet does not load it yet, so the voices still play **Stock Open303**.
+Status: **voices selectable; module built and verified; the 303 worklet plays
+it once it is posted (#1729), but nothing posts it yet.** The two voices are in
+the 303 voice selector, persist in songs and can be set by RBS import. The
+extraction spike (#1537) produced [`openrb338/`](../../openrb338/README.md), a
+standalone GPL-3.0-only crate. It builds a 46 KB `openrb338.wasm` with no
+imports, and that module's output matches openrb-338 bit for bit at 44.1 kHz
+([Verification](#verification)). Given the compiled module
+(`init-openrb338`), the 303 worklet instantiates it and plays the voice
+through it, bit for bit at 44.1 kHz ([Worklet voice](#worklet-voice-1729)).
+The main-thread loader that posts it (#1728) is not in yet, so in the app the
+voices still play **Stock Open303**.
 The licence decision is in [openrb338-licensing.md](openrb338-licensing.md) (the input #1544 asked for).
 
 openrb-338 is a bit-exact reimplementation
@@ -45,7 +49,7 @@ is per-voice on the TypeScript side:
 | note | MIDI 36 (C2, 65.4 Hz) is ReBirth's pitch origin, so pitches match the other 303 voices. Notes outside the pitch table (−48…+47 semitones around C2, tune included) are folded by octaves. |
 | slide | A `noteOn` while a note is held is a slide (legato): no envelope retrigger, and ReBirth's fixed glide. A `noteOff` for any other note while one is held is dropped as stale. |
 | accent (per step) | Velocity > 100, the same as `ACCENT_VELOCITY_THRESHOLD` in `open303_wrapper.cpp`. |
-| rest step (optional) | `openrb303_rest(note, velocity)`, then `noteOff(note)` half a step later. This is how ReBirth plays a rest step; see [Divergences](#divergences-from-rebirth). |
+| rest step (optional) | `openrb303_rest(note, velocity)`, then `noteOff(note)` half a step later. This is how ReBirth plays a rest step; see [Divergences](#divergences-from-rebirth). The worklet takes it as a `rest` message (`note`, `velocity`, `audioTime`) or as a bus record of the engine-private type `OPENRB338_REST_EVENT` (`0x101`: target = note, value = velocity), and only when the module exports `openrb303_rest`; the other 303 engines ignore it. |
 | slide time knob (`portamento` / `slideTime`) | **Ignored.** ReBirth's slide time is fixed, and a bit-exact model has no knob for it. |
 | filter mode (`OPEN303_FILTER_MODE`) | Ignored. ReBirth has no equivalent. |
 
@@ -89,9 +93,13 @@ How it plugs in:
 ```
 Voice303Selector ─▶ SynthParams.model303 = 'openrb338-2.0'   (persisted as-is)
                  ─▶ Open303Oscillator.setModel303 ─▶ set-303-model {engine:'openrb338'}
-worklet: module not bundled ─▶ post 'openrb338-unavailable' ─▶ setModel('stock-open303')
+worklet: no module posted ─▶ post 'openrb338-unavailable' ─▶ setModel('stock-open303')
 main:    Open303Oscillator mirrors stock + reportTB303ModelFallback(…, 'openrb338')
 ```
+
+With the module posted (`init-openrb338`), the worklet plays the voice instead;
+a load failure, an ABI mismatch, a refused `create` or a trap take the same
+fallback path with a specific reason ([Worklet voice](#worklet-voice-1729)).
 
 Offline paths (freeze, export, `OfflineOpen303Engine`) also treat unknown
 profiles as stock, so they agree with what plays live.
@@ -207,7 +215,125 @@ accuracy.
    fix in its scheduling (integration step 4).
 5. **Slide time, filter mode.** ReBirth has neither, so both are ignored.
 
+## Worklet voice (#1729)
+
+The worklet half of the integration plan below (steps 2–4) is in. Files:
+`src/audio-worklets/open303/openrb338Host.ts` (the shared instance),
+`openrb338LiveVoice.ts` (one voice handle and its event schedule), the
+`openrb338` branch of `engineSelection.ts` and the `openrb303` voice prefix in
+`open303-processor.ts`.
+
+**Module.** The main thread posts `{ type: 'init-openrb338', data: { module } }`
+with the compiled `WebAssembly.Module`. Every 303 processor of an
+AudioContext runs in one AudioWorkletGlobalScope, so the first module posted is
+instantiated once (`WebAssembly.instantiate(module, {})`, no imports) and
+checked with `supportsOpenrb338()`; every 303 part then creates its own handle
+on it (up to 16; the dual-303 layout uses two). The message is handled at once,
+not queued behind `init-wasm`. A `set-303-model` for an openrb voice that
+arrives while the instance is still coming up is held and applied when it is
+ready, so posting the module and then the model works in that order.
+
+**Selection.** `setOpenrb338Model()` is still the one switch point:
+
+| Situation | Result |
+|-----------|--------|
+| No module was posted | `openrb338-unavailable` with today's reason (`OPENRB338_UNAVAILABLE_REASON`), Stock Open303. Byte-identical to before. |
+| Instantiate threw | `openrb338-unavailable`: `openrb338.wasm failed to instantiate: …`, stock. A later `init-openrb338` retries. |
+| ABI check failed | `openrb338-unavailable`: `openrb338.wasm ABI <n> does not match the worklet's ABI 1` (or which exports are missing), stock. |
+| `openrb303_create` returned 0 | `openrb338-unavailable`: rate outside 8–384 kHz or all 16 voices in use, stock. |
+| First selection | `openrb303_create(sampleRate, OPENRB338_MODE_IDS[mode])`, `openrb303_buffer(h, 1024)`, then every param the part was sent so far is replayed. `model-changed {engine: 'openrb338'}` and `openrb338-ready {model, bitExact, rest, sampleRate}` are posted. |
+| Vintage ↔ 2.0 | `openrb303_set_mode` on the same handle at the next block's first frame, after the events already queued for that frame. No reset, no `all_notes_off`, no dropped notes; the module switches the engine at its next 64-sample block and the amp constants at the next note event (ReBirth's msg 36). |
+| Another voice selected | The openrb voice is quieted (pending notes dropped, pending params applied, `all_notes_off`) and its handle destroyed. Selecting openrb again creates a fresh handle on the same instance. |
+| `dispose` | The handle is destroyed. |
+
+`isOpenrb338ModuleBundled()` is no longer read by the worklet: whether the
+voice can play is decided by the module it was given. The flag stays the main
+thread's build-level answer (#1730).
+
+**Routing.** `open303-processor.ts` has a fourth voice prefix, `openrb303`,
+next to `open303` / `jc303` / `highfid303`. It is not a hyphon_native voice,
+so the processor sends its events to `Openrb338LiveVoice` instead of a native
+ring:
+
+- note on / off (port messages and bus records), slide (a note-on while one is
+  held, left to the module), accent (velocity > 100, left to the module), and
+  the stop (`allNotesOff`, `CANCEL_NOTES` + `ALL_NOTES_OFF` records);
+- params, by `OPEN303_PARAM_IDS` with the same normalized ranges, so there is
+  no per-voice mapping. As for the other engines, the rendered voice gets them
+  on their frame and the idle voices at once. The slide-time knob never reaches
+  the worklet as a param, and `OPEN303_FILTER_MODE` is passed through and
+  ignored by the module (no mapping is invented for either). Raw knob ids
+  `64 + ctrl` and `72` go through on bus records;
+- rest steps, only when `openrb303_rest` is exported (probed at instantiation).
+
+The module's ABI is immediate, so the voice keeps the frame-sorted schedule
+`hyphon::EventSchedule` keeps natively (256 events, fixed typed arrays) and
+renders the way `hyphon::renderSplit` does: render up to the next event's
+frame, apply it, continue. A frame that has passed (or 0) lands on the block's
+first frame, events on one frame keep their order, and a cancel drops the note
+events queued before it. Each sub-range is `openrb303_render(h, n)` and a copy
+of the mono f32 buffer at `openrb303_buffer(h) >>> 0` to both channels, times
+the processor's `OUTPUT_GAIN` (1.0), like the other 303 engines.
+
+**Bit-exactness.** At a 44.1 kHz context the worklet's output is the
+reference render bit for bit, for all seven scenarios of
+`pnpm run verify:openrb338`, including the mid-song Vintage / 2.0 switches:
+`src/audio-worklets/__tests__/open303Processor.openrb338.realWasm.test.ts`
+plays them through the processor (notes, params, rests and stops as EventBus
+records, the mode as `set-303-model`) in 128-frame blocks. The voice reports it
+through `openrb303_is_bit_exact` (`openrb338-ready.bitExact`). At any other
+rate the module resamples (Divergence 1); the same test checks the 48 kHz level.
+The suite is skipped when the module and references have not been built.
+
+**Traps.** No call into the module may throw out of `process()`. Every call is
+wrapped; a trap (a Rust panic aborts) leaves the module's slot table borrowed,
+so the instance is marked poisoned and never called again, not even to
+destroy. The block is silenced, and each part on that instance steps down to
+Stock Open303 with `openrb338-unavailable` (`openrb338.wasm trapped: …`). A
+later `init-openrb338` instantiates a fresh instance.
+
+### Memory
+
+The question the other worklet modules answer with a fixed heap
+(`ALLOW_MEMORY_GROWTH=0`, `-fno-exceptions`) has this answer here:
+
+- **The audio-thread calls cannot grow memory.** `openrb338/examples/render_path.rs`
+  (run by `pnpm run verify:openrb338`) walks the shipped module's static call
+  graph from every export `process()` uses (`render`, `note_on`, `note_off`,
+  `set_param`, `set_mode`, `all_notes_off`, `rest`, `is_bit_exact`) and finds
+  no `memory.grow` outside Rust's panic machinery. It reads names from the same
+  build left unstripped, after checking the two code sections are
+  byte-identical. Inside the panic handler, the panic hook is called
+  indirectly and formats a message, which can allocate, but with
+  `panic = "abort"` that path ends in a trap whatever it does. The render
+  buffer is allocated once by `openrb303_buffer` and reused
+  (`std::mem::take` / put back, no allocation). Measured, too: 16 voices
+  rendering 20 000 blocks each with random notes and knobs leave the memory
+  size unchanged, and the real-module test asserts the same per scenario.
+- **What can trap on the audio thread.** Only Rust panics. The walk lists the
+  panic entries each export can reach: `render` can reach bounds checks (the
+  pitch, filter-row and filter-column table lookups), a divide-by-zero check
+  and `panic_fmt` (the slot table's `RefCell` borrow); the event calls reach
+  `panic_fmt` and, for `note_on` / `rest`, bounds checks. The indices are
+  bounded by construction (cutoff clamped by `clamp_c`, knobs at most 127,
+  notes folded into the pitch table, divisors constant) and the borrow is never
+  re-entered, so none of them fire in the verification scenarios or the fuzz
+  above. They cannot be ruled out statically, so the worklet contains them
+  (Traps, above).
+- **Setup does grow memory.** `openrb303_create` (the first one builds the
+  152 KiB tables) and `openrb303_buffer` allocate, from the message handler,
+  never from `process()`. Measured: 1088 KiB at instantiation, 1344 KiB after
+  the first voice, 1408 KiB with all 16. The voice therefore re-makes its heap
+  view whenever `memory.buffer` was replaced (another part creating its voice
+  can do that), and a failed grow there is a trap that is contained like any
+  other.
+
 ### Integration plan (Open303Manager / VoiceManager path)
+
+Steps 2–4 (the worklet) are done: see [Worklet voice](#worklet-voice-1729),
+which also records where the result differs from this plan (a 1024-frame
+render buffer; the slide scheduling in `playSynth` is still open). Steps 1, 5
+and 6 remain (#1728, #1730).
 
 The selector, `SynthParams.model303`, `Open303Oscillator.setModel303` and
 `set-303-model {engine:'openrb338'}` are already in place, so nothing changes
@@ -329,7 +455,11 @@ and is not allowed, the options, and the recommended strategy. In short:
 | `openrb338/src/{voice,ffi,resample}.rs` | Host adapter, C ABI, rate converter |
 | `openrb338/tests/reference.rs`, `openrb338/tools/verify-wasm.mjs` | Bit-exact checks against upstream (native and wasm) |
 | `src/engines/TB303Models.ts` | Catalog entries (`family: 'openrb338'`, `license`, `optionalModule`), `isTB303ModelModuleBundled` |
-| `src/audio-worklets/open303/engineSelection.ts` | `setOpenrb338Model`: the single routing / fallback point |
+| `src/audio-worklets/open303/engineSelection.ts` | `setOpenrb338Model`: the single routing / fallback point; `attachOpenrb338Module` |
+| `src/audio-worklets/open303/openrb338Host.ts` | The instance the 303 worklets share: instantiate, ABI check with reasons, poison on trap |
+| `src/audio-worklets/open303/openrb338LiveVoice.ts` | One voice handle: event schedule, split render, mode switch, quiesce, destroy |
+| `src/audio-worklets/open303-processor.ts` | The `openrb303` voice prefix: notes, params, rests, stops and render |
+| `openrb338/examples/render_path.rs` | The memory check: no audio-thread export reaches `memory.grow` |
 | `src/engines/Open303Oscillator.ts` | Handles `openrb338-unavailable` |
 | `src/components/Voice303Selector.tsx` | Rose theme, GPL pill, stub status line |
 | `src/importers/rbs/importer/synthParams.ts` | `resolveRbsTb303VoiceFields`, the `tb303Voice` option |
@@ -337,9 +467,15 @@ and is not allowed, the options, and the recommended strategy. In short:
 Tests: `cargo test` in `openrb338/` (plus `pnpm run verify:openrb338`),
 `src/__tests__/TB303Models.test.ts`,
 `src/components/__tests__/Voice303Selector.test.tsx`,
-`src/__tests__/RbsImporter.test.ts` (`tb303Voice`), and
+`src/__tests__/RbsImporter.test.ts` (`tb303Voice`),
 `src/audio-worklets/__tests__/open303Processor.noteTiming.test.ts` (the
-fallback routes notes to open303).
+fallback routes notes to open303),
+`src/audio-worklets/__tests__/open303Processor.openrb338.test.ts` (the worklet
+voice against a stub module: ABI mismatch, instantiate failure, refused create,
+trap, mode switch, destroy, slide / accent, rests, bus records, two parts on
+one instance) and
+`src/audio-worklets/__tests__/open303Processor.openrb338.realWasm.test.ts`
+(the real module through the worklet, bit for bit against the references).
 
 ## Still to do (#1537)
 
@@ -347,8 +483,10 @@ fallback routes notes to open303).
       `openrb338/`.
 - [x] Reference renders from openrb-338 compared with WASM output: bit-exact at
       44.1 kHz; divergences documented above.
-- [ ] Main-thread loader, worklet instantiation, and an `openrb303` voice
-      prefix in `open303-processor.ts` ([Integration plan](#integration-plan-open303manager--voicemanager-path)).
+- [x] Worklet instantiation and an `openrb303` voice prefix in
+      `open303-processor.ts` (#1729, [Worklet voice](#worklet-voice-1729)).
+- [ ] Main-thread loader that compiles the module and posts `init-openrb338`
+      (#1728).
 - [ ] Hold the previous note over a slide step for the openrb route
       (divergence 4), and send rest steps from RBS-imported patterns
       (divergence 2).

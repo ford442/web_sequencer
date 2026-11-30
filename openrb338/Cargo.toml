@@ -24,6 +24,8 @@ libm = "=0.2.16"
 [dev-dependencies]
 # The reference: upstream's own engine at the revision the core was extracted from.
 orb-engine = { git = "https://github.com/pingw33n/openrb-338", rev = "88a1770c645a8d29688f4941ed5672e81d1f8cf7" }
+# Reads openrb338.wasm for the render-path check (examples/render_path.rs).
+wasmparser = { version = "0.240", default-features = false, features = ["std", "simd"] }
 
 [profile.release]
 opt-level = 3
