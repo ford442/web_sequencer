@@ -1,4 +1,4 @@
-import React, { memo, useCallback } from 'react';
+import React, { memo } from 'react';
 import type { FilterSource, FilterType, OscillatorType, SynthParams } from '../types';
 import {
   FILTER_SOURCES,
@@ -71,11 +71,13 @@ export const FilterControls: React.FC<FilterControlsProps> = memo(({
   const caps = FILTER_CAPABILITIES[source];
   const poles: FilterPoles = snapFilterToSource(source, { type }).poles;
 
-  const pickSource = useCallback((next: FilterSource) => {
+  // A plain function: it only feeds native buttons, and the React Compiler cannot
+  // keep a useCallback whose dependency was passed into snapFilterToSource above.
+  const pickSource = (next: FilterSource) => {
     const snapped = snapFilterToSource(next, { type });
     logFilterSubstitutions(next, snapped.substitutions);
     onChange(snapped.type !== type ? { filterSource: next, filterType: snapped.type } : { filterSource: next });
-  }, [onChange, type]);
+  };
 
   if (oscType !== undefined && !VOICE_FILTER_OSC_TYPES.has(oscType)) return null;
 
