@@ -17,6 +17,19 @@ import { renderCppOscOffline } from '@/audio/offline/OfflineCppOscEngine';
 import { renderDwgsOscOffline } from '@/audio/offline/OfflineDwgsOscEngine';
 import { renderGpuFilteredNote } from '@/audio/offline/OfflineGpuFilter';
 import { renderPyodideFilteredNote } from '@/audio/offline/OfflinePyodideFilter';
+import {
+    acquireOfflineFilterKernel,
+    filterNoteOffline,
+    isStagedFilterSource,
+    type OfflineFilterKernel,
+} from '@/audio/offline/OfflineFilterStage';
+import {
+    biquadTypeFor,
+    hostFilterRequest,
+    resolveFilterSource,
+    resolveFilterType,
+} from '@/engines/backends/filterSource';
+import type { FilterSource, FilterType } from '@/types/synth';
 import { dwgsWaveIndex } from '@/engines/dwgsWaves';
 import { parseWaveform } from '@/utils/waveformParser';
 import type { GpuFilterSpec } from '@/engines/backends/gpuFilter';
@@ -153,6 +166,29 @@ export async function renderSynthToBuffer(
         skipFilter = true; // the table is already filtered
     }
 
+    // The wasm filter stages (#1663, #1672-#1674): live, the note runs through a node of
+    // that kernel between the oscillator and the envelope. Offline, the same module runs
+    // on this thread over the note's pre-filter samples (OfflineFilterStage). Unavailable
+    // → the native biquad with the same response, reported once.
+    const filterType: FilterType = resolveFilterType(params.filterType);
+    const requestedSource = resolveFilterSource(params.filterSource);
+    const stageKernel: OfflineFilterKernel | null = !tableFiltered && isStagedFilterSource(requestedSource)
+        ? await acquireOfflineFilterKernel(requestedSource, sampleRate)
+        : null;
+    // The filter that will actually sound, as `Voice.planFilter` resolves it.
+    const effective: { source: FilterSource; type: FilterType } = {
+        source: tableFiltered ? requestedSource : stageKernel ? requestedSource : 'native',
+        type: filterType,
+    };
+    // A host that bakes a lowpass into its table (`wam-*`, `pyodide-*`) keeps doing so
+    // only for the legacy native lowpass — where, offline, that baked filter is the
+    // whole filter, as it always was. Otherwise it is opened, as live
+    // (`hostFilterRequest`), and the effective filter below shapes the note.
+    const legacyHostLowpass = effective.source === 'native' && effective.type === 'lp';
+    const hostFilter = legacyHostLowpass
+        ? { cutoff: params.filterCutoff, resonance: params.filterResonance }
+        : hostFilterRequest(params, effective, sampleRate);
+
     // Check for Custom Engines first
     if (tableFiltered) {
         // Rendered above.
@@ -263,13 +299,13 @@ export async function renderSynthToBuffer(
                 duration,
                 sampleRate,
                 type,
-                params.filterCutoff,
-                params.filterResonance
+                hostFilter.cutoff,
+                hostFilter.resonance
             );
             if (rawData) {
                 customBuffer = offlineCtx.createBuffer(1, rawData.length, sampleRate);
                 customBuffer.getChannelData(0).set(rawData);
-                skipFilter = true; // WASM engine applies filter
+                skipFilter = legacyHostLowpass; // the table's own lowpass is the filter
             }
         } catch(e) { console.error("WASM Export Error", e); }
     }
@@ -282,8 +318,8 @@ export async function renderSynthToBuffer(
                 freqWithPitch,
                 duration,
                 pyOscType,
-                params.filterCutoff,
-                params.filterResonance
+                hostFilter.cutoff,
+                hostFilter.resonance
             ) as PyodideResultProxy;
             const audioSamples = pyProxy.toJs({ array_buffer_type: "float32" });
             pyProxy.destroy();
@@ -291,7 +327,7 @@ export async function renderSynthToBuffer(
             if (audioSamples) {
                 customBuffer = offlineCtx.createBuffer(1, audioSamples.length, sampleRate);
                 customBuffer.getChannelData(0).set(audioSamples);
-                skipFilter = true; // Pyodide engine applies filter
+                skipFilter = legacyHostLowpass; // the table's own lowpass is the filter
             }
         } catch(e) { console.error("Pyodide Export Error", e); }
     }
@@ -345,9 +381,9 @@ export async function renderSynthToBuffer(
     // Filter
     let nextNode: AudioNode = sourceNode;
 
-    if (!skipFilter) {
+    if (!skipFilter && !stageKernel) {
         const filter = offlineCtx.createBiquadFilter();
-        filter.type = 'lowpass';
+        filter.type = biquadTypeFor(filterType);
         filter.frequency.setValueAtTime(params.filterCutoff, time);
         filter.Q.setValueAtTime(params.filterResonance, time);
         for (const point of filterCurve ?? []) {
@@ -359,12 +395,50 @@ export async function renderSynthToBuffer(
         nextNode = filter;
     }
 
-    // VCA (Envelope)
-    const gain = offlineCtx.createGain();
-    const attack = params.attack;
-    const decay = params.decay;
-    const sustain = params.sustain;
-    const release = params.release;
+    sourceNode.start(time);
+    // For buffer sources we don't strictly need stop if buffer matches duration, but safe practice
+    if (sourceNode instanceof OscillatorNode) {
+        sourceNode.stop(time + duration);
+    }
+
+    if (!stageKernel) {
+        applyEnvelope(offlineCtx, nextNode, params, time, duration);
+        return await offlineCtx.startRendering();
+    }
+
+    // A wasm filter stage: render the note's source alone, filter it through the
+    // kernel exactly as the stage's processor would, then apply the envelope — the
+    // live order (oscillator → filter → VCA).
+    nextNode.connect(offlineCtx.destination);
+    const raw = await offlineCtx.startRendering();
+    const filtered = filterNoteOffline({
+        kernel: stageKernel,
+        samples: raw.getChannelData(0),
+        sampleRate,
+        params,
+        type: filterType,
+        curve: filterCurve?.filter((p) => p.time < duration),
+    });
+    const vcaCtx = createOfflineContext({ channels: 1, durationSeconds: duration, sampleRate });
+    const filteredBuffer = vcaCtx.createBuffer(1, filtered.length, sampleRate);
+    filteredBuffer.getChannelData(0).set(filtered);
+    const filteredSource = vcaCtx.createBufferSource();
+    filteredSource.buffer = filteredBuffer;
+    applyEnvelope(vcaCtx, filteredSource, params, time, duration);
+    filteredSource.start(time);
+    return await vcaCtx.startRendering();
+}
+
+/** The one-shot's VCA: `from` → envelope → `ctx.destination`. */
+function applyEnvelope(
+    ctx: OfflineAudioContext,
+    from: AudioNode,
+    params: SynthParams,
+    time: number,
+    duration: number,
+): void {
+    const gain = ctx.createGain();
+    const { attack, decay, sustain, release } = params;
 
     gain.gain.setValueAtTime(0, time);
     gain.gain.linearRampToValueAtTime(1.0, time + attack); // Normalize to 1.0 for sample
@@ -374,18 +448,8 @@ export async function renderSynthToBuffer(
     gain.gain.setValueAtTime(sustain, Math.max(time, duration - release));
     gain.gain.linearRampToValueAtTime(0, duration);
 
-    nextNode.connect(gain);
-    gain.connect(offlineCtx.destination);
-
-    sourceNode.start(time);
-    // For buffer sources we don't strictly need stop if buffer matches duration, but safe practice
-    if (sourceNode instanceof OscillatorNode) {
-        sourceNode.stop(time + duration);
-    } else if (customBuffer) {
-        // Stop is implied by buffer length usually, but just in case
-    }
-
-    return await offlineCtx.startRendering();
+    from.connect(gain);
+    gain.connect(ctx.destination);
 }
 
 /** How long one hit's buffer runs: the voice's own tail, with a floor per sound. */

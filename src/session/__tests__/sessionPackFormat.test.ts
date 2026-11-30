@@ -20,6 +20,7 @@ import { PACK_WAVEFORMS } from '../pack/instruments';
 import { buildSessionPackSchema } from '../pack/schema';
 import { validate_session_pack } from '../pack/generated/packValidator.js';
 import { parseSessionPackText } from '../pack/validate';
+import { FILTER_SOURCES, FILTER_TYPES } from '../../engines/backends/filterSource';
 
 type Json = Record<string, unknown>;
 
@@ -145,6 +146,63 @@ describe('session pack round trip', () => {
   });
 });
 
+describe('session pack filter matrix (#1663)', () => {
+  const withFilters = (synthA: Json, synthB?: Json) => {
+    const base = getSessionPack('macro-palette')!;
+    return exportSessionPack({ ...packInput(base), synthA: { ...base.instruments?.synthA, ...synthA }, synthB });
+  };
+
+  it.each(FILTER_SOURCES.flatMap((source) => FILTER_TYPES.map((type) => [source, type] as const)))(
+    'filterSource %s × filterType %s survive export → import',
+    (filterSource, filterType) => {
+      const out = withFilters({ filterSource, filterType }, { waveform: 'rust-saw', filterSource: 'dwgs', filterType: 'hp' });
+      expect(out.ok).toBe(true);
+      if (!out.ok) return;
+      expect(out.warnings).toEqual([]);
+      const parsed = parseSessionPackText(out.text);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(parsed.pack.instruments?.synthA).toMatchObject({ filterSource, filterType });
+      expect(parsed.pack.instruments?.synthB).toMatchObject({ filterSource: 'dwgs', filterType: 'hp' });
+    },
+  );
+
+  it('leaves both fields out when the part never set them (a native lowpass, as before)', () => {
+    const out = withFilters({});
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.file.instruments?.synthA).not.toHaveProperty('filterSource');
+    expect(out.file.instruments?.synthA).not.toHaveProperty('filterType');
+  });
+
+  it('drops an unknown source or type on export, and says so', () => {
+    const { settings, dropped } = pickPackSynthSettings({ filterSource: 'vst' as never, filterType: 'notch' as never });
+    expect(settings).not.toHaveProperty('filterSource');
+    expect(settings).not.toHaveProperty('filterType');
+    expect(dropped).toEqual(['filter type "notch"', 'filter source "vst"']);
+  });
+
+  it('refuses a file that names an unknown source or type', () => {
+    const file = fixture();
+    set(file, 'instruments', { synthA: { filterSource: 'vst' } });
+    expect(reject(file).code).toBe('schema');
+    const other = fixture();
+    set(other, 'instruments', { synthB: { filterType: 'notch' } });
+    expect(reject(other).code).toBe('schema');
+  });
+
+  it('reads a version-1 file (before the fields existed) unchanged, and stamps the current version', () => {
+    const v1 = fixture();
+    set(v1, 'formatVersion', 1);
+    set(v1, 'instruments', { synthA: { waveform: 'cpp-saw', filterCutoff: 900 } });
+    const parsed = parseSessionPackText(asText(v1));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.pack.formatVersion).toBe(SESSION_PACK_FORMAT_VERSION);
+    expect(parsed.pack.instruments?.synthA).toEqual({ waveform: 'cpp-saw', filterCutoff: 900 });
+  });
+});
+
 describe('session pack validation', () => {
   it('accepts a pack with trailing empty slots and missing tracks omitted', () => {
     const file = fixture();
@@ -172,7 +230,7 @@ describe('session pack validation', () => {
   it('refuses unknown format versions with a version-specific message', () => {
     const newer = reject({ ...fixture(), formatVersion: SESSION_PACK_FORMAT_VERSION + 1 });
     expect(newer.code).toBe('unsupported-version');
-    expect(newer.message).toMatch(/format version 2; this build reads up to version 1/);
+    expect(newer.message).toMatch(new RegExp(`format version ${SESSION_PACK_FORMAT_VERSION + 1}; this build reads up to version ${SESSION_PACK_FORMAT_VERSION}`));
     expect(reject({ ...fixture(), formatVersion: 0 }).code).toBe('unsupported-version');
     expect(reject({ ...fixture(), formatVersion: '1' }).code).toBe('unsupported-version');
     expect(reject({ ...fixture(), formatVersion: 1.5 }).code).toBe('unsupported-version');
@@ -482,7 +540,7 @@ describe('session pack schema', () => {
       (f: Json) => { set(f, 'instruments', { synthA: { filterCutoff: 1 } }); },
       (f: Json) => { set(f, 'extra', 1); },
       (f: Json) => { set(f, 'trackStorage.kick.0.steps.0.url', 'x'); },
-      (f: Json) => { set(f, 'formatVersion', 2); },
+      (f: Json) => { set(f, 'formatVersion', SESSION_PACK_FORMAT_VERSION + 1); },
     ];
     const good: Array<(f: Json) => void> = [() => {}, (f) => { set(f, 'instruments', { synthB: { waveform: 'macro-va', macro: { polyphony: 1 } } }); }];
     for (const mutate of [...good, ...bad]) {

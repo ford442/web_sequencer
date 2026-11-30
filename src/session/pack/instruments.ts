@@ -6,6 +6,8 @@
 
 import { MACRO_ENGINES } from '@/engines/MacroParams';
 import type { MacroSynthParams, MacroWaveform, SynthParams, Waveform } from '@/types';
+import type { FilterSource, FilterType } from '@/types/synth';
+import { FILTER_SOURCES, FILTER_TYPES } from '@/engines/backends/filterSource';
 
 /** Every waveform that is not a macro model. The mapped type fails to compile if `Waveform` changes. */
 const BASE_WAVEFORMS = {
@@ -28,6 +30,12 @@ export const PACK_WAVEFORMS: readonly Waveform[] = [
   ...(Object.keys(BASE_WAVEFORMS) as Waveform[]),
   ...MACRO_ENGINES.map((engine) => engine.waveform),
 ];
+
+/** The voice filter's response a pack may name (`SynthParams.filterType`, #1663). */
+export const PACK_FILTER_TYPES: readonly FilterType[] = FILTER_TYPES;
+
+/** Whose DSP runs the voice filter (`SynthParams.filterSource`, #1663): any source the app has. */
+export const PACK_FILTER_SOURCES: readonly FilterSource[] = FILTER_SOURCES;
 
 /** Instrument fields a pack carries (SYNTH A / B). `model303Extra` and the retired `cppFine` are not part of the format. */
 export const PACK_SYNTH_NUMERIC_RANGES: Partial<Record<keyof SynthParams, [number, number]>> = {
