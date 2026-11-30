@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useSyncExternalStore } from 'react';
 import type { TB303ModelId } from '../types';
 import {
     getAvailableTB303Models,
@@ -11,9 +11,11 @@ import {
 import {
     OPENRB338_V2_MODEL_ID,
     OPENRB338_VINTAGE_MODEL_ID,
+    isOpenrb338ModuleBundled,
     openrb338ModeForModel,
 } from '../audio-worklets/openrb338';
 import { getBrowserCapabilities } from '../utils/engineTelemetry';
+import { getOpenrb338RuntimeFailure, subscribeOpenrb338Status } from '../engines/openrb338Status';
 import type { HighFidCoefficients } from '../audio-worklets/liveHighFidCoefficients';
 import { DEFAULT_LIVE_AB_MIX, type LiveAbSettings } from '../engines/LiveHighFidAbPair';
 import { usesHighFidCoefficients } from '../engines/tb303VoiceExtra';
@@ -66,6 +68,11 @@ export const Voice303Selector: React.FC<Voice303SelectorProps> = memo(({
     onHighFidCoefficientsChange,
 }) => {
     const models = getAvailableTB303Models({ includeOfflineOnly });
+    // A runtime load failure (fetch / compile / ABI) flips the openrb voices back to the stub state.
+    const openrbFailure = useSyncExternalStore(subscribeOpenrb338Status, getOpenrb338RuntimeFailure);
+    const moduleNote = !isOpenrb338ModuleBundled()
+        ? 'module not bundled in this build'
+        : `module failed to load: ${openrbFailure ?? 'unknown error'}`;
     const activeFamily = tb303ModelFamily(model);
     const gpuAvailable = gpuAvailableProp ?? getBrowserCapabilities().webgpu;
 
@@ -188,7 +195,7 @@ export const Voice303Selector: React.FC<Voice303SelectorProps> = memo(({
                     : isLive
                       ? `${m.description} (live diode ladder – auto-degrades to Stock Open303 over budget)`
                       : !bundled
-                        ? `${m.description} (module not bundled in this build – plays Stock Open303; the song keeps this voice)`
+                        ? `${m.description} (${moduleNote} – plays Stock Open303; the song keeps this voice)`
                         : m.description;
                 return (
                     <button
@@ -221,7 +228,7 @@ export const Voice303Selector: React.FC<Voice303SelectorProps> = memo(({
                                         ? 'bg-black/25 border-white/30 text-white'
                                         : 'bg-rose-950/80 border-rose-600/50 text-rose-300'
                                 }`}
-                                title={`${m.license}${bundled ? '' : ' · module not bundled'}`}
+                                title={`${m.license}${bundled ? '' : ` · ${moduleNote}`}`}
                             >
                                 {bundled ? 'GPL' : 'GPL · stub'}
                             </span>
@@ -287,7 +294,8 @@ export const Voice303Selector: React.FC<Voice303SelectorProps> = memo(({
                     className="text-[8px] text-rose-300/90 font-mono leading-snug mt-0.5"
                     role="status"
                 >
-                    openrb-338 module not bundled · plays Stock Open303 · song keeps this voice
+                    openrb-338 {isOpenrb338ModuleBundled() ? 'module failed to load' : 'module not bundled'} · plays Stock Open303 · song keeps this voice
+                    {isOpenrb338ModuleBundled() && openrbFailure ? ` (${openrbFailure})` : ''}
                 </p>
             )}
             {liveHighFidActive && onLiveAbChange && (

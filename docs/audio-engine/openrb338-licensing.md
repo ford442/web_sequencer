@@ -15,7 +15,7 @@ anyone shipping a commercial build should get a lawyer's read first.*
 |------|----------|
 | openrb-338 | **GPL-3.0-only**: no "or later", no exception. "Copyright (C) 2026 the OpenRB-338 authors." Pinned at `88a1770c` (see [openrb338/README.md](../../openrb338/README.md)). |
 | What is in this repo | `openrb338/` is a standalone Rust crate with its own `LICENSE`. `tb303.rs`, `tables.rs`, `pcf_lp.rs` are upstream code with modification notices. `voice.rs`, `lowpass.rs`, `ffi.rs`, `resample.rs` are Hyphon's adapter written against that code, so they are a derived work and GPL-3.0-only too. |
-| What is not | The built `openrb338.wasm` is gitignored, not in `public/`, and not part of `build:native`. `src/audio-worklets/openrb338.ts` is only the ABI contract and contains no openrb code. |
+| What is not | The built `openrb338.wasm` is gitignored, not in `public/`, and not part of `build:native`. Only a `HYPHON_OPENRB338=1` build bundles it (#1727). The TypeScript that loads and drives it (`src/audio-worklets/openrb338.ts`, `open303/openrb338LiveVoice.ts`, the loaders) contains no openrb code, but in a flavour build it is part of the combined work. |
 | Hyphon itself | No `LICENSE` file; `package.json` is `"private": true` with no `license` field. Nothing grants outsiders rights to the app today. |
 | Existing copyleft | **Rubber Band** (GPL-2.0-or-later, `rubberband/COPYING`) is built by `build:native` into `public/rubberband.wasm` and loaded by the rubberband / sustain worklets. Its README also says distribution under non-GPL terms, including through the Apple App Store, needs a commercial licence. |
 | Permissive code | Open303 / jc303 (MIT), Plaits / stmlib (MIT, listed in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)). All are GPL-3.0-compatible. |
@@ -96,4 +96,8 @@ containing the module is a GPL-3.0 work as a whole.
 - [ ] Hyphon is released under GPL-3.0(-or-later) / keeps another licence (decides B vs C)
 - [ ] A commercial Rubber Band licence is / is not held
 - [ ] Upstream contacted about the exception and the table provenance
-- [ ] `HYPHON_OPENRB338` build flag implemented, with the notices from item 4
+- [x] `HYPHON_OPENRB338` build flag implemented, with the notices from item 4 (#1727):
+      `scripts/openrb338-flavour.mjs` bundles the module and writes `licenses/openrb338-GPL-3.0.txt`
+      and the `THIRD_PARTY_NOTICES.md` section (`openrb338/THIRD_PARTY_NOTICE.md`) only when the flag
+      is `1`; `check-release-dist.mjs` fails a default dist with any of them and a flavour dist
+      without them; `deploy.py` refuses to upload a flavour dist until this decision is signed off.

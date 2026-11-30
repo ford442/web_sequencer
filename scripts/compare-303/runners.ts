@@ -17,14 +17,18 @@ import { promisify } from 'node:util';
 import {
   instantiateOpenrb338,
   renderOpenrb338,
+  renderOpenrb338Live,
 } from '../../src/audio/offline/compare303/openrb338Voice';
 import { serializeScriptForNative, type Voice303Script } from '../../src/audio/offline/compare303/script';
 import type { BackendRunners } from '../../src/audio/offline/compare303/voices';
+import type { Openrb338Mode } from '../../src/audio-worklets/openrb338';
 
 const run = promisify(execFile);
 
 export interface RunnerSetup {
   runners: BackendRunners;
+  /** The openrb voice through the worklet's live path (#1729), when the wasm is there. */
+  openrb338Live?: (mode: Openrb338Mode, script: Voice303Script) => Float32Array;
   /** What was built / found and what was missing, for the report. */
   notes: string[];
 }
@@ -100,6 +104,7 @@ export async function setupRunners(options: {
 }): Promise<RunnerSetup> {
   const runners: BackendRunners = {};
   const notes: string[] = [];
+  let openrb338Live: RunnerSetup['openrb338Live'];
 
   if (options.native) {
     if (!hasCompiler()) {
@@ -122,6 +127,7 @@ export async function setupRunners(options: {
     try {
       const exports = await instantiateOpenrb338(readFileSync(options.openrbWasm));
       runners.openrb338 = (mode, script) => Promise.resolve(renderOpenrb338(exports, mode, script));
+      openrb338Live = (mode, script) => renderOpenrb338Live(exports, mode, script);
       notes.push(`openrb338: ${options.openrbWasm}`);
     } catch (err) {
       notes.push(`openrb338 unavailable: ${err instanceof Error ? err.message : String(err)}`);
@@ -130,5 +136,5 @@ export async function setupRunners(options: {
     notes.push(`openrb338: ${options.openrbWasm} not found (pnpm run build:wasm:openrb338)`);
   }
 
-  return { runners, notes };
+  return { runners, notes, openrb338Live };
 }

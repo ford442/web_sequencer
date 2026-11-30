@@ -2,7 +2,9 @@
 // One TB-303 voice (bass1 / bass2 / lead303) on the audio session's shared
 // hyphon_native instance: the custom open303 engine, the authentic jc303
 // engine, or the live diode-ladder high-fid voice — and, for live A/B, stock
-// open303 and high-fid side by side.
+// open303 and high-fid side by side. Or the openrb-338 voice, from the
+// optional GPL module the main thread posts (`init-openrb338`, #1729), which
+// is not on the voice core: Openrb338LiveVoice queues its events instead.
 //
 // Notes and params are voice-core events (#1344 P4): each becomes an event
 // on its frame, pushed into the native ring of every voice being rendered,
@@ -23,6 +25,8 @@ import { NativeVoiceProcessor, type NativeVoiceRef, type NativeVoicePrefix } fro
 import { Open303EngineSession } from './open303/engineSession';
 import { Open303EngineSelection } from './open303/engineSelection';
 import { OPEN303_PARAM_IDS, getTime, type RequestedEngineFamily } from './open303/shared';
+import type { Openrb338LiveVoice } from './open303/openrb338LiveVoice';
+import { OPENRB338_SLIDE_ARG } from './openrb338';
 
 // jc303_set* message name → Open303Param id. The message protocol predates
 // the native API; every engine shares these ids.
@@ -41,6 +45,8 @@ interface LiveHighFidMessageData {
 interface Open303MessageData extends LiveHighFidMessageData {
     note?: number;
     velocity?: number;
+    /** noteOn: a slide into this note (only the openrb voice reads it). */
+    slide?: boolean;
     func?: string;
     value?: number;
     audioTime?: number;
@@ -49,6 +55,9 @@ interface Open303MessageData extends LiveHighFidMessageData {
     oversample?: number;
     /** init-wasm: EngineEventSink.transport of the main thread's EventBus route. */
     events?: unknown;
+    /** init-openrb338: the compiled openrb338.wasm, or null with `reason`. */
+    module?: unknown;
+    reason?: unknown;
 }
 
 class Open303Processor extends NativeVoiceProcessor {
@@ -66,6 +75,8 @@ class Open303Processor extends NativeVoiceProcessor {
     private readonly paramTargets: NativeVoiceRef[] = [];
     /** One bus record being routed (EventField order): typed storage, no allocation. */
     private readonly record = createEventFields();
+    /** First frame of the block process() is rendering. */
+    private blockStart = 0;
 
     constructor() {
         super('open303', '[Open303]');
@@ -116,22 +127,26 @@ class Open303Processor extends NativeVoiceProcessor {
         'set-live-ab',
         'set-highfid-coeffs',
         'attach-highfid-coeff-table',
+        // Before the set-303-model that selects it (Openrb338ModuleLink posts it first).
+        'init-openrb338',
     ]);
 
     private dispatchMessage(type: string, data: Open303MessageData | undefined): void {
         if (type === 'noteOn' && data?.note !== undefined) {
-            this.pushNote(VoiceEvent.NoteOn, data.note, data.velocity ?? 0, data.audioTime);
+            this.pushNote(VoiceEvent.NoteOn, data.note, data.velocity ?? 0, data.audioTime, data.slide ? OPENRB338_SLIDE_ARG : 0);
         } else if (type === 'noteOff' && data?.note !== undefined) {
             this.pushNote(VoiceEvent.NoteOff, data.note, 0, data.audioTime);
         } else if (type === 'allNotesOff') {
             this.releaseAllNotes();
         } else if (type === 'set-engine' && data?.engine !== undefined) {
-            // set-engine predates the voices registry: only render families.
-            if (data.engine !== 'openrb338') this.engineSelection.setEngine(data.engine);
+            // set-engine predates the voices registry; openrb needs a mode (set-303-model).
+            this.engineSelection.setEngine(data.engine);
         } else if (type === 'set-303-model' && data?.model !== undefined) {
             this.engineSelection.setModel(data.model, data.engine, data.oversample);
         } else if (type === 'param' && data?.func !== undefined && data.value !== undefined) {
             this.handleParam(data.func, data.value, data.audioTime);
+        } else if (type === 'init-openrb338') {
+            this.engineSelection.attachOpenrb338(data?.module, data?.reason);
         } else if (type === 'set-live-ab' || type === 'set-highfid-coeffs' || type === 'attach-highfid-coeff-table') {
             this.handleLiveHighFidMessage(type, data);
         }
@@ -168,6 +183,8 @@ class Open303Processor extends NativeVoiceProcessor {
             this.updateRef(out, count++, 'highfid303', highFid.voiceHandle);
         } else if (engine === 'jc303' && this.session.hasJc303MultiApi) {
             this.updateRef(out, count++, 'jc303', this.session.jc303Handle);
+        } else if (this.engineSelection.liveOpenrb338) {
+            // openrb-338: no native voice renders (see openrb()).
         } else if (this.session.isNativeApi) {
             this.updateRef(out, count++, 'open303', this.session.instanceHandle);
         }
@@ -175,10 +192,15 @@ class Open303Processor extends NativeVoiceProcessor {
         return out;
     }
 
-    private pushNote(type: number, note: number, velocity: number, audioTime: number | undefined): void {
+    /** The openrb-338 voice while it is the sounding engine. */
+    private openrb(): Openrb338LiveVoice | null {
+        return this.engineSelection.liveOpenrb338;
+    }
 
+    private pushNote(type: number, note: number, velocity: number, audioTime: number | undefined, a0 = 0): void {
         const frame = this.frameAt(audioTime);
-        for (const voice of this.renderedVoices()) this.pushEvent(voice, frame, type, note, velocity);
+        for (const voice of this.renderedVoices()) this.pushEvent(voice, frame, type, note, velocity, a0);
+        this.openrb()?.push(frame, type, note, velocity, a0);
     }
 
     private handleParam(func: string, value: number, audioTime: number | undefined): void {
@@ -195,6 +217,7 @@ class Open303Processor extends NativeVoiceProcessor {
      */
     private routeParam(paramId: number, value: number, frame: number): void {
         if (!this.session.isNativeApi) return;
+        this.openrb()?.push(frame, VoiceEvent.Param, paramId, value);
 
         const targets = this.paramTargets;
         let count = 0;
@@ -234,6 +257,7 @@ class Open303Processor extends NativeVoiceProcessor {
                 for (let i = 0; i < voices.length; i++) {
                     this.pushEvent(voices[i], f[0], type, f[2], f[3], f[4], f[5], f[6], f[7]);
                 }
+                this.openrb()?.push(f[EventField.frame], type, f[EventField.target], f[EventField.value], f[EventField.a0]);
             }
         }
     }
@@ -253,6 +277,9 @@ class Open303Processor extends NativeVoiceProcessor {
             this.cancelNotes(voice);
             this.pushEvent(voice, 0, VoiceEvent.AllNotesOff, 0, 0);
         }
+        const openrb = this.openrb();
+        openrb?.cancelNotes();
+        openrb?.push(0, VoiceEvent.AllNotesOff, 0, 0);
     }
 
     /**
@@ -263,6 +290,11 @@ class Open303Processor extends NativeVoiceProcessor {
     private clearAllNotes(): void {
         if (!this.session.isInstantiated) return;
         for (const voice of this.renderedVoices()) this.quiesce(voice);
+        try {
+            this.openrb()?.quiesce();
+        } catch (e) {
+            console.error('[Open303] openrb-338 clearAllNotes failed:', e);
+        }
     }
 
     private quiesce(voice: NativeVoiceRef): void {
@@ -303,7 +335,7 @@ class Open303Processor extends NativeVoiceProcessor {
         const left = output[0];
         const right = output[1];
         const frames = left?.length ?? 128;
-        this.beginBlock(frames);
+        this.blockStart = this.beginBlock(frames);
         this.perf.beginProcess(frames);
         try {
             if (!this.session.isReady || !this.native) {
@@ -328,6 +360,11 @@ class Open303Processor extends NativeVoiceProcessor {
     ): void {
         const gain = Open303Processor.OUTPUT_GAIN;
         const busB = outputs[1];
+        const openrb = this.openrb();
+        if (openrb) {
+            openrb.render(this.blockStart, frames, left, right, gain);
+            return;
+        }
         const voices = this.renderedVoices();
         const highFid = voices.find((v) => v.prefix === 'highfid303');
 

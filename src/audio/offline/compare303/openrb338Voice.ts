@@ -10,11 +10,14 @@
 
 import {
   OPENRB338_MODE_IDS,
+  OPENRB338_SLIDE_ARG,
   supportsOpenrb338,
   type Openrb338Exports,
   type Openrb338Mode,
 } from '../../../audio-worklets/openrb338';
-import { playScript, type Voice303Script } from './script';
+import { Openrb338LiveVoice } from '../../../audio-worklets/open303/openrb338LiveVoice';
+import { EventType } from '../../../shared/rt/eventLayout';
+import { playScript, sortEvents, type Voice303Script } from './script';
 
 /** Frames reserved in the voice's render buffer (one `openrb303_render` call at most). */
 const MAX_FRAMES = 4096;
@@ -69,5 +72,63 @@ export function renderOpenrb338(
     return out;
   } finally {
     exports.openrb303_destroy(handle);
+  }
+}
+
+/** The render quantum the worklet path runs in. */
+const QUANTUM = 128;
+
+/**
+ * Render `script` the way the 303 worklet plays an openrb voice (#1729):
+ * `Openrb338LiveVoice` (the worklet's own class) at 128-frame quanta, every
+ * event posted before the quantum it falls in, as the sequencer's lookahead
+ * does. A note-on that lands while a note is held is sent as a slide
+ * (`OPENRB338_SLIDE_ARG`), which is what `playSynth` marks; an `alloff` is an
+ * ALL_NOTES_OFF record on its frame.
+ *
+ * For a script in ReBirth's form at 44.1 kHz this equals `renderOpenrb338`
+ * bit for bit; the comparison harness checks that on every case.
+ */
+export function renderOpenrb338Live(
+  exports: Openrb338Exports,
+  mode: Openrb338Mode,
+  script: Voice303Script,
+): Float32Array {
+  const voice = Openrb338LiveVoice.create(exports, script.sampleRate, mode);
+  if (!voice) throw new Error(`Openrb338LiveVoice.create(${script.sampleRate}, ${mode}) failed`);
+  try {
+    const events = sortEvents(script.events);
+    const frames = Math.ceil(script.totalFrames / QUANTUM) * QUANTUM;
+    const out = new Float32Array(frames);
+    const block = new Float32Array(QUANTUM);
+    let held = -1;
+    let next = 0;
+    for (let start = 0; start < frames; start += QUANTUM) {
+      while (next < events.length && events[next].frame < start + QUANTUM) {
+        const e = events[next++];
+        switch (e.kind) {
+          case 'on':
+            voice.push(e.frame, EventType.NoteOn, e.note, e.velocity, held >= 0 ? OPENRB338_SLIDE_ARG : 0);
+            held = e.note;
+            break;
+          case 'off':
+            voice.push(e.frame, EventType.NoteOff, e.note, 0);
+            if (e.note === held) held = -1;
+            break;
+          case 'param':
+            voice.push(e.frame, EventType.Param, e.id, e.value);
+            break;
+          case 'alloff': // an ALL_NOTES_OFF record on its frame
+            voice.push(e.frame, EventType.AllNotesOff, 0, 0);
+            held = -1;
+            break;
+        }
+      }
+      voice.render(start, QUANTUM, block, undefined, 1);
+      out.set(block, start);
+    }
+    return out.subarray(0, script.totalFrames);
+  } finally {
+    voice.destroy();
   }
 }

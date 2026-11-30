@@ -1,7 +1,8 @@
 # Low-pass filter modes: standard (RBJ) vs openrb / ReBirth
 
 Status: **mode switch on every user low-pass node; openrb path built and
-verified bit-exact, opt-in.** A patch-bay low-pass node takes a filter mode:
+verified bit-exact, in the `HYPHON_OPENRB338=1` build flavour (and private dev
+builds) only.** A patch-bay low-pass node takes a filter mode:
 
 | Mode | Label | What runs |
 |------|-------|-----------|
@@ -34,14 +35,27 @@ saved with `openrb` keeps it on a build that cannot play it.
 
 ### When openrb is not available
 
-`openrb338.wasm` is GPL-3.0-only, and no published build bundles it (see the
-[licence decision](openrb338-licensing.md)). Without
+`openrb338.wasm` is GPL-3.0-only. Only a build made with `HYPHON_OPENRB338=1`
+bundles it, and no published build may until the
+[licence decision](openrb338-licensing.md) is signed off. The same bundled
+module enables both this mode and the openrb-338 303 voices
+([openrb338-voice.md](openrb338-voice.md)); there is no low-pass-only flavour.
+Without
 it, openrb mode plays the RBJ biquad, and the status line says
 *"plays RBJ · openrb338.wasm not loaded (opt-in GPL build) · patch keeps
 openrb"*. Offline renders (freeze, stems, preview) take the same path as live
 playback, so they play what you hear.
 
-### Enabling it in a local build
+### Enabling it
+
+The build flavour (#1727) — bundles the module as a hashed asset, with its
+licence and notice:
+
+```bash
+pnpm run build:release:openrb338
+```
+
+A private development build, without bundling:
 
 ```bash
 pnpm run build:wasm:openrb338
@@ -51,9 +65,9 @@ pnpm run build:wasm:openrb338
 VITE_OPENRB338_WASM_URL="/@fs/$PWD/openrb338/pkg/openrb338.wasm" pnpm run dev:fast
 ```
 
-`VITE_OPENRB338_WASM_URL` is read only by `openrbModuleUrl()`
-(`src/audio/openrb/openrbLowpassHost.ts`). When it is unset (the default),
-nothing is fetched. When it is set, the module is fetched and compiled once
+`openrbModuleUrl()` (`src/audio/openrb/openrbModule.ts`) takes
+`VITE_OPENRB338_WASM_URL` first, then the flavour's bundled URL. With neither
+(the default build), nothing is fetched. When it is set, the module is fetched and compiled once
 and checked for the `openrb_lp_*` exports. Each modal low-pass node then gets
 an `openrb-lowpass-processor` worklet, and the compiled module is posted to
 it. Any failure (404, a module without the group, a worklet that will not

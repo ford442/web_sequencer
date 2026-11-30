@@ -1,10 +1,14 @@
 import react from '@vitejs/plugin-react';
 import type { UserConfig } from 'vite';
+import { hyphonOpenrb338Plugin } from './scripts/openrb338-flavour.mjs';
 
 /** Shared Vite/Vitest plugins and resolve options for all test tiers. */
 export const vitestSharedConfig: UserConfig = {
   base: './',
-  plugins: [react()],
+  // The openrb-338 flavour (#1727): `virtual:hyphon-openrb338-wasm` and
+  // `__HYPHON_OPENRB338__` for every tier, so the default answers (null / false)
+  // are what tests and the default build see.
+  plugins: [react(), hyphonOpenrb338Plugin()],
   resolve: {
     alias: {
       '@': '/src',

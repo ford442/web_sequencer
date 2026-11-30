@@ -45,6 +45,7 @@ import {
   isOpenrb338ModuleBundled,
   openrb338ModeForModel,
 } from '../audio-worklets/openrb338';
+import { getOpenrb338RuntimeFailure } from './openrb338Status';
 
 export { LIVE_HIGHFID_MODEL_ID, isOpenrb338Model, isOpenrb338ModuleBundled, openrb338ModeForModel };
 
@@ -273,13 +274,14 @@ export function getAvailableTB303Models(opts?: {
 }
 
 /**
- * Whether the optional module a voice needs is in this build. Voices without
- * an optional module are always bundled. When false the realtime path plays
- * Stock Open303 while the persisted id is kept.
+ * Whether the optional module a voice needs is in this build and has not
+ * failed to load at runtime. Voices without an optional module are always
+ * bundled. When false the realtime path plays Stock Open303 while the
+ * persisted id is kept.
  */
 export function isTB303ModelModuleBundled(id: string | undefined): boolean {
   const info = getTB303Model(id);
-  if (info?.optionalModule === 'openrb338') return isOpenrb338ModuleBundled();
+  if (info?.optionalModule === 'openrb338') return isOpenrb338ModuleBundled() && getOpenrb338RuntimeFailure() === null;
   return true;
 }
 

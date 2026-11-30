@@ -21,15 +21,15 @@ export const OPEN303_PARAM_IDS: Readonly<Record<string, number>> = {
     setFilterMode: 8, // OPEN303_FILTER_MODE
 };
 
-/** DSP engine families this processor can route a block to. */
-export type EngineFamily = 'open303' | 'jc303' | 'highfid';
-
 /**
- * Families the main thread may *request* in `set-303-model`. `openrb338`
- * (optional GPL module, #1537) is not a render target yet: the worklet maps
- * it to stock open303 until the module is bundled.
+ * DSP engine families this processor can route a block to. `openrb338` is the
+ * optional GPL module (#1537): routed only once the main thread has posted it
+ * (`init-openrb338`); without it the worklet plays stock open303.
  */
-export type RequestedEngineFamily = EngineFamily | 'openrb338';
+export type EngineFamily = 'open303' | 'jc303' | 'highfid' | 'openrb338';
+
+/** Families the main thread may request in `set-303-model`. */
+export type RequestedEngineFamily = EngineFamily;
 
 // Synth state (using const object instead of enum for erasableSyntaxOnly compatibility)
 export const SynthState = {
