@@ -37,14 +37,14 @@ class FakeWorkletNode {
 }
 
 function makeContext(overrides: Record<string, unknown> = {}) {
-    return { state: 'running', currentTime: 0, audioWorklet: { addModule: vi.fn(async () => {}) }, ...overrides } as unknown as AudioContext;
+    return { state: 'running', currentTime: 0, audioWorklet: { addModule: vi.fn(() => Promise.resolve()) }, ...overrides } as unknown as AudioContext;
 }
 
 function stubFetch(body: Uint8Array | null, status = 200) {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
         ok: status === 200 && body !== null,
         status,
-        arrayBuffer: async () => (body ?? new Uint8Array()).buffer.slice(0),
+        arrayBuffer: () => Promise.resolve((body ?? new Uint8Array()).buffer.slice(0)),
     })));
 }
 
@@ -65,14 +65,15 @@ afterEach(() => {
 
 describe('WamDistortion.init', () => {
     it('compiles the filter\'s module, loads its own worklet, and pools the probe node', async () => {
-        const ctx = makeContext();
+        const addModule = vi.fn(() => Promise.resolve());
+        const ctx = makeContext({ audioWorklet: { addModule } });
         const d = new WamDistortion('dist.js', 'wamFilter.wasm');
         const result = await d.init(ctx);
 
         expect(result.ok).toBe(true);
         expect(d.isReady).toBe(true);
         expect(fetch).toHaveBeenCalledWith('wamFilter.wasm');
-        expect(ctx.audioWorklet.addModule).toHaveBeenCalledWith('dist.js');
+        expect(addModule).toHaveBeenCalledWith('dist.js');
         expect(created).toHaveLength(1);
         expect(created[0].name).toBe(WAM_DISTORTION_PROCESSOR);
         expect(created[0].options.processorOptions.module).toBeInstanceOf(WebAssembly.Module);
@@ -102,8 +103,9 @@ describe('WamDistortion.init', () => {
         const p = created[0].parameters;
         expect(p.get('drive')!.setValueAtTime).toHaveBeenCalledWith(0.75, 2.5);
         expect(p.get('mix')!.setValueAtTime).toHaveBeenCalledWith(0.4, 2.5);
+        const cancel = p.get('drive')!.cancelScheduledValues;
         node.release();
-        expect(p.get('drive')!.cancelScheduledValues).toHaveBeenCalled();
+        expect(cancel).toHaveBeenCalled();
     });
 
     it('refuses a different context (an offline render) with a reason', async () => {
@@ -140,7 +142,7 @@ describe('WamDistortion.init', () => {
     });
 
     it('fails with the worklet reason when addModule rejects', async () => {
-        const ctx = makeContext({ audioWorklet: { addModule: vi.fn(async () => { throw new Error('404 worklet'); }) } });
+        const ctx = makeContext({ audioWorklet: { addModule: vi.fn(() => Promise.reject(new Error('404 worklet'))) } });
         const result = await new WamDistortion('broken.js', 'f.wasm').init(ctx);
         expect(result.ok).toBe(false);
         expect(result.reason).toMatch(/AudioWorklet\.addModule failed: 404 worklet/);

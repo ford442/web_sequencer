@@ -41,7 +41,7 @@ const warned = new Set<string>();
 export function resolveDistortionSource(value: unknown): DistortionSource {
     if (value === undefined || value === null) return DEFAULT_DISTORTION_SOURCE;
     if ((DISTORTION_SOURCES as readonly unknown[]).includes(value)) return value as DistortionSource;
-    const key = String(value);
+    const key = typeof value === 'string' ? value : JSON.stringify(value);
     if (!warned.has(key)) {
         warned.add(key);
         console.warn(`[DistortionSource] unknown distortionSource ${JSON.stringify(value)}; using "${DEFAULT_DISTORTION_SOURCE}"`);

@@ -95,8 +95,8 @@ export class VoiceDistortion {
         try {
             if (wantsNode) {
                 this.bus.disconnect(this.out);
-                this.bus.connect(node!.input);
-                node!.output.connect(this.out);
+                this.bus.connect(node.input);
+                node.output.connect(this.out);
             } else {
                 if (this.routed && node) this.bus.disconnect(node.input);
                 if (this.routed) this.bus.connect(this.out);

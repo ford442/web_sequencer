@@ -46,7 +46,7 @@ describe('acquireOfflineDistortionKernel', () => {
 
     it('reports the module\'s own load failure', async () => {
         setWamDistortion({
-            loadOfflineModule: async () => ({ module: null, bytes: 0, reason: 'wamFilter.wasm fetch HTTP 404 (x)', unsupported: false }),
+            loadOfflineModule: () => Promise.resolve({ module: null, bytes: 0, reason: 'wamFilter.wasm fetch HTTP 404 (x)', unsupported: false }),
         } as unknown as WamDistortion);
         expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.reason).toContain('HTTP 404');
@@ -55,7 +55,7 @@ describe('acquireOfflineDistortionKernel', () => {
     it('reports a module that compiles but is not the distortion kernel (an old build)', async () => {
         const empty = new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
         setWamDistortion({
-            loadOfflineModule: async () => ({ module: empty, bytes: 8, reason: null, unsupported: false }),
+            loadOfflineModule: () => Promise.resolve({ module: empty, bytes: 8, reason: null, unsupported: false }),
         } as unknown as WamDistortion);
         expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.reason).toContain('missing its distortion exports');
@@ -63,7 +63,7 @@ describe('acquireOfflineDistortionKernel', () => {
 
     it('reports a load that throws', async () => {
         setWamDistortion({
-            loadOfflineModule: async () => { throw new Error('network down'); },
+            loadOfflineModule: () => Promise.reject(new Error('network down')),
         } as unknown as WamDistortion);
         expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.reason).toContain('module load threw: network down');
