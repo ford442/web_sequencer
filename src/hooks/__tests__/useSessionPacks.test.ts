@@ -114,6 +114,25 @@ describe('useSessionPacks', () => {
     expect(hook.result.current.imported).toEqual([{ id: result.preview.pack.id, name: 'Macro Palette' }]);
   });
 
+  it('loading a pack restores each part\'s filter source and type (#1663)', async () => {
+    const p = getSessionPack('macro-palette')!;
+    const out = exportSessionPack({
+      name: p.name,
+      session: p.session,
+      trackStorage: p.trackStorage,
+      synthA: { waveform: 'cpp-saw', filterSource: 'rust', filterType: 'bp', filterCutoff: 1200 },
+      synthB: { waveform: 'wam-sqr', filterSource: 'pyodide', filterType: 'hp' },
+    });
+    if (!out.ok) throw new Error('export failed');
+    const { hook, setters, preview } = setup();
+    const result = await preview(out.text);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    await act(async () => { await hook.result.current.confirmLoad(result.preview.pack, 'relocate'); });
+    expect(setters.updateSynthA).toHaveBeenCalledWith({ waveform: 'cpp-saw', filterSource: 'rust', filterType: 'bp', filterCutoff: 1200 });
+    expect(setters.updateSynthB).toHaveBeenCalledWith({ waveform: 'wam-sqr', filterSource: 'pyodide', filterType: 'hp' });
+  });
+
   it('keeps the user’s patterns when relocating, and replaces them only when asked to', async () => {
     const mine = createEmptyTrackStorage();
     mine.kick[0] = { steps: [{ note: 'C5', velocity: 1 }] };

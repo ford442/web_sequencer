@@ -881,14 +881,12 @@ in `src/audio-worklets/wamFilter.ts`); `configure` refuses non-finite or unknown
 the running coefficients, and the processor reconfigures only when cutoff / Q / type changed.
 
 **Not done, deliberately.**
-- *Offline bounces.* The streaming filter needs a worklet, and `OfflineAudioContext` renders do
-  not run one (the same reason `rust-*` / `cpp-*` / `dwgs-*` have offline kernels). A voice rendered
-  there takes the logged native-filter fallback; an offline `wamFilter` kernel run (as
-  `OfflineRustOscEngine` does) is the follow-up.
+- *Offline bounces* no longer fall back: they run the same `wamFilter.wasm` on the bounce thread
+  ([below](#filter-offline-and-packs)).
 - *Per-sample cutoff modulation.* Cutoff, Q and type are k-rate (one coefficient update per 128-frame
   block); the voice sets them at note start, as it always has.
-- *Session packs* do not carry `filterType` / `filterSource` (`PACK_SYNTH_NUMERIC_RANGES` is the format's
-  contract); songs do, because they serialise `SynthParams` whole.
+- *Session packs* carry `filterType` / `filterSource` since pack format 2
+  ([below](#filter-offline-and-packs)); songs always did, because they serialise `SynthParams` whole.
 
 <a id="rust-filter"></a>
 
@@ -941,9 +939,8 @@ host oscillator ──► filterBus ──► BiquadFilterNode ─────�
 
 **Not done, deliberately.** (1) The filter is a separate worklet node after the oscillator,
 including for `rust-*` itself; filtering inside `rust-osc-processor` (one node, no extra
-hop) is possible with these exports but not wired. (2) Offline bounces take the logged native
-fallback, as for the WASM OSC filter. (3) Cutoff / Q / type are k-rate, set at note start.
-(4) Session packs do not carry `filterType` / `filterSource`.
+hop) is possible with these exports but not wired. (2) Cutoff / Q / type are k-rate, set at
+note start. Offline bounces and session packs: [below](#filter-offline-and-packs).
 
 <a id="rust-filter-simd"></a>
 
@@ -1058,8 +1055,8 @@ host oscillator ──► filterBus ──► BiquadFilterNode ─────�
 ```
 
 **Not done, deliberately.** As for the Rust filter: a separate node after the oscillator
-(including after `cpp-*`), offline bounces take the logged native fallback, cutoff / Q /
-type are k-rate and set at note start, and session packs do not carry the filter fields.
+(including after `cpp-*`), and cutoff / Q / type are k-rate and set at note start. Offline
+bounces and session packs: [below](#filter-offline-and-packs).
 
 <a id="dwgs-filter"></a>
 
@@ -1128,8 +1125,8 @@ host oscillator ──► filterBus ──► BiquadFilterNode ─────�
 ```
 
 **Not done, deliberately.** As for the other stages: a separate node after the oscillator
-(including after `dwgs-*`), offline bounces take the logged native fallback, cutoff / Q /
-type are k-rate and set at note start, and session packs do not carry the filter fields.
+(including after `dwgs-*`), and cutoff / Q / type are k-rate and set at note start. Offline
+bounces and session packs: [below](#filter-offline-and-packs).
 
 <a id="webgpu-filter"></a>
 
@@ -1432,6 +1429,51 @@ row's badge is "JS". Mutation-checked: a fallback that drops the response to
 LP fails 96 cells; a source wired to another kernel's stage fails 49.
 `FilterSourceSelector.test.tsx` checks that every family can pick every
 response and source.
+
+<a id="filter-offline-and-packs"></a>
+
+#### Bounces and session packs (#1663)
+
+**Bounces use the same filter plan as live.** `renderSynthToBuffer` (XM one-shots,
+pattern / song bounces, freeze, stems) resolves the note's filter the way
+`Voice.planFilter` does:
+
+| Requested | Offline |
+| --- | --- |
+| JS (`native`) | the offline context's `BiquadFilterNode`, **with the part's response** (it was always a lowpass offline before) |
+| WASM OSC / Rust / C++ / DWGS | `OfflineFilterStage`: the stage's own compiled module (`WasmFilterStage.loadOfflineModule`), one fresh instance per note, run on the bounce thread over the note's pre-filter samples, then the envelope — the live order |
+| WebGPU / Pyodide | the note rendered through the filter at its exact pitch (#1675, #1676), as before |
+
+The staged kernels are driven exactly as their processors drive them: 128-frame
+render quanta, settings read at each quantum's start (k-rate), `configure` only on
+a change, a refused `configure` keeping the last response, silence before the
+first, cutoff clamped to [20 Hz, sr / 2.1] and the knob mapped by `kernelResonance`.
+A note's filter curve (#1384) is honoured on the same quantum grid. The documented
+tolerance between a bounce and the live note is therefore **zero for the filter**:
+`offlineFilterStage.realWasm.test.ts` feeds each real binary's processor and the
+offline kernel the same note and requires bit-identical output for every source ×
+response, a mid-note change and an out-of-range cutoff. (What differs between a
+bounce and the live voice is outside the filter and unchanged by this: the one-shot
+envelope is linear and normalised to 1, and a slide is not rendered.)
+
+A `wam-*` / `pyodide-*` host whose table bakes a lowpass is asked for an **open**
+table whenever another filter shapes the note (`hostFilterRequest`), as live.
+For the legacy case — native lowpass — the bounce keeps its old single baked
+lowpass so existing bounces do not change.
+
+A stage that cannot run offline (engine not started, module missing or refused)
+renders through the native biquad with the same response and reports it once per
+cause under `filter-source:<source>` with "(offline render)".
+
+**Session packs carry the filter.** Pack format **2** adds `filterType`
+(`lp` / `bp` / `hp`) and `filterSource` (any of the seven sources) to SYNTH A / B
+(`PACK_FILTER_TYPES` / `PACK_FILTER_SOURCES` in `src/session/pack/instruments.ts`).
+Absent is still a native lowpass. The v1 → v2 migration is the identity (the change
+is additive); the version bump makes an older build refuse a v2 file as "newer"
+rather than as a schema error. Export drops an unknown value and names it; import
+refuses one. Tested in `sessionPackFormat.test.ts` (every source × type round
+trips; a v1 file loads) and `useSessionPacks.test.ts` (loading a pack restores
+both fields on each part).
 
 <a id="wam-osc"></a>
 

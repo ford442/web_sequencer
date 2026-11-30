@@ -24,7 +24,13 @@ import {
   type PackIssue,
   type SessionPackFile,
 } from './format';
-import { PACK_MACRO_RANGES, PACK_SYNTH_NUMERIC_RANGES, PACK_WAVEFORMS } from './instruments';
+import {
+  PACK_FILTER_SOURCES,
+  PACK_FILTER_TYPES,
+  PACK_MACRO_RANGES,
+  PACK_SYNTH_NUMERIC_RANGES,
+  PACK_WAVEFORMS,
+} from './instruments';
 import { parseSessionPackText } from './validate';
 import { TB303_MODELS } from '@/engines/TB303Models';
 import { MACRO_MAX_POLYPHONY } from '@/engines/MacroParams';
@@ -81,6 +87,15 @@ export function pickPackSynthSettings(params: Partial<SynthParams> | undefined):
   if (params.model303 !== undefined) {
     if (TB303_MODELS.some((m) => m.id === params.model303)) settings.model303 = params.model303;
     else dropped.push(`303 voice "${String(params.model303)}"`);
+  }
+  // The filter matrix (#1663). Absent stays absent: a native lowpass, as in a saved song.
+  if (params.filterType !== undefined) {
+    if (PACK_FILTER_TYPES.includes(params.filterType)) settings.filterType = params.filterType;
+    else dropped.push(`filter type "${String(params.filterType)}"`);
+  }
+  if (params.filterSource !== undefined) {
+    if (PACK_FILTER_SOURCES.includes(params.filterSource)) settings.filterSource = params.filterSource;
+    else dropped.push(`filter source "${String(params.filterSource)}"`);
   }
   const numeric = settings as Record<string, number>;
   for (const [key, range] of Object.entries(PACK_SYNTH_NUMERIC_RANGES)) {
