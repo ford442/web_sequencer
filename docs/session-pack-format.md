@@ -21,7 +21,7 @@ This file is a test fixture: `sessionPackFormat.test.ts` imports it with the rea
 ```json
 {
   "format": "hyphon-session-pack",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "four-on-the-floor",
   "name": "Four on the Floor",
   "description": "One kick clip, one scene.",
@@ -82,7 +82,7 @@ Every object is **closed**: a field that is not listed here is an error, not ign
 | Field | Type | Notes |
 | --- | --- | --- |
 | `format` | `"hyphon-session-pack"` | Required. Any other value is "not a pack". |
-| `formatVersion` | integer | Required. `1` today. See [Versions](#versions-and-migrations). |
+| `formatVersion` | integer | Required. `2` today (`1` files are read and upgraded). See [Versions](#versions-and-migrations). |
 | `id` | string | Required. A slug: `^[a-z0-9]+(-[a-z0-9]+)*$`, ≤ 64. Collisions are resolved on import ([Ids](#ids-and-collisions)). |
 | `name` | string | Required, 1–80 characters. |
 | `description`, `author` | string | Optional, ≤ 500 / ≤ 80 characters. |
@@ -132,6 +132,8 @@ An object keyed by track; each value is an array of up to 32 **slots**, index = 
 | `fineTune` | −1200…1200 |
 | `filterCutoff` | 20…20000 Hz |
 | `filterResonance` | 0…40 |
+| `filterType` | `lp` / `bp` / `hp` — the voice filter's response. Absent = `lp`. (Format 2.) |
+| `filterSource` | `native` / `wam` / `rust` / `cpp` / `dwgs` / `webgpu` / `pyodide` — whose DSP runs the voice filter; any oscillator can use any source. Absent = `native`. (Format 2.) |
 | `filterMode`, `drive`, `sustain`, `delayMix`, `portamento`, `formantShift`, `formantPitchLink` | 0…1 |
 | `attack`, `decay`, `release`, `length`, `pitchAttack`, `pitchDecay` | 0…10 s |
 | `volume` | 0…2 |
@@ -186,7 +188,7 @@ The Session Launcher then shows a **preview** — name, scenes, tracks (clips, p
 
 ## Versions and migrations
 
-`formatVersion` is an integer. This build reads versions up to `SESSION_PACK_FORMAT_VERSION` and refuses newer ones with an `unsupported-version` message naming both. Migrations are pure functions in `PACK_MIGRATIONS` (`src/session/pack/migrate.ts`), keyed by the version they upgrade *from*; each runs on a deep copy and is stamped with the next version. Version 1 is the first format, so the table is empty. To change the format: bump `SESSION_PACK_FORMAT_VERSION`, add the migration for the old version, regenerate the schema, and keep a fixture of the old format in the tests.
+`formatVersion` is an integer. This build reads versions up to `SESSION_PACK_FORMAT_VERSION` and refuses newer ones with an `unsupported-version` message naming both. Migrations are pure functions in `PACK_MIGRATIONS` (`src/session/pack/migrate.ts`), keyed by the version they upgrade *from*; each runs on a deep copy and is stamped with the next version. Version 1 is the first format. **1 → 2** (#1663) adds the optional `filterType` / `filterSource` instrument fields; the migration is the identity, and the bump exists so that an older build refuses a version-2 file as newer instead of as a schema error. To change the format: bump `SESSION_PACK_FORMAT_VERSION`, add the migration for the old version, regenerate the schema, and keep a fixture of the old format in the tests.
 
 ## Starter library
 

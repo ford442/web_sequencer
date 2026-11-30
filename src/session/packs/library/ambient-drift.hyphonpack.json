@@ -1,6 +1,6 @@
 {
   "format": "hyphon-session-pack",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "ambient-drift",
   "name": "Ambient Drift",
   "description": "Evolving two-bar chord movements that follow each other on their own, with bells that wander between clips at random. Launch a scene, then let the follow actions play. Works well around 70–90 BPM.",

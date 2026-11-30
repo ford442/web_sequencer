@@ -33,7 +33,7 @@ import {
   type FollowActionKind,
 } from '../types';
 import { PACK_ID_SOURCE, PACK_LIMITS, SESSION_PACK_FORMAT, SESSION_PACK_FORMAT_VERSION } from './format';
-import { PACK_MACRO_RANGES, PACK_SYNTH_NUMERIC_RANGES, PACK_WAVEFORMS } from './instruments';
+import { PACK_FILTER_SOURCES, PACK_FILTER_TYPES, PACK_MACRO_RANGES, PACK_SYNTH_NUMERIC_RANGES, PACK_WAVEFORMS } from './instruments';
 
 type Json = Record<string, unknown>;
 
@@ -264,6 +264,11 @@ function synthSettingsSchema(): Json {
     waveform: { enum: [...PACK_WAVEFORMS] },
     engine303: { enum: ['open303', 'jc303'] },
     model303: { enum: TB303_MODELS.map((model) => model.id) },
+    filterType: { enum: [...PACK_FILTER_TYPES], description: 'Voice filter response: lp / bp / hp. Absent = lp.' },
+    filterSource: {
+      enum: [...PACK_FILTER_SOURCES],
+      description: 'Whose DSP runs the voice filter (any oscillator can use any source). Absent = native.',
+    },
     macro: closed({
       ...Object.fromEntries(Object.entries(PACK_MACRO_RANGES).map(([key, [min, max]]) => [key, num(min, max)])),
       polyphony: { type: 'integer', minimum: 1, maximum: MACRO_MAX_POLYPHONY },

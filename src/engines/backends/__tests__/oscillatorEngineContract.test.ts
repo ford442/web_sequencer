@@ -276,7 +276,12 @@ describe('no new decorative oscillator families', () => {
         expect(bridge).not.toMatch(/\.exports\b/); // never instantiates the kernel here
         // Only the worklet runs the streaming kernel.
         const kernelUsers = walk(SRC).filter((f) => /\.abiVersion\(\)/.test(readFileSync(f, 'utf8')));
-        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual(['audio-worklets/wam-filter-processor.ts']);
+        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual([
+            'audio-worklets/wam-filter-processor.ts',
+            // The bounce renderer (#1663): the same kernel run into a buffer played once, never realtime.
+            'audio/offline/OfflineFilterStage.ts',
+        ].sort());
+        expect(readFileSync(join(SRC, 'engines', 'VoiceManager.ts'), 'utf8')).not.toMatch(/OfflineFilterStage|filterNoteOffline/);
         // It is not a backend in the fallback chain: nothing falls onto a filter.
         expect(BACKEND_FALLBACK_ORDER as readonly string[]).not.toContain('wamFilter');
         // And it shares its DSP with the oscillator's baked filter rather than copying it.
@@ -297,7 +302,12 @@ describe('no new decorative oscillator families', () => {
         expect(stage).toContain('new AudioWorkletNode(');
         // Only the worklet calls the streaming filter export.
         const kernelUsers = walk(SRC).filter((f) => /\.rflt_process\(/.test(readFileSync(f, 'utf8')));
-        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual(['audio-worklets/rust-filter-processor.ts']);
+        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual([
+            'audio-worklets/rust-filter-processor.ts',
+            // The bounce renderer (#1663): the same kernel run into a buffer played once, never realtime.
+            'audio/offline/OfflineFilterStage.ts',
+        ].sort());
+        expect(readFileSync(join(SRC, 'engines', 'VoiceManager.ts'), 'utf8')).not.toMatch(/OfflineFilterStage|filterNoteOffline/);
         // Not a backend in the fallback chain, and the realtime note path reaches it only via the stage registry.
         expect(BACKEND_FALLBACK_ORDER as readonly string[]).not.toContain('rustFilter');
         const voiceManager = readFileSync(join(SRC, 'engines', 'VoiceManager.ts'), 'utf8');
@@ -317,7 +327,12 @@ describe('no new decorative oscillator families', () => {
         expect(bridge).toMatch(/loadCppOscModule\(\)/);
         // Only the worklet calls the streaming filter export.
         const kernelUsers = walk(SRC).filter((f) => /\.cflt_process\(/.test(readFileSync(f, 'utf8')));
-        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual(['audio-worklets/cpp-filter-processor.ts']);
+        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual([
+            'audio-worklets/cpp-filter-processor.ts',
+            // The bounce renderer (#1663): the same kernel run into a buffer played once, never realtime.
+            'audio/offline/OfflineFilterStage.ts',
+        ].sort());
+        expect(readFileSync(join(SRC, 'engines', 'VoiceManager.ts'), 'utf8')).not.toMatch(/OfflineFilterStage|filterNoteOffline/);
         // Not a backend in the fallback chain, and the realtime note path reaches it only via the stage registry.
         expect(BACKEND_FALLBACK_ORDER as readonly string[]).not.toContain('cppFilter');
         const voiceManager = readFileSync(join(SRC, 'engines', 'VoiceManager.ts'), 'utf8');
@@ -341,7 +356,12 @@ describe('no new decorative oscillator families', () => {
         expect(bridge).toMatch(/loadDwgsOscModule\(\)/);
         // Only the worklet calls the streaming filter export.
         const kernelUsers = walk(SRC).filter((f) => /\.dflt_process\(/.test(readFileSync(f, 'utf8')));
-        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual(['audio-worklets/dwgs-filter-processor.ts']);
+        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual([
+            'audio-worklets/dwgs-filter-processor.ts',
+            // The bounce renderer (#1663): the same kernel run into a buffer played once, never realtime.
+            'audio/offline/OfflineFilterStage.ts',
+        ].sort());
+        expect(readFileSync(join(SRC, 'engines', 'VoiceManager.ts'), 'utf8')).not.toMatch(/OfflineFilterStage|filterNoteOffline/);
         expect(BACKEND_FALLBACK_ORDER as readonly string[]).not.toContain('dwgsFilter');
         const voiceManager = readFileSync(join(SRC, 'engines', 'VoiceManager.ts'), 'utf8');
         expect(voiceManager).not.toMatch(/DwgsFilter|dwgs_osc/);
