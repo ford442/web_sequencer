@@ -1,6 +1,7 @@
 /**
- * The post-filter distortion panel (#1663): source (Off / WASM OSC) + DRIVE / MIX,
- * cyan on whichever synth it sits, and the fallback made visible.
+ * The post-filter distortion panel (#1663): source (Off / WASM OSC / Rust) + DRIVE / MIX,
+ * each source in its own accent (cyan / rust red) on whichever synth it sits, and the
+ * fallback made visible.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -12,6 +13,7 @@ import { logDistortionSourceFallback } from '../../utils/engineTelemetry';
 
 afterEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
+    engineDegradationStore.clear(distortionSourceIssueId('rust'));
     vi.restoreAllMocks();
 });
 
@@ -47,6 +49,16 @@ describe('DistortionControls', () => {
         }
     });
 
+    it('selects Rust from every oscillator family, whatever its own filter is', () => {
+        const onChange = vi.fn();
+        for (const type of VOICE_FILTER_OSC_TYPES) {
+            const { unmount } = render(<DistortionControls type={type} onChange={onChange} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Rust distortion source' }));
+            expect(onChange).toHaveBeenLastCalledWith({ distortionSource: 'rust' });
+            unmount();
+        }
+    });
+
     it('renders nothing for families that run outside the voice stage chain', () => {
         for (const type of ['open303', 'jc303', 'prophecy', 'macro'] as const) {
             const { container, unmount } = render(<DistortionControls type={type} onChange={() => {}} />);
@@ -64,6 +76,41 @@ describe('DistortionControls', () => {
         expect(on.className).toContain('from-cyan-500');
         expect(on.className).not.toMatch(/pink/);
         expect(panel.innerHTML).not.toMatch(/pink/);
+    });
+
+    it('is rust red / burnt orange when Rust is the source: panel, selected button and knobs, no cyan', () => {
+        render(<DistortionControls type="wam" distortionSource="rust" onChange={() => {}} />);
+        const panel = screen.getByTestId('distortion-controls');
+        expect(panel).toHaveAttribute('data-accent', 'red');
+        expect(panel.className).toContain('border-red-500');
+        const on = screen.getByRole('button', { name: 'Rust distortion source' });
+        expect(on).toHaveAttribute('aria-pressed', 'true');
+        expect(on.className).toContain('from-red-600');
+        expect(on.className).toContain('to-orange-700');
+        expect(screen.getByLabelText('Distortion drive').className).toContain('accent-red');
+        expect(screen.getByLabelText('Distortion mix').className).toContain('accent-red');
+        expect(panel.innerHTML).not.toMatch(/cyan/);
+        expect(screen.getByRole('button', { name: 'WASM OSC distortion source' }).className).not.toContain('from-red');
+    });
+
+    it('takes its colour from the source chosen: the same panel flips between cyan and red', () => {
+        const { rerender } = render(<DistortionControls type="rust" distortionSource="wam" onChange={() => {}} />);
+        expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'cyan');
+        rerender(<DistortionControls type="rust" distortionSource="rust" onChange={() => {}} />);
+        expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'red');
+        rerender(<DistortionControls type="rust" distortionSource="none" onChange={() => {}} />);
+        expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'cyan');
+    });
+
+    it('says so, in its own name, when Rust was chosen but cannot run', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        render(<DistortionControls type="wam" distortionSource="rust" onChange={() => {}} />);
+        act(() => {
+            logDistortionSourceFallback('Rust', 'rust_osc.wasm fetch HTTP 500', distortionSourceIssueId('rust'));
+        });
+        const note = screen.getByRole('status');
+        expect(note).toHaveTextContent(/Rust distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent('HTTP 500');
     });
 
     it('says so when the distortion was chosen but cannot run', () => {

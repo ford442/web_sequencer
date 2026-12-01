@@ -1,11 +1,17 @@
 // @mode: bridge
 // Main-thread side of the "WASM OSC distortion" (#1663): a post-filter waveshaper
-// stage. The DSP is assembly/distortion.ts, exported by src/wasm/wamFilter.wasm and
+// stage, and the base of the "Rust distortion" (src/engines/RustDistortion.ts).
+// The DSP is assembly/distortion.ts, exported by src/wasm/wamFilter.wasm and
 // run per synth voice by src/audio-worklets/wam-distortion-processor.ts. This file only:
 //   - fetches + validates + compiles the module once,
 //   - loads the worklet once per context (workletRegistry),
 //   - hands out pooled AudioWorkletNodes, one per voice that selected the distortion.
 // It never shapes a sample on the main thread.
+//
+// `WasmDistortionStage` is every source's stage: the Rust one differs only in the
+// registered processor, the module it compiles and its names (`DistortionStageSpec`),
+// and both nodes have the same shape (one input, one output, k-rate `drive` / `mix`,
+// `ready` / `error` messages). `Voice` treats them alike (`engines/distortionStages.ts`).
 //
 // Anything it cannot do returns null / not-ready with a reason; `Voice` then plays the
 // note undistorted and reports it (`logDistortionSourceFallback`) — no silent path.
@@ -14,6 +20,8 @@ import { engineTelemetry } from '@/utils/engineTelemetry';
 import { log } from '@/utils/log';
 import { loadWorkletModule } from '../audio/runtime/workletRegistry';
 import { WAM_FILTER_READY_TIMEOUT_MS, type WamFilterInitResult } from './WamFilter';
+import type { StagedDistortionSource } from './backends/distortionSource';
+import { getDistortionStage, setDistortionStage } from './distortionStages';
 import {
     WAM_DISTORTION_PARAMS,
     WAM_DISTORTION_PROCESSOR,
@@ -22,8 +30,24 @@ import {
     type WamDistortionSettings,
 } from '../audio-worklets/wamDistortion';
 
-const MODULE_NAME = 'wamFilter.wasm';
-const TAG = 'WamDistortion';
+/** What differs between wasm distortion sources; everything else is shared. */
+export interface DistortionStageSpec {
+    /** The `SynthParams.distortionSource` this stage implements. */
+    source: StagedDistortionSource;
+    /** Registered AudioWorkletProcessor name. */
+    processor: string;
+    /** For messages: the module this stage runs ("wamFilter.wasm"). */
+    moduleName: string;
+    /** For messages and logs: `[Tag]`. */
+    tag: string;
+}
+
+export const WAM_DISTORTION_SPEC: DistortionStageSpec = {
+    source: 'wam',
+    processor: WAM_DISTORTION_PROCESSOR,
+    moduleName: 'wamFilter.wasm',
+    tag: 'WamDistortion',
+};
 
 /** A compiled module, or why there is none. */
 export interface DistortionModuleLoad {
@@ -37,12 +61,12 @@ export interface DistortionModuleLoad {
 export class WamDistortionNode {
     readonly node: AudioWorkletNode;
     readonly context: BaseAudioContext;
-    private readonly owner: WamDistortion;
+    private readonly owner: WasmDistortionStage;
     private readonly driveParam: AudioParam;
     private readonly mixParam: AudioParam;
     private disposed = false;
 
-    constructor(owner: WamDistortion, node: AudioWorkletNode, context: BaseAudioContext) {
+    constructor(owner: WasmDistortionStage, node: AudioWorkletNode, context: BaseAudioContext) {
         this.owner = owner;
         this.node = node;
         this.context = context;
@@ -96,7 +120,7 @@ export class WamDistortionNode {
 }
 
 /** A pool of worklet distortion nodes. */
-export class WamDistortion {
+export class WasmDistortionStage {
     private module: WebAssembly.Module | null = null;
     private context: BaseAudioContext | null = null;
     private readonly free: WamDistortionNode[] = [];
@@ -108,10 +132,12 @@ export class WamDistortion {
 
     private readonly processorUrl: string;
     private readonly wasmUrl: string;
+    readonly spec: DistortionStageSpec;
 
-    constructor(processorUrl: string, wasmUrl: string) {
+    constructor(processorUrl: string, wasmUrl: string, spec: DistortionStageSpec = WAM_DISTORTION_SPEC) {
         this.processorUrl = processorUrl;
         this.wasmUrl = wasmUrl;
+        this.spec = spec;
     }
 
     get isSupported(): boolean {
@@ -136,7 +162,7 @@ export class WamDistortion {
         const loaded = await this.loadModule();
         if (!loaded.module) {
             if (loaded.unsupported) this.supported = false;
-            return this.fail(loaded.reason ?? `${MODULE_NAME} unavailable`);
+            return this.fail(loaded.reason ?? `${this.spec.moduleName} unavailable`);
         }
         this.module = loaded.module;
 
@@ -144,7 +170,7 @@ export class WamDistortion {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
             await Promise.race([
-                loadWorkletModule(context, this.processorUrl, WAM_DISTORTION_PROCESSOR),
+                loadWorkletModule(context, this.processorUrl, this.spec.processor),
                 new Promise<never>((_, reject) => {
                     timer = setTimeout(
                         () => reject(new Error(`timed out after ${WAM_FILTER_READY_TIMEOUT_MS} ms`)),
@@ -175,11 +201,11 @@ export class WamDistortion {
         this.isReady = true;
         this.failure = null;
         try {
-            engineTelemetry.registerResolution('distortion', 'wam', `ready (${ready.reason})`);
+            engineTelemetry.registerResolution('distortion', this.spec.source, `ready (${ready.reason})`);
         } catch {
             /* telemetry is best-effort */
         }
-        log.debug(`[${TAG}] ready: ${loaded.bytes} B, ${ready.reason}`);
+        log.debug(`[${this.spec.tag}] ready: ${loaded.bytes} B, ${ready.reason}`);
         return { ok: true, reason: ready.reason };
     }
 
@@ -238,7 +264,9 @@ export class WamDistortion {
         return this.offlineLoad;
     }
 
-    private async loadModule(): Promise<DistortionModuleLoad> {
+    /** Fetch + validate + compile this stage's module. A subclass whose module is shared with its oscillator loads it once, there. */
+    protected async loadModule(): Promise<DistortionModuleLoad> {
+        const MODULE_NAME = this.spec.moduleName;
         const none = (reason: string, unsupported = false, bytes = 0) =>
             ({ module: null, bytes, reason, unsupported });
         let bytes: ArrayBuffer;
@@ -261,7 +289,7 @@ export class WamDistortion {
 
     private createNode(context: BaseAudioContext): WamDistortionNode {
         const processorOptions: WamDistortionProcessorOptions = { module: this.module! };
-        const node = new AudioWorkletNode(context, WAM_DISTORTION_PROCESSOR, {
+        const node = new AudioWorkletNode(context, this.spec.processor, {
             numberOfInputs: 1,
             numberOfOutputs: 1,
             outputChannelCount: [1],
@@ -274,7 +302,7 @@ export class WamDistortion {
             if (event.data?.type === 'error') {
                 // A node created after a good probe failing is unexpected: it stays
                 // silent, so say so rather than let it look like a muted voice.
-                console.error(`[${TAG}] node failed in the worklet: ${event.data.reason}`);
+                console.error(`[${this.spec.tag}] node failed in the worklet: ${event.data.reason}`);
                 this.failure = `node failed in the worklet: ${event.data.reason}`;
             }
         };
@@ -301,7 +329,7 @@ export class WamDistortion {
                     port.onmessage = previous;
                     resolve(
                         msg.type === 'ready'
-                            ? { ok: true, reason: `maxFrames=${msg.maxFrames}` }
+                            ? { ok: true, reason: `maxFrames=${msg.maxFrames}${msg.simd === undefined ? '' : ` simd=${msg.simd}`}` }
                             : { ok: false, reason: `worklet init error: ${msg.reason}` },
                     );
                 }
@@ -318,18 +346,23 @@ export class WamDistortion {
         this.failure = detail;
         // Not announced here: nothing has lost anything until a voice asks for the
         // distortion. `Voice` reports the substitution then, with this reason.
-        console.warn(`[${TAG}] unavailable: ${detail}`);
+        console.warn(`[${this.spec.tag}] unavailable: ${detail}`);
         return { ok: false, reason: detail };
     }
 }
 
-// Process-wide handle (same pattern as the filter stages / oscillator registry).
-let current: WamDistortion | null = null;
-
-export function setWamDistortion(distortion: WamDistortion | null): void {
-    current = distortion;
+export class WamDistortion extends WasmDistortionStage {
+    constructor(processorUrl: string, wasmUrl: string) {
+        super(processorUrl, wasmUrl, WAM_DISTORTION_SPEC);
+    }
 }
 
-export function getWamDistortion(): WamDistortion | null {
-    return current;
+// The process-wide handles live in `distortionStages.ts` (one slot per source); these
+// keep the #1663 names.
+export function setWamDistortion(distortion: WasmDistortionStage | null): void {
+    setDistortionStage('wam', distortion);
+}
+
+export function getWamDistortion(): WasmDistortionStage | null {
+    return getDistortionStage('wam');
 }

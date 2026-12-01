@@ -41,6 +41,8 @@ export const INTEGRATION_TEST_GLOBS = [
   'src/audio-worklets/__tests__/wamDistortion.realWasm.test.ts',
   // The "Rust filter" (#1672) on the real rust_osc.wasm: LP/BP/HP vs the RBJ transfer functions, == the WASM OSC filter, filters any oscillator, processor block handling.
   'src/audio-worklets/__tests__/rustFilter.realWasm.test.ts',
+  // The "Rust distortion" (#1663) on the real rust_osc.wasm: f32x4 soft clip == its scalar twin bit for bit, the WASM OSC curve, drive/mix ramps, any-oscillator stage, processor block handling, offline == live.
+  'src/audio-worklets/__tests__/rustDistortion.realWasm.test.ts',
   // The "C++ filter" (#1673) on the real cpp_osc.wasm: LP/BP/HP vs the RBJ transfer functions, == the WASM OSC and Rust filters, filters any oscillator, smooth sweeps, processor block handling.
   'src/audio-worklets/__tests__/cppFilter.realWasm.test.ts',
   // The "DWGS filter" (#1674) on the real dwgs_osc.wasm: LP/BP/HP vs the analytic 4-pole ladder, NOT the RBJ response of the other kernels, saturation, filters any oscillator, processor block handling.

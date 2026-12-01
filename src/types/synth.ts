@@ -143,10 +143,12 @@ export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu'
  *     field existed uses);
  *   - `wam`  — the "WASM OSC" distortion: the AssemblyScript kernel's soft-clip
  *     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator
- *     engine and *any* filter source.
+ *     engine and *any* filter source;
+ *   - `rust` — the "Rust" distortion: the Rust kernel's `f32x4` soft-clip waveshaper
+ *     (`rust-audio/`, same curve and gain law), the same kind of stage.
  * If it cannot run the note plays undistorted and says so (never silently).
  */
-export type DistortionSource = 'none' | 'wam';
+export type DistortionSource = 'none' | 'wam' | 'rust';
 
 export interface SynthParams {
   waveform: Waveform;
