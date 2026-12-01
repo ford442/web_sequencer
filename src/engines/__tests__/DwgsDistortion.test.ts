@@ -51,11 +51,13 @@ class FakeWorkletNode {
 }
 
 function makeContext() {
-    return {
+    const addModule = vi.fn(() => Promise.resolve());
+    const ctx = {
         state: 'running',
         currentTime: 0,
-        audioWorklet: { addModule: vi.fn(() => Promise.resolve()) },
+        audioWorklet: { addModule },
     } as unknown as AudioContext;
+    return Object.assign(ctx, { addModule });
 }
 
 function stubFetch(body: Uint8Array | null, status = 200) {
@@ -97,8 +99,8 @@ describe('DwgsDistortion.init', () => {
         expect(result).toEqual({ ok: true, reason: 'maxFrames=1024' });
         expect(distortion.isReady).toBe(true);
         expect(distortion.spec.source).toBe('dwgs');
-        expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain(DWGS_OSC_WASM);
-        expect(ctx.audioWorklet.addModule).toHaveBeenCalledWith('dwgs-distortion.js');
+        expect(vi.mocked(fetch).mock.calls[0][0] as string).toContain(DWGS_OSC_WASM);
+        expect(ctx.addModule).toHaveBeenCalledWith('dwgs-distortion.js');
         expect(created).toHaveLength(1);
         expect(created[0].name).toBe(DWGS_DISTORTION_PROCESSOR);
         expect(created[0].options.processorOptions.module).toBeInstanceOf(WebAssembly.Module);
