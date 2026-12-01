@@ -17,14 +17,16 @@ afterEach(() => {
 });
 
 describe('distortion source policy (#1663)', () => {
-    it('labels the kernel "WASM OSC", like the oscillator and the filter', () => {
-        expect(DISTORTION_SOURCES).toEqual(['none', 'wam']);
+    it('labels the kernels "WASM OSC" and "Rust", like the oscillators and the filters', () => {
+        expect(DISTORTION_SOURCES).toEqual(['none', 'wam', 'rust']);
         expect(DISTORTION_SOURCE_LABELS.wam).toBe('WASM OSC');
+        expect(DISTORTION_SOURCE_LABELS.rust).toBe('Rust');
         for (const s of DISTORTION_SOURCES) expect(DISTORTION_SOURCE_DESCRIPTIONS[s]).toBeTruthy();
     });
 
-    it('one issue id per source, apart from the filter\'s', () => {
+    it('one issue id per source, apart from the filter\'s and from each other', () => {
         expect(distortionSourceIssueId('wam')).toBe('distortion-source:wam');
+        expect(distortionSourceIssueId('rust')).toBe('distortion-source:rust');
     });
 
     it('an old song (no field) is undistorted, silently', () => {
@@ -41,6 +43,7 @@ describe('distortion source policy (#1663)', () => {
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0][0]).toContain('fuzz9000');
         expect(resolveDistortionSource('wam')).toBe('wam');
+        expect(resolveDistortionSource('rust')).toBe('rust');
     });
 
     it('knobs default, clamp to 0-1, and never pass a non-finite value to the kernel', () => {

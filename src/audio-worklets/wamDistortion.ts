@@ -42,7 +42,7 @@ export interface WamDistortionProcessorOptions {
 }
 
 export type WamDistortionOutMessage =
-    | { type: 'ready'; maxFrames: number }
+    | { type: 'ready'; maxFrames: number; /** Reported by the Rust node (`rosc_simd()`); the AssemblyScript one has no such flag. */ simd?: boolean }
     | { type: 'error'; reason: string };
 
 export type WamDistortionInMessage = { type: 'dispose' };

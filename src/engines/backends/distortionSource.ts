@@ -2,16 +2,17 @@
  * Which waveshaper distorts a voice after its filter (#1663).
  *
  * A voice's distortion is chosen independently of its oscillator family and of its
- * filter source: `distortionSource` says whose DSP runs it (`none`, or `wam` — the
- * AssemblyScript kernel's soft clip, "WASM OSC" in the UI), `distortionDrive` /
- * `distortionMix` are its two knobs. This module is the pure policy half (ids,
+ * filter source: `distortionSource` says whose DSP runs it (`none`; `wam` — the
+ * AssemblyScript kernel's soft clip, "WASM OSC" in the UI; or `rust` — the Rust
+ * kernel's `f32x4` soft clip, "Rust"), `distortionDrive` / `distortionMix` are its
+ * two knobs. This module is the pure policy half (ids,
  * labels, validation, the one mapping the UI and the offline bounce share);
  * `Voice` owns the graph half.
  */
 
 import type { DistortionSource, SynthParams } from '../../types/synth';
 
-export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'wam'] as const;
+export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'wam', 'rust'] as const;
 
 /** Sources that run in a worklet stage (everything but `none`). */
 export type StagedDistortionSource = Exclude<DistortionSource, 'none'>;
@@ -19,11 +20,13 @@ export type StagedDistortionSource = Exclude<DistortionSource, 'none'>;
 export const DISTORTION_SOURCE_LABELS: Record<DistortionSource, string> = {
     none: 'Off',
     wam: 'WASM OSC',
+    rust: 'Rust',
 };
 
 export const DISTORTION_SOURCE_DESCRIPTIONS: Record<DistortionSource, string> = {
     none: 'No distortion',
     wam: 'The AssemblyScript kernel\'s soft-clip waveshaper, applied after this part\'s oscillator and filter',
+    rust: 'The Rust kernel\'s SIMD soft-clip waveshaper, applied after this part\'s oscillator and filter',
 };
 
 export const DEFAULT_DISTORTION_SOURCE: DistortionSource = 'none';

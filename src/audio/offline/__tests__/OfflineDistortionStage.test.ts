@@ -10,6 +10,7 @@ import {
     type OfflineDistortionKernel,
 } from '../OfflineDistortionStage';
 import { setWamDistortion, type WamDistortion } from '../../../engines/WamDistortion';
+import { setRustDistortion } from '../../../engines/RustDistortion';
 import { engineDegradationStore } from '../../../stores/engineDegradationStore';
 import { distortionSourceIssueId } from '../../../engines/backends/distortionSource';
 
@@ -18,12 +19,15 @@ let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
     resetOfflineDistortionReportsForTests();
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
+    engineDegradationStore.clear(distortionSourceIssueId('rust'));
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
     setWamDistortion(null);
+    setRustDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
+    engineDegradationStore.clear(distortionSourceIssueId('rust'));
     vi.restoreAllMocks();
 });
 
@@ -59,6 +63,27 @@ describe('acquireOfflineDistortionKernel', () => {
         } as unknown as WamDistortion);
         expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.reason).toContain('missing its distortion exports');
+    });
+
+    it('asks the stage of the part\'s own source, and reports a Rust failure as Rust', async () => {
+        const load = vi.fn(() => Promise.resolve({ module: null, bytes: 0, reason: 'rust_osc.wasm fetch HTTP 404', unsupported: false }));
+        setWamDistortion({ loadOfflineModule: () => Promise.reject(new Error('the WAM stage must not be asked')), spec: { moduleName: 'wamFilter.wasm' } } as unknown as WamDistortion);
+        setRustDistortion({ loadOfflineModule: load, spec: { moduleName: 'rust_osc.wasm' } } as unknown as Parameters<typeof setRustDistortion>[0]);
+
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'rust' })).toBeNull();
+        expect(load).toHaveBeenCalledTimes(1);
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('rust'));
+        expect(issue).toMatchObject({ requestedBackend: 'Rust' });
+        expect(issue?.reason).toContain('rust_osc.wasm fetch HTTP 404 (offline render)');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))).toBeUndefined();
+    });
+
+    it('says once per source and cause: the same reason for both sources is two reports', async () => {
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'rust' })).toBeNull();
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'rust' })).toBeNull();
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
+        expect(reports()).toHaveLength(2);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))?.reason).toContain('audio engine not initialized');
     });
 
     it('reports a load that throws', async () => {

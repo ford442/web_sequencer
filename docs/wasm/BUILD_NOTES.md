@@ -16,6 +16,7 @@ HighFid303 / analog drumkit / macro), `public/rubberband.wasm`, the offline
 - [The Rust filter (same idea, in the Rust kernel)](#rust-filter)
 - [The C++ filter (a state variable filter in the C++ kernel)](#cpp-filter)
 - [The DWGS filter (a 4-pole ladder in the DWGS kernel, the one that sounds different)](#dwgs-filter)
+- [The post-filter distortion (WASM OSC and Rust soft clip, usable by any oscillator and filter)](#post-filter-distortion)
 - [Any oscillator × any filter: the cross-product contract](#filter-matrix)
 - [Four Worlds memory budget](#four-worlds-memory-budget)
 - [Fixed voice memory (no growth)](#fixed-voice-memory)
@@ -1382,6 +1383,51 @@ pitch error, not the filter). Also: `pyodideFilter.test.ts` (geometry for all 11
 48 / 96 kHz), `PyodideFilter.test.ts` (cache, LRU, failure back-off), `Voice.pyodideFilterSource.test.ts`
 (routing, loading, every fallback, independence), `OfflinePyodideFilter.test.ts` (the bounce,
 through `renderSynthToBuffer`), the selector and the request hook.
+
+<a id="post-filter-distortion"></a>
+
+### The post-filter distortion: a soft-clip waveshaper after the filter, selectable apart from both (#1663)
+
+`SynthParams.distortionSource` (`none` | `wam` | `rust`, with `distortionDrive` / `distortionMix`)
+picks whose waveshaper distorts a voice **after** its filter. It is independent of the oscillator
+engine and of the filter source: every filter's output joins one bus in `Voice`
+(`VoiceDistortion`), and that bus feeds the envelope gain directly (`none`) or through the chosen
+source's worklet node. The policy (ids, labels, validation) is `engines/backends/distortionSource.ts`.
+
+| | WASM OSC distortion | Rust distortion |
+| --- | --- | --- |
+| Kernel | `assembly/distortion.ts` (scalar `f64`) | `Distortion` in `rust-audio/src/lib.rs` (`f32x4`, shipped path) |
+| Module | `src/wasm/wamFilter.wasm`, ABI 2 (`configureDistortion` / `processDistortion` / `resetDistortion`) | `public/rust_osc.wasm`, ABI 4 (`rdst_buf_ptr` / `rdst_configure` / `rdst_reset` / `rdst_process` / `rdst_process_scalar`, `wasm_export_manifest.json#rustOsc.requiredDistortion`) |
+| Worklet / bridge | `wam-distortion-processor.ts`, `WamDistortion` | `rust-distortion-processor.ts`, `RustDistortion` — both are `WasmDistortionStage` (pooled nodes, readiness probe, named failure reasons) over a `DistortionStageSpec`; `engines/distortionStages.ts` holds one slot per source |
+| UI | cyan | rust red / burnt orange |
+
+- **One curve, one gain law.** The Padé [3/2] tanh, `shape(x) = x·(27 + x²)/(27 + 9x²)`, hard-limited
+  to ±1 beyond |x| = 3 (it reaches exactly 1 there), odd (odd harmonics only, no DC) and monotonic;
+  `wet = shape(g·x) / shape(g)` with `g = 1 + drive·23`, so a full-scale input leaves at full scale at
+  every drive. The Rust blend is `(1 − mix)·x + mix·wet` (not `x + mix·(wet − x)`, which cancels at
+  mix 1 for a huge input), so both ends of the MIX knob are exact. The two kernels agree to f32
+  rounding (`rustDistortion.realWasm.test.ts`), so switching source does not change the sound.
+- **Ramped knobs.** `drive` and `mix` are k-rate AudioParams; the kernel ramps linearly across each
+  block and the first block after a reset (a new note) starts at its target. The Rust ramp is a
+  function of the sample's index in the call, not a running sum, so the four-lane and one-lane
+  paths land on the same bits.
+- **SIMD with an honest scalar twin.** `rdst_process` shapes four samples per iteration in `f32x4`
+  lanes (no recurrence, so unlike the biquad it vectorises directly: one load, two `pmax` / `pmin`
+  clamps, three divides, one store). `rdst_process_scalar` is the same arithmetic one sample at a
+  time — wasm has no FMA outside relaxed SIMD, so the two agree bit for bit for every length,
+  chunking and knob move. `distort_scalar` pins its index with `black_box`: without it the
+  optimizer widens the "scalar" loop into `f32x4` and the parity test would compare a path with
+  itself (`rustDistortion.realWasm.test.ts` counts the vector opcodes in both shipped bodies).
+- **Hostile input.** A non-finite sample is silenced (not shaped); a huge finite one saturates; a
+  non-finite knob is refused (`rdst_configure` returns 0, the last settings stay).
+- **Memory.** One more in-place 1024-frame buffer (4 KiB) in the Rust `Engine`: still 2 fixed pages.
+- **Degradation is per source.** A distortion that cannot run (engine not started, module missing,
+  no SIMD, worklet refused, lost mid-session) plays the note undistorted and is reported once per
+  cause under `distortion-source:<source>` (console, telemetry, degradation store); the panel shows
+  the notice. A voice whose part switches source hands the old stage its node back first.
+- **Bounces** run the same compiled module over the note's post-filter samples on the bounce thread
+  (`audio/offline/OfflineDistortionStage.ts`, the kernel chosen by source): offline == the live
+  processor bit for bit, for either source.
 
 <a id="filter-matrix"></a>
 

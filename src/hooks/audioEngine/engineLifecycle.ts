@@ -6,6 +6,7 @@ import { RustOscillator } from '../../engines/RustOscillator';
 import { WamFilter, setWamFilter } from '../../engines/WamFilter';
 import { WamDistortion, setWamDistortion } from '../../engines/WamDistortion';
 import { RustFilter, setRustFilter } from '../../engines/RustFilter';
+import { RustDistortion, setRustDistortion } from '../../engines/RustDistortion';
 import { CppFilter, setCppFilter } from '../../engines/CppFilter';
 import { DwgsFilter, setDwgsFilter } from '../../engines/DwgsFilter';
 import { WebGpuFilter } from '../../engines/WebGpuFilter';
@@ -133,6 +134,8 @@ export interface EngineLifecycleUrls {
     wamDistortionProcessorUrl: string;
     /** The "Rust filter" worklet (#1672); its wasm is `rust_osc.wasm`, the oscillator's own module. */
     rustFilterProcessorUrl: string;
+    /** The "Rust distortion" worklet (#1663); its wasm is `rust_osc.wasm`, the oscillator's own module. */
+    rustDistortionProcessorUrl: string;
     /** The "C++ filter" worklet (#1673); its wasm is `cpp_osc.wasm`, the oscillator's own module. */
     cppFilterProcessorUrl: string;
     /** The "DWGS filter" worklet (#1674); its wasm is `dwgs_osc.wasm`, the oscillator's own module. */
@@ -300,6 +303,13 @@ export async function initializeAudioContextAndEngines(
     const rustFilter = new RustFilter(urls.rustFilterProcessorUrl);
     setRustFilter(rustFilter);
     await rustFilter.init(context);
+    // The "Rust distortion" (#1663): a post-filter waveshaper stage in the same Rust
+    // module (compiled once and shared with the voices and filter above), independent
+    // of whether either of them came up. A voice that selects it asks
+    // `getDistortionStage('rust')`; if this init failed it plays undistorted and says so.
+    const rustDistortion = new RustDistortion(urls.rustDistortionProcessorUrl);
+    setRustDistortion(rustDistortion);
+    await rustDistortion.init(context);
     // The "C++ filter" (#1673): the same kind of stage, in the C++ kernel's module
     // (compiled once and shared with the `cpp-*` voices above). Independent of
     // whether the `cpp-*` oscillator itself came up.

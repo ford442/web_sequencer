@@ -12,6 +12,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Voice } from '../VoiceManager';
 import { distortionSourceIssueId, DEFAULT_DISTORTION_DRIVE } from '../backends/distortionSource';
 import { setWamDistortion, type WamDistortion, type WamDistortionNode } from '../WamDistortion';
+import { setRustDistortion } from '../RustDistortion';
+import type { StagedDistortionSource } from '../backends/distortionSource';
 import { engineDegradationStore } from '../../stores/engineDegradationStore';
 import type { SynthParams } from '../../types';
 import {
@@ -30,12 +32,17 @@ registerFilterSourceHooks();
 
 afterEach(() => {
     setWamDistortion(null);
+    setRustDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
+    engineDegradationStore.clear(distortionSourceIssueId('rust'));
 });
 
-function makeDistortion(opts: { unavailable?: string | null; acquireFails?: boolean } = {}) {
+function makeDistortion(
+    opts: { unavailable?: string | null; acquireFails?: boolean } = {},
+    source: StagedDistortionSource = 'wam',
+) {
     const made: Array<{ input: MockNode; output: MockNode; set: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> }> = [];
-    const node = { name: 'wamdistortion', connect: vi.fn(), disconnect: vi.fn() } as MockNode;
+    const node = { name: `${source}distortion`, connect: vi.fn(), disconnect: vi.fn() } as MockNode;
     const stage = {
         failure: null as string | null,
         unavailableReason: vi.fn(() => opts.unavailable ?? null),
@@ -49,7 +56,8 @@ function makeDistortion(opts: { unavailable?: string | null; acquireFails?: bool
             return d as unknown as WamDistortionNode;
         }),
     };
-    setWamDistortion(stage as unknown as WamDistortion);
+    if (source === 'rust') setRustDistortion(stage as unknown as Parameters<typeof setRustDistortion>[0]);
+    else setWamDistortion(stage as unknown as WamDistortion);
     return { stage, made, node };
 }
 
@@ -151,6 +159,85 @@ describe('distortionSource: wam', () => {
         expect(d.stage.acquire).toHaveBeenCalledTimes(1);
         expect(d.made[0].release).not.toHaveBeenCalled();
         expect(d.made[0].set).toHaveBeenLastCalledWith(1, { drive: 0.9, mix: 1 });
+    });
+});
+
+describe('distortionSource: rust', () => {
+    it('routes bus → Rust distortion → envelope gain with the same knobs, and never asks the WASM OSC stage', () => {
+        const wam = makeDistortion({}, 'wam');
+        const rust = makeDistortion({}, 'rust');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'rust', distortionDrive: 0.7, distortionMix: 0.5 }), 'C4', 1.5);
+
+        expect(rust.stage.acquire).toHaveBeenCalledTimes(1);
+        expect(wam.stage.acquire).not.toHaveBeenCalled();
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain());
+        expect(g.distBus().connect).toHaveBeenCalledWith(rust.node);
+        expect(rust.node.connect).toHaveBeenCalledWith(g.envGain());
+        expect(rust.made[0].set).toHaveBeenCalledWith(1.5, { drive: 0.7, mix: 0.5 });
+    });
+
+    it('is selectable after any host and any filter source', () => {
+        for (const waveform of ['wam-saw', 'rust-saw', 'sawtooth'] as const) {
+            for (const filterSource of ['native', 'wam', 'dwgs'] as const) {
+                if (filterSource === 'wam') makeWamFilter();
+                if (filterSource === 'dwgs') makeStageFilter('dwgs');
+                const rust = makeDistortion({}, 'rust');
+                const { g, v } = voice();
+                v.startNote(note({ waveform, filterSource, distortionSource: 'rust' }), 'C4', 0);
+                expect(rust.node.connect, `${waveform} / ${filterSource}`).toHaveBeenCalledWith(g.envGain());
+            }
+        }
+    });
+
+    it('keeps its own node across notes that keep it', () => {
+        const rust = makeDistortion({}, 'rust');
+        const { v } = voice();
+        v.startNote(note({ distortionSource: 'rust' }), 'C4', 0);
+        v.startNote(note({ distortionSource: 'rust', distortionDrive: 0.9 }), 'D4', 1);
+        expect(rust.stage.acquire).toHaveBeenCalledTimes(1);
+        expect(rust.made[0].release).not.toHaveBeenCalled();
+        expect(rust.made[0].set).toHaveBeenLastCalledWith(1, { drive: 0.9, mix: 1 });
+    });
+
+    it('a part that switches source gives the old stage its node back and takes one from the new', () => {
+        const wam = makeDistortion({}, 'wam');
+        const rust = makeDistortion({}, 'rust');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'wam' }), 'C4', 0);
+        v.startNote(note({ distortionSource: 'rust' }), 'D4', 1);
+
+        expect(wam.made[0].release).toHaveBeenCalledTimes(1);
+        expect(rust.stage.acquire).toHaveBeenCalledTimes(1);
+        expect(g.distBus().connect).toHaveBeenLastCalledWith(rust.node);
+        expect(rust.node.connect).toHaveBeenCalledWith(g.envGain());
+        expect(rust.made[0].set).toHaveBeenLastCalledWith(1, expect.objectContaining({ drive: DEFAULT_DISTORTION_DRIVE }));
+
+        v.startNote(note({ distortionSource: 'wam' }), 'E4', 2);
+        expect(rust.made[0].release).toHaveBeenCalledTimes(1);
+        expect(wam.stage.acquire).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports under its own issue id and label, leaving the WASM OSC report alone', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        makeDistortion({}, 'wam');
+        makeDistortion({ unavailable: 'rust_osc.wasm fetch HTTP 404' }, 'rust');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'rust' }), 'C4', 0);
+
+        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // plays undistorted
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('rust'));
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'Rust', subsystem: 'distortion' });
+        expect(issue!.reason).toContain('rust_osc.wasm fetch HTTP 404');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))).toBeUndefined();
+    });
+
+    it('says so when the engine was never initialised', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        setRustDistortion(null);
+        const { v } = voice();
+        v.startNote(note({ distortionSource: 'rust' }), 'C4', 0);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))?.reason).toContain('audio engine not initialized');
     });
 });
 
