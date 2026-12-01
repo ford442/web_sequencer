@@ -3,11 +3,12 @@
  * and tools/check_cpp_osc_module.mjs can be tested hermetically (no emsdk, no
  * build artifact).
  *
- * The `valid` module has the real export surface with trivial bodies: ABI 2,
- * latency 16, 8-frame buffers at offsets 0, 32 and 64 (freq, out, the C++
- * filter's, #1673), an init that accepts the rate, a render that renders
- * nothing, and a `cflt_configure` that accepts only filter type 0. It is valid *to the checker*; it is
- * not an oscillator. Each other variant breaks exactly one property.
+ * The `valid` module has the real export surface with trivial bodies: ABI 3,
+ * latency 16, 8-frame buffers at offsets 0, 32, 64 and 96 (freq, out, the C++
+ * filter's, #1673, and the C++ distortion's, #1663), an init that accepts the
+ * rate, a render that renders nothing, a `cflt_configure` that accepts only filter
+ * type 0 and a `cdst_configure` that refuses a NaN. It is valid *to the checker*; it
+ * is not an oscillator. Each other variant breaks exactly one property.
  *
  * `build` says which of the two shipped builds (#1667) it stands in for: `simd`
  * (public/cpp_osc.wasm) leaves a v128 in a signature, as a -msimd128 build of
@@ -16,7 +17,8 @@
 
 import { CPP_OSC_BUDGET } from '../../../tools/check_cpp_osc_module.mjs';
 
-export type CppOscFixtureVariant = 'valid' | 'growable-memory' | 'wrong-abi' | 'missing-render' | 'missing-filter';
+export type CppOscFixtureVariant =
+    | 'valid' | 'growable-memory' | 'wrong-abi' | 'missing-render' | 'missing-filter' | 'missing-distortion';
 export type CppOscFixtureBuild = 'simd' | 'scalar';
 
 function uleb(value: number): number[] {
@@ -54,7 +56,7 @@ export function cppOscWasmFixture(
     build: CppOscFixtureBuild = 'simd',
 ): Uint8Array<ArrayBuffer> {
     const types = section(1, [
-        ...uleb(build === 'simd' ? 8 : 7),
+        ...uleb(build === 'simd' ? 9 : 8),
         0x60, 0, 1, I32, //                 t0: () -> i32
         0x60, 1, F32, 1, I32, //            t1: (f32) -> i32
         0x60, 1, F32, 0, //                 t2: (f32) -> ()
@@ -62,12 +64,13 @@ export function cppOscWasmFixture(
         0x60, 4, F32, F32, F32, I32, 1, I32, // t4: (f32, f32, f32, i32) -> i32
         0x60, 0, 0, //                      t5: () -> ()
         0x60, 1, I32, 1, I32, //            t6: (i32) -> i32
+        0x60, 2, F32, F32, 1, I32, //       t7: (f32, f32) -> i32
         // What a -msimd128 build leaves behind: a v128 in a signature.
-        ...(build === 'simd' ? [0x60, 1, V128, 0] : []), // t7: (v128) -> ()
+        ...(build === 'simd' ? [0x60, 1, V128, 0] : []), // t8: (v128) -> ()
     ]);
 
     const funcs: Array<{ name: string; type: number; body: number[] }> = [
-        { name: 'cosc_abi_version', type: 0, body: i32Body(variant === 'wrong-abi' ? 1 : 2) },
+        { name: 'cosc_abi_version', type: 0, body: i32Body(variant === 'wrong-abi' ? 1 : 3) },
         { name: 'cosc_max_frames', type: 0, body: i32Body(8) },
         { name: 'cosc_latency', type: 0, body: i32Body(16) },
         { name: 'cosc_freq_ptr', type: 0, body: i32Body(0) },
@@ -82,8 +85,18 @@ export function cppOscWasmFixture(
         { name: 'cflt_reset', type: 5, body: [0x00, 0x0b] },
         // Filters nothing, reports what it was given.
         { name: 'cflt_process', type: 6, body: [0x00, 0x20, 0, 0x0b] },
+        // 96 needs two SLEB bytes too.
+        { name: 'cdst_buf_ptr', type: 0, body: [0x00, 0x41, 0xe0, 0x00, 0x0b] },
+        // local.get 0; local.get 0; f32.eq — 1 for a number, 0 for a NaN drive.
+        { name: 'cdst_configure', type: 7, body: [0x00, 0x20, 0, 0x20, 0, 0x5b, 0x0b] },
+        { name: 'cdst_reset', type: 5, body: [0x00, 0x0b] },
+        // Shapes nothing, reports what it was given.
+        { name: 'cdst_process', type: 6, body: [0x00, 0x20, 0, 0x0b] },
     ];
-    const dropped = variant === 'missing-render' ? 'cosc_render' : variant === 'missing-filter' ? 'cflt_process' : null;
+    const dropped = variant === 'missing-render' ? 'cosc_render'
+        : variant === 'missing-filter' ? 'cflt_process'
+            : variant === 'missing-distortion' ? 'cdst_process'
+                : null;
     const exported = funcs.filter((f) => f.name !== dropped);
 
     const pages = CPP_OSC_BUDGET.initialMemoryPages;

@@ -143,10 +143,14 @@ export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu'
  *     field existed uses);
  *   - `wam`  — the "WASM OSC" distortion: the AssemblyScript kernel's soft-clip
  *     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator
- *     engine and *any* filter source.
+ *     engine and *any* filter source;
+ *   - `cpp`  — the "C++ OSC" distortion: the C++ kernel's SIMD soft-clip
+ *     waveshaper (`emscripten/cpp_osc.cpp`, the `cdst_*` exports), the same curve in
+ *     f32x4, run by its own worklet stage after *any* oscillator engine and *any*
+ *     filter source.
  * If it cannot run the note plays undistorted and says so (never silently).
  */
-export type DistortionSource = 'none' | 'wam';
+export type DistortionSource = 'none' | 'wam' | 'cpp';
 
 export interface SynthParams {
   waveform: Waveform;

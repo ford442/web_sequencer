@@ -28,6 +28,12 @@ import {
     hasCppFilterApi,
     instantiateCppFilter,
 } from '../audio-worklets/cppFilter';
+import {
+    CPP_DISTORTION_ABI_VERSION,
+    CPP_DISTORTION_REQUIRED_EXPORTS,
+    hasCppDistortionApi,
+    instantiateCppDistortion,
+} from '../audio-worklets/cppDistortion';
 import { RUST_FILTER_TYPE_ID } from '../audio-worklets/rustFilter';
 import { cppOscWasmFixture } from '../test/helpers/cppOscWasmFixture';
 
@@ -50,7 +56,7 @@ describe('cpp_osc export surface', () => {
     });
 
     it('every export is an EMSCRIPTEN_KEEPALIVE function in cpp_osc.cpp, and nothing else is', () => {
-        const defined = [...source.matchAll(/EMSCRIPTEN_KEEPALIVE\s+[\w\s*]+?\b(c(?:osc|flt)_\w+)\s*\(/g)].map((m) => m[1]);
+        const defined = [...source.matchAll(/EMSCRIPTEN_KEEPALIVE\s+[\w\s*]+?\b(c(?:osc|flt|dst)_\w+)\s*\(/g)].map((m) => m[1]);
         expect(defined.sort()).toEqual([...manifest.cppOsc.required].sort());
     });
 
@@ -91,7 +97,33 @@ describe('the C++ filter half of cpp_osc (#1673)', () => {
         const broken = new WebAssembly.Instance(new WebAssembly.Module(cppOscWasmFixture('missing-filter')), {});
         expect(hasCppFilterApi(broken.exports)).toBe(false);
         expect(() => instantiateCppFilter(new WebAssembly.Module(cppOscWasmFixture('missing-filter')))).toThrow(/cflt_\* exports/);
-        expect(() => instantiateCppFilter(new WebAssembly.Module(cppOscWasmFixture('wrong-abi')))).toThrow(/ABI 1, worklet expects 2/);
+        expect(() => instantiateCppFilter(new WebAssembly.Module(cppOscWasmFixture('wrong-abi')))).toThrow(/ABI 1, worklet expects 3/);
+    });
+});
+
+describe('the C++ distortion half of cpp_osc (#1663)', () => {
+    it('lives in the same module: its exports are the cdst_* names of the cppOsc section', () => {
+        expect([...CPP_DISTORTION_REQUIRED_EXPORTS]).toEqual(['cdst_buf_ptr', 'cdst_configure', 'cdst_reset', 'cdst_process']);
+        expect([...CPP_DISTORTION_REQUIRED_EXPORTS]).toEqual(manifest.cppOsc.required.filter((n) => n.startsWith('cdst_')));
+        // One artifact, one ABI: the oscillator, the filter and the distortion bind the same version.
+        expect(CPP_DISTORTION_ABI_VERSION).toBe(CPP_OSC_ABI_VERSION);
+    });
+
+    it('the shaper constants agree with the WASM OSC distortion (same curve, same gain range)', () => {
+        const as = readFileSync(join(__dirname, '../../assembly/distortion.ts'), 'utf8');
+        expect(as).toMatch(/MAX_GAIN: f64 = 24\.0;/);
+        expect(source).toContain('constexpr float kDistMaxGain = 24.0f;');
+        expect(source).toContain('constexpr float kDistKnee = 3.0f;');
+    });
+
+    it('the distortion worklet accepts the fixture, and refuses one without it or with another ABI', () => {
+        const ok = new WebAssembly.Instance(new WebAssembly.Module(cppOscWasmFixture('valid')), {});
+        expect(hasCppDistortionApi(ok.exports)).toBe(true);
+        expect(instantiateCppDistortion(new WebAssembly.Module(cppOscWasmFixture('valid'))).cdst_buf_ptr()).toBe(96);
+        const broken = new WebAssembly.Instance(new WebAssembly.Module(cppOscWasmFixture('missing-distortion')), {});
+        expect(hasCppDistortionApi(broken.exports)).toBe(false);
+        expect(() => instantiateCppDistortion(new WebAssembly.Module(cppOscWasmFixture('missing-distortion')))).toThrow(/cdst_\* exports/);
+        expect(() => instantiateCppDistortion(new WebAssembly.Module(cppOscWasmFixture('wrong-abi')))).toThrow(/ABI 1, worklet expects 3/);
     });
 });
 
@@ -159,6 +191,7 @@ describe('tools/check_cpp_osc_module.mjs', () => {
         ['wrong-abi', 'ABI version 1'],
         ['missing-filter', 'missing exports: cflt_process'],
         ['missing-render', 'missing exports: cosc_render'],
+        ['missing-distortion', 'missing exports: cdst_process'],
     ] as const)('rejects %s in either build', (variant, message) => {
         expect(checkCppOscModule(cppOscWasmFixture(variant, 'simd')).join('\n')).toContain(message);
         expect(checkCppOscModule(cppOscWasmFixture(variant, 'scalar'), { variant: 'scalar' }).join('\n')).toContain(message);

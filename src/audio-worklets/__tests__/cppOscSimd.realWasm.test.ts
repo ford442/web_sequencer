@@ -7,16 +7,18 @@
  *
  *   1. It is SIMD, in the shipped bytes: loops in the module hold the f32x4
  *      residual multiply-add, the f64x2 increment clamp, the f64x2 naive wave
- *      (sine polynomial included) narrowed to f32x4, and the f64x2
- *      two-samples-per-step filter. (-msimd128
+ *      (sine polynomial included) narrowed to f32x4, the f64x2
+ *      two-samples-per-step filter and the f32x4 soft-clip distortion
+ *      (#1663: clamp, divide, blend, four samples per step). (-msimd128
  *      on scalar source can leave a module with no vector loop at all, so the
  *      flag alone proves nothing.)
  *   2. It stays inside the Safari 16.4 feature intersection (no relaxed-SIMD, no
  *      FMA), and the scalar twin holds no SIMD at all: it validates with SIMD
  *      switched off, which is the browser it exists for.
  *   3. The two builds are the same kernel: every shape, entry point, block size,
- *      frequency (including NaN / negative / beyond Nyquist) and filter response
- *      renders the same f32 samples, bit for bit.
+ *      frequency (including NaN / negative / beyond Nyquist), filter response and
+ *      distortion setting (including NaN / infinite input) renders the same f32
+ *      samples, bit for bit.
  *   4. The sine is the sine: after the onset correction has passed, it is
  *      sin(2 pi f t) to f32 rounding.
  */
@@ -27,6 +29,7 @@ import { pathToFileURL } from 'node:url';
 import { checkCppOscModule } from '../../../tools/check_cpp_osc_module.mjs';
 import { CPP_OSC_SHAPE_ID, instantiateCppOsc, type CppOscInstance } from '../cppOsc';
 import { CPP_FILTER_TYPE_ID, instantiateCppFilter, type CppFilterExports } from '../cppFilter';
+import { instantiateCppDistortion, type CppDistortionExports } from '../cppDistortion';
 
 const PUBLIC = join(__dirname, '../../../public');
 const SIMD_BYTES = new Uint8Array(readFileSync(join(PUBLIC, 'cpp_osc.wasm')));
@@ -105,6 +108,10 @@ describe('cpp_osc.wasm is real SIMD (#1667)', () => {
             // frames stored with one 64-bit lane store (clang narrows the two
             // outputs with scalar demotes, its choice).
             filter: ['f64x2.promote_low_f32x4', 'f64x2.mul', 'f64x2.add', 'v128.store64_lane'],
+            // The distortion (#1663), four samples per step: the NaN / inf mask, the +-3
+            // clamp (pmin / pmax, the scalar's compares exactly), the single division of the
+            // soft clip and the dry / shaped blend, stored as one vector.
+            distortion: ['f32x4.abs', 'f32x4.le', 'f32x4.pmin', 'f32x4.pmax', 'f32x4.div', 'f32x4.mul', 'v128.store'],
         };
         for (const [name, ops] of Object.entries(kernels)) {
             expect(loopsWith(all, ops).length, `a loop holding ${ops.join(', ')} (${name})`).toBeGreaterThan(0);
@@ -246,6 +253,83 @@ describe('the SIMD build and the scalar twin render the same samples', () => {
                     }
                 }
             }
+        }
+    });
+});
+
+describe('the C++ distortion: the SIMD build and the scalar twin shape the same samples (#1663)', () => {
+    function renderDistortion(
+        x: CppDistortionExports,
+        drive: number,
+        mix: number,
+        input: Float32Array,
+        sizes: readonly number[],
+        resetAt: readonly number[] = [],
+    ): Float32Array {
+        const buf = new Float32Array(x.memory.buffer, x.cdst_buf_ptr(), x.cosc_max_frames());
+        expect(x.cdst_configure(drive, mix)).toBe(1);
+        x.cdst_reset();
+        const result = new Float32Array(input.length);
+        let done = 0;
+        for (let b = 0; done < input.length; b++) {
+            const n = Math.min(sizes[b % sizes.length], input.length - done);
+            if (resetAt.includes(b)) x.cdst_reset();
+            buf.set(input.subarray(done, done + n));
+            expect(x.cdst_process(n)).toBe(n);
+            result.set(buf.subarray(0, n), done);
+            done += n;
+        }
+        return result;
+    }
+
+    let seed = 7;
+    const noise = new Float32Array(9000).map((_, i) => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return 1.6 * (seed / 2 ** 32 - 0.5) + 0.3 * Math.sin(i * 0.02);
+    });
+    // Hostile samples in every lane position: NaN, +-Infinity, the largest floats, denormals, +-0.
+    const hostile = Float32Array.from(noise);
+    [3, 10, 17, 22, 33, 44, 101, 127, 128].forEach((at, k) => {
+        hostile[at] = [NaN, Infinity, -Infinity, 3.4028234663852886e38, -3.4028234663852886e38, 1e-40, -1e-40, 0, -0][k];
+    });
+
+    it('every drive and mix, odd and even block lengths, with resets', () => {
+        for (const drive of [0, 0.01, 0.4, 0.77, 1]) {
+            for (const mix of [0, 0.3, 1]) {
+                for (const sizes of [SIZES.quantum, SIZES.single, SIZES.odd, SIZES.whole, SIZES.ragged]) {
+                    const a = renderDistortion(instantiateCppDistortion(SIMD), drive, mix, noise, sizes, [0, 5]);
+                    const b = renderDistortion(instantiateCppDistortion(SCALAR), drive, mix, noise, sizes, [0, 5]);
+                    expect(firstDifference(a, b), `drive ${drive} mix ${mix} [${sizes.join(', ')}]`).toBeNull();
+                }
+            }
+        }
+    });
+
+    it('knob moves between blocks (the ramps), and hostile input', () => {
+        for (const input of [noise, hostile]) {
+            const run = (module: WebAssembly.Module) => {
+                const x = instantiateCppDistortion(module);
+                const buf = new Float32Array(x.memory.buffer, x.cdst_buf_ptr(), x.cosc_max_frames());
+                const result = new Float32Array(input.length);
+                for (let at = 0, b = 0; at < input.length; at += 128, b++) {
+                    const n = Math.min(128, input.length - at);
+                    // A different drive / mix every block, so every block ramps.
+                    expect(x.cdst_configure((b * 0.173) % 1, 1 - ((b * 0.291) % 1))).toBe(1);
+                    buf.set(input.subarray(at, at + n));
+                    x.cdst_process(n);
+                    result.set(buf.subarray(0, n), at);
+                }
+                return result;
+            };
+            expect(firstDifference(run(SIMD), run(SCALAR))).toBeNull();
+        }
+    });
+
+    it('the shaped output of hostile input is finite, and a stray NaN / inf is silence in both builds', () => {
+        for (const module of [SIMD, SCALAR]) {
+            const out = renderDistortion(instantiateCppDistortion(module), 0.9, 1, hostile, SIZES.quantum);
+            for (const v of out) expect(Number.isFinite(v)).toBe(true);
+            for (const at of [3, 10, 17]) expect(out[at], `frame ${at}`).toBe(0);
         }
     });
 });

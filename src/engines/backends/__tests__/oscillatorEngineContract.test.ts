@@ -349,6 +349,38 @@ describe('no new decorative oscillator families', () => {
         expect([...manifest.required, ...(manifest.optional ?? [])].some((n) => n.includes('cflt'))).toBe(false);
     });
 
+    it('the C++ OSC distortion is a stage in the cpp-* oscillator\'s own module: only its worklet runs the kernel, the main thread never shapes (#1663)', () => {
+        const bridge = readFileSync(join(SRC, 'engines', 'CppDistortion.ts'), 'utf8');
+        expect(bridge).not.toMatch(/new Float32Array\(/);
+        expect(bridge).not.toMatch(/createBuffer(Source)?\(/);
+        expect(bridge).not.toMatch(/\.exports\b/);
+        // It loads the oscillator's module through the oscillator's loader: one fetch, one compile, one artifact.
+        expect(bridge).toMatch(/loadCppOscModule\(\)/);
+        const stage = readFileSync(join(SRC, 'engines', 'DistortionStage.ts'), 'utf8');
+        expect(stage).toContain('new AudioWorkletNode(');
+        // Only the worklet calls the streaming distortion export.
+        const kernelUsers = walk(SRC).filter((f) => /\.cdst_process\(/.test(readFileSync(f, 'utf8')));
+        expect(kernelUsers.map((f) => f.slice(SRC.length + 1)).sort()).toEqual([
+            'audio-worklets/cpp-distortion-processor.ts',
+            // The bounce renderer (#1663): the same kernel run into a buffer played once, never realtime.
+            'audio/offline/OfflineDistortionStage.ts',
+        ].sort());
+        // Not a backend in the fallback chain, and the realtime note path reaches it only via the stage registry.
+        expect(BACKEND_FALLBACK_ORDER as readonly string[]).not.toContain('cppDistortion');
+        const voiceManager = readFileSync(join(SRC, 'engines', 'VoiceManager.ts'), 'utf8');
+        expect(voiceManager).not.toMatch(/CppDistortion|cpp_osc|cdst_/);
+        const voiceDistortion = readFileSync(join(SRC, 'engines', 'VoiceDistortion.ts'), 'utf8');
+        expect(voiceDistortion).not.toMatch(/CppDistortion|WamDistortion|cpp_osc|cdst_/);
+        // One module, its own DSP: the shaper is C++ in cpp_osc.cpp, not hyphon_native and not a copy of another kernel.
+        const kernel = readFileSync(join(ROOT, 'emscripten', 'cpp_osc.cpp'), 'utf8');
+        expect(kernel).toMatch(/struct Shaper/);
+        expect(kernel).toMatch(/EMSCRIPTEN_KEEPALIVE int cdst_process\(/);
+        const manifest = JSON.parse(readFileSync(join(ROOT, 'emscripten', 'wasm_export_manifest.json'), 'utf8')) as {
+            required: string[]; optional?: string[];
+        };
+        expect([...manifest.required, ...(manifest.optional ?? [])].some((n) => n.includes('cdst'))).toBe(false);
+    });
+
     it('the DWGS filter is a stage in the dwgs-* oscillator\'s own module: only its worklet runs the kernel, the main thread never filters (#1674)', () => {
         const bridge = readFileSync(join(SRC, 'engines', 'DwgsFilter.ts'), 'utf8');
         expect(bridge).not.toMatch(/new Float32Array\(/);

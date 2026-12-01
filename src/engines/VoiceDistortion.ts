@@ -3,8 +3,9 @@
  *
  * `Voice` owns the permanent graph: every filter's output joins `bus`, which feeds
  * the envelope gain (`out`) directly. This owns the one optional detour — `bus` →
- * the wasm kernel's waveshaper node → `out` — so choosing a distortion is a couple
- * of `connect`s here, independent of the oscillator and of the filter source.
+ * the chosen source's waveshaper node (WASM OSC or C++ OSC) → `out` — so choosing a
+ * distortion is a couple of `connect`s here, independent of the oscillator and of the
+ * filter source.
  *
  * When the distortion was asked for and cannot run, the note plays undistorted and
  * says so — once per cause, in the degradation store — and the report is resolved
@@ -21,7 +22,8 @@ import {
     resolveDistortionSource,
     type StagedDistortionSource,
 } from './backends/distortionSource';
-import { getWamDistortion, type WamDistortionNode } from './WamDistortion';
+import type { DistortionStageNode } from './DistortionStage';
+import { getDistortionStage } from './distortionStages';
 
 export class VoiceDistortion {
     /** Fallbacks already reported, by source and reason: once per cause, not per note. */
@@ -31,7 +33,9 @@ export class VoiceDistortion {
     private readonly bus: AudioNode;
     private readonly out: AudioNode;
     /** The node this voice holds (one at a time), wired only while `routed`. */
-    private node: WamDistortionNode | null = null;
+    private node: DistortionStageNode | null = null;
+    /** Which source `node` came from: a note that picks another source takes a node of that one. */
+    private nodeSource: StagedDistortionSource | null = null;
     private routed = false;
 
     constructor(context: BaseAudioContext, bus: AudioNode, out: AudioNode) {
@@ -48,13 +52,15 @@ export class VoiceDistortion {
             this.route(false);
             return;
         }
-        const stage = getWamDistortion();
+        const stage = getDistortionStage(requested);
         const reason = stage ? stage.unavailableReason(this.context) : 'audio engine not initialized';
         if (reason) {
             this.route(false);
             this.fallback(requested, reason);
             return;
         }
+        // The held node belongs to the other source's pool: hand it back before taking one of this.
+        if (this.node && this.nodeSource !== requested) this.route(false);
         if (!this.node) {
             this.node = stage!.acquire(this.context);
             if (!this.node) {
@@ -62,6 +68,7 @@ export class VoiceDistortion {
                 this.fallback(requested, stage!.failure ?? 'could not create a distortion node');
                 return;
             }
+            this.nodeSource = requested;
         }
         this.works(requested);
         this.node.set(now, distortionKnobs(params));
@@ -103,6 +110,7 @@ export class VoiceDistortion {
                 if (node) {
                     node.release(); // disconnects its output too
                     this.node = null;
+                    this.nodeSource = null;
                 }
             }
             this.routed = wantsNode;
@@ -114,6 +122,7 @@ export class VoiceDistortion {
             if (this.node) {
                 this.node.release();
                 this.node = null;
+                this.nodeSource = null;
             }
             this.routed = false;
         }

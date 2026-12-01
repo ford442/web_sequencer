@@ -590,9 +590,10 @@
       "type": "string",
       "enum": [
         "none",
-        "wam"
+        "wam",
+        "cpp"
       ],
-      "description": "Whose waveshaper distorts a voice, AFTER its filter (#1663), independent of the oscillator and the filter source:   - `none` — no distortion (the default, and what every song saved before this     field existed uses);   - `wam`  — the \"WASM OSC\" distortion: the AssemblyScript kernel's soft-clip     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator     engine and *any* filter source. If it cannot run the note plays undistorted and says so (never silently)."
+      "description": "Whose waveshaper distorts a voice, AFTER its filter (#1663), independent of the oscillator and the filter source:   - `none` — no distortion (the default, and what every song saved before this     field existed uses);   - `wam`  — the \"WASM OSC\" distortion: the AssemblyScript kernel's soft-clip     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator     engine and *any* filter source;   - `cpp`  — the \"C++ OSC\" distortion: the C++ kernel's SIMD soft-clip     waveshaper (`emscripten/cpp_osc.cpp`, the `cdst_*` exports), the same curve in     f32x4, run by its own worklet stage after *any* oscillator engine and *any*     filter source. If it cannot run the note plays undistorted and says so (never silently)."
     },
     "Engine303": {
       "type": "string",

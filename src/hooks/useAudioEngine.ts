@@ -63,6 +63,7 @@ import wamFilterProcessorUrl from '../audio-worklets/wam-filter-processor.ts?wor
 import wamDistortionProcessorUrl from '../audio-worklets/wam-distortion-processor.ts?worker&url';
 import rustFilterProcessorUrl from '../audio-worklets/rust-filter-processor.ts?worker&url';
 import cppFilterProcessorUrl from '../audio-worklets/cpp-filter-processor.ts?worker&url';
+import cppDistortionProcessorUrl from '../audio-worklets/cpp-distortion-processor.ts?worker&url';
 import dwgsFilterProcessorUrl from '../audio-worklets/dwgs-filter-processor.ts?worker&url';
 // The wasm the filter worklet runs (assembly/wamFilter.wasm, built by `build:wasm:wamfilter`).
 // A URL, not an import of the bytes: the main thread fetches + compiles it and hands the
@@ -249,6 +250,7 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
                 wamDistortionProcessorUrl,
                 rustFilterProcessorUrl,
                 cppFilterProcessorUrl,
+                cppDistortionProcessorUrl,
                 dwgsFilterProcessorUrl,
             }, precreated?.latencyHint, precreated);
 

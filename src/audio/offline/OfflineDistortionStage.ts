@@ -1,28 +1,32 @@
-// The "WASM OSC distortion", offline (#1663).
+// The post-filter distortions, offline (#1663): the "WASM OSC distortion" and the
+// "C++ OSC distortion".
 //
-// Live, a note whose part selects `distortionSource: 'wam'` runs through one
-// AudioWorkletNode of the kernel, between the filter and the envelope
-// (`Voice.applyDistortion`). A bounce has no node of the live context to borrow, so
-// it runs the *same* compiled module here, on the calling thread, the way the
-// processor does: one private instance per note, 128-frame render quanta, the knobs
-// configured once (they do not move within a bounced note), the first quantum primed
-// at its target. So the bounce of a note is the live note's distortion output bit for
-// bit (given the same input).
+// Live, a note whose part selects `distortionSource: 'wam' | 'cpp'` runs through one
+// AudioWorkletNode of that kernel, between the filter and the envelope
+// (`VoiceDistortion`). A bounce has no node of the live context to borrow, so it runs
+// the *same* compiled module here, on the calling thread, the way the processor does:
+// one private instance per note, 128-frame render quanta, the knobs configured once
+// (they do not move within a bounced note), the first quantum primed at its target.
+// So the bounce of a note is the live note's distortion output bit for bit (given the
+// same input) — for the C++ source whichever of its two builds (SIMD or scalar twin)
+// loaded, as they shape to the same bits.
 //
 // Anything it cannot do returns null with the reason reported once (console,
 // telemetry, degradation store): the note then renders undistorted, said out loud.
 
 import type { SynthParams } from '@/types/synth';
-import { getWamDistortion } from '@/engines/WamDistortion';
+import { getDistortionStage } from '@/engines/distortionStages';
 import {
     DISTORTION_SOURCE_LABELS,
     distortionKnobs,
     distortionSourceIssueId,
     resolveDistortionSource,
+    type StagedDistortionSource,
 } from '@/engines/backends/distortionSource';
 import { logDistortionSourceFallback } from '@/utils/engineTelemetry';
 import { WAM_FILTER_ABI_VERSION } from '@/audio-worklets/wamFilter';
 import { hasWamDistortionApi } from '@/audio-worklets/wamDistortion';
+import { instantiateCppDistortion } from '@/audio-worklets/cppDistortion';
 import { RENDER_QUANTUM } from './OfflineFilterStage';
 
 /** One instance of the distortion kernel. */
@@ -34,7 +38,7 @@ export interface OfflineDistortionKernel {
     process(input: Float32Array, output: Float32Array, offset: number, frames: number): void;
 }
 
-/** Instantiate `module` as the distortion, with the checks its processor makes. Throws with the reason. */
+/** Instantiate `module` as the WASM OSC distortion, with the checks its processor makes. Throws with the reason. */
 export function createDistortionKernel(module: WebAssembly.Module): OfflineDistortionKernel {
     const x = new WebAssembly.Instance(module, {}).exports;
     if (!hasWamDistortionApi(x)) throw new Error('wamFilter.wasm is missing its distortion exports');
@@ -54,16 +58,35 @@ export function createDistortionKernel(module: WebAssembly.Module): OfflineDisto
     };
 }
 
-/** Reasons already reported this session: a bounce renders per hit, so say each once. */
+/** Instantiate `module` as the C++ OSC distortion, with the checks its processor makes. Throws with the reason. */
+export function createCppDistortionKernel(module: WebAssembly.Module): OfflineDistortionKernel {
+    const x = instantiateCppDistortion(module);
+    if (x.cdst_configure(0.4, 1) !== 1) throw new Error('cdst_configure refused its defaults');
+    x.cdst_reset();
+    const maxFrames = x.cosc_max_frames();
+    const buf = new Float32Array(x.memory.buffer, x.cdst_buf_ptr(), maxFrames);
+    return {
+        maxFrames,
+        configure: (drive, mix) => x.cdst_configure(drive, mix) === 1,
+        process(input, output, offset, frames) {
+            buf.set(input.subarray(offset, offset + frames));
+            const done = x.cdst_process(frames);
+            output.set(buf.subarray(0, done), offset);
+        },
+    };
+}
+
+/** Reasons already reported this session, by source: a bounce renders per hit, so say each once. */
 const reported = new Set<string>();
 
-function fallback(reason: string): null {
-    if (!reported.has(reason)) {
-        reported.add(reason);
+function fallback(source: StagedDistortionSource, reason: string): null {
+    const key = `${source}:${reason}`;
+    if (!reported.has(key)) {
+        reported.add(key);
         logDistortionSourceFallback(
-            DISTORTION_SOURCE_LABELS.wam,
+            DISTORTION_SOURCE_LABELS[source],
             `${reason} (offline render)`,
-            distortionSourceIssueId('wam'),
+            distortionSourceIssueId(source),
         );
     }
     return null;
@@ -75,26 +98,27 @@ export function resetOfflineDistortionReportsForTests(): void {
 }
 
 /**
- * A fresh kernel for one bounced note when its part selects the distortion, else
+ * A fresh kernel for one bounced note when its part selects a distortion, else
  * null — also null (reported once) when it was asked for and cannot run.
  */
 export async function acquireOfflineDistortionKernel(
     params: Pick<SynthParams, 'distortionSource'>,
 ): Promise<OfflineDistortionKernel | null> {
-    if (resolveDistortionSource(params.distortionSource) === 'none') return null;
-    const stage = getWamDistortion();
-    if (!stage) return fallback('audio engine not initialized');
+    const source = resolveDistortionSource(params.distortionSource);
+    if (source === 'none') return null;
+    const stage = getDistortionStage(source);
+    if (!stage) return fallback(source, 'audio engine not initialized');
     let loaded;
     try {
         loaded = await stage.loadOfflineModule();
     } catch (e) {
-        return fallback(`module load threw: ${e instanceof Error ? e.message : String(e)}`);
+        return fallback(source, `module load threw: ${e instanceof Error ? e.message : String(e)}`);
     }
-    if (!loaded.module) return fallback(loaded.reason ?? 'wamFilter.wasm unavailable');
+    if (!loaded.module) return fallback(source, loaded.reason ?? `${stage.spec.moduleName} unavailable`);
     try {
-        return createDistortionKernel(loaded.module);
+        return source === 'cpp' ? createCppDistortionKernel(loaded.module) : createDistortionKernel(loaded.module);
     } catch (e) {
-        return fallback(e instanceof Error ? e.message : String(e));
+        return fallback(source, e instanceof Error ? e.message : String(e));
     }
 }
 

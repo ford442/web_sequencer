@@ -15,6 +15,7 @@ HighFid303 / analog drumkit / macro), `public/rubberband.wasm`, the offline
 - [The WASM OSC filter (LP / BP / HP, usable by any oscillator)](#wam-filter)
 - [The Rust filter (same idea, in the Rust kernel)](#rust-filter)
 - [The C++ filter (a state variable filter in the C++ kernel)](#cpp-filter)
+- [The C++ distortion (a SIMD soft clip in the C++ kernel, selectable by any oscillator and filter)](#cpp-distortion)
 - [The DWGS filter (a 4-pole ladder in the DWGS kernel, the one that sounds different)](#dwgs-filter)
 - [Any oscillator × any filter: the cross-product contract](#filter-matrix)
 - [Four Worlds memory budget](#four-worlds-memory-budget)
@@ -1057,6 +1058,77 @@ host oscillator ──► filterBus ──► BiquadFilterNode ─────�
 **Not done, deliberately.** As for the Rust filter: a separate node after the oscillator
 (including after `cpp-*`), and cutoff / Q / type are k-rate and set at note start. Offline
 bounces and session packs: [below](#filter-offline-and-packs).
+
+<a id="cpp-distortion"></a>
+
+### The C++ distortion: a SIMD soft clip in the C++ kernel, after any oscillator and any filter (#1663)
+
+`SynthParams.distortionSource` picks the waveshaper that runs **after** a voice's filter,
+apart from the oscillator and from the filter source: `none`, `wam` ("WASM OSC", the
+AssemblyScript kernel's `assembly/distortion.ts`) or `cpp` ("C++ OSC", this section).
+`distortionDrive` / `distortionMix` (0-1) are its two knobs, shared by both sources.
+
+- **DSP: the same curve, in f32x4.** `Shaper` in `emscripten/cpp_osc.cpp` is the Padé [3/2]
+  approximant of tanh, `shape(u) = u (27 + u²) / (27 + 9 u²)`, hard-limited to ±1 beyond
+  `|u| = 3` (where the formula reaches exactly 1, so there is no seam): odd-symmetric (odd
+  harmonics, no DC), monotonic, a division cheaper than a real tanh. With
+  `g = 1 + drive · 23`, `wet = shape(g x) / shape(g)` and `out = (1 − mix) x + mix wet`;
+  the `1 / shape(g)` keeps a full-scale input at full scale at every drive, so DRIVE
+  thickens the sound instead of just boosting it. The two shapes are one fraction
+  (`(nu · dg) / (du · ng)`), so a sample costs one division. drive and mix ramp linearly
+  across each block (a knob move does not click); the first block after `cdst_reset`
+  starts at its target (a new note does not glide in from the last note's setting). A
+  non-finite input sample becomes 0.
+- **SIMD, with the scalar twin.** The sample loop is `wasm_simd128.h`: four samples per
+  step — the NaN / ±inf mask (`|x| ≤ FLT_MAX`), the ±3 clamp (`pmin` / `pmax`, which are the
+  scalar compares exactly), the division and the blend. `Shaper::sample` is the same
+  operations in the same order, used for the scalar twin and for the odd tail, and
+  nothing is fused (no FMA, no `-ffast-math`), so `cpp_osc.wasm` and `cpp_osc_scalar.wasm`
+  shape to the same bits ([#cpp-simd](#cpp-simd)); a bounce is the live note's output on
+  whichever build loaded. `cppOscSimd.realWasm.test.ts` reads the f32x4 loop out of the
+  shipped bytes and compares the builds across every drive / mix, block pattern, ramp and
+  hostile input.
+- **Agrees with the WASM OSC distortion.** Same constants (`24` max gain, `3` knee), same
+  formula. The AssemblyScript kernel is f64 inside, this one f32: static settings agree to
+  2e-6 (`cppDistortion.realWasm.test.ts`), so switching source keeps the character of a
+  setting. Where they differ is the blend — the f32 kernel writes it as `(1 − mix) x +
+  mix wet` rather than `x + mix (wet − x)`, which cancels to 0 for an absurdly large `x` at
+  mix 1 — and that only shows for inputs far outside any audio.
+- **Placement: `cpp_osc.wasm`, ABI 2 → 3.** Four more exports — `cdst_buf_ptr`,
+  `cdst_configure`, `cdst_reset`, `cdst_process` (`wasm_export_manifest.json#cppOsc.required`,
+  typed into `src/shared/rt/cppOscExports.ts` by `gen:native-types`) — with their own
+  in-place 1024-frame buffer (4 KiB, apart from the oscillator's and the filter's) and
+  20 B of state. The module stays at its 2 fixed pages (measured: the stack top lands at byte 94,864 of 131,072, ~35 KiB spare). A distortion stage
+  is one more instance of that module per voice that selects it and never calls `cosc_init`,
+  so it never builds the residual tables. `check_cpp_osc_module.mjs` smoke-calls
+  `cdst_configure` (accepts `0.4, 1`; refuses NaN), and the release gate requires the
+  `cpp-distortion-processor` chunk.
+- **Worklet / bridge.** `src/audio-worklets/cpp-distortion-processor.ts` (k-rate `drive`,
+  `mix`; the same node contract as the WASM OSC stage) and `src/engines/CppDistortion.ts`.
+  Both sources are one `DistortionStage` (`src/engines/DistortionStage.ts`, the
+  counterpart of `WasmFilterStage`) parameterised by a spec, registered per source in
+  `distortionStages.ts`; `CppDistortion` compiles the module through `loadCppOscModule()`,
+  so the oscillator, the filter and the distortion fetch one build once. `VoiceDistortion`
+  holds one node at a time and hands it back to its own pool when a note changes source.
+- **No silent fallback.** C++ unavailable (no `cpp_osc.wasm`, no worklet, a refused
+  module — one without `cdst_*`, e.g. `rust_osc.wasm`, is refused by name — an offline
+  render, lost mid-session) → the note plays **undistorted** and is reported under
+  `distortion-source:cpp` once per cause (console, telemetry, degradation store); the panel
+  shows the notice and the report resolves when it runs again. It never borrows the WASM
+  OSC stage.
+- **UI.** `DistortionControls` (Off / WASM OSC / C++ OSC, DRIVE, MIX) under each synth's
+  filter panel. The WASM OSC source is cyan; the C++ OSC source is brushed-metal silver
+  (fine vertical grain over a silver gradient) with a rainbow edge on the selected button
+  and around the panel.
+
+```
+host oscillator ─► filterBus ─► (any filter source) ─► distBus ──────────────────┬─► gain → …  distortionSource: 'none'
+                                                                                  ├─► wam-distortion-processor ─┤  distortionSource: 'wam'
+                                                                                  └─► cpp-distortion-processor ─┘  distortionSource: 'cpp'
+```
+
+**Not done, deliberately.** drive / mix are k-rate and set at note start; session packs do
+not carry the distortion yet (pack format unchanged), as for the WASM OSC source.
 
 <a id="dwgs-filter"></a>
 

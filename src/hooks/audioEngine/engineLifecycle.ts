@@ -7,6 +7,7 @@ import { WamFilter, setWamFilter } from '../../engines/WamFilter';
 import { WamDistortion, setWamDistortion } from '../../engines/WamDistortion';
 import { RustFilter, setRustFilter } from '../../engines/RustFilter';
 import { CppFilter, setCppFilter } from '../../engines/CppFilter';
+import { CppDistortion, setCppDistortion } from '../../engines/CppDistortion';
 import { DwgsFilter, setDwgsFilter } from '../../engines/DwgsFilter';
 import { WebGpuFilter } from '../../engines/WebGpuFilter';
 import { getGpuFilter, getPyodideFilter, setGpuFilter, setPyodideFilter } from '../../engines/filterStages';
@@ -135,6 +136,8 @@ export interface EngineLifecycleUrls {
     rustFilterProcessorUrl: string;
     /** The "C++ filter" worklet (#1673); its wasm is `cpp_osc.wasm`, the oscillator's own module. */
     cppFilterProcessorUrl: string;
+    /** The "C++ OSC distortion" worklet (#1663); its wasm is `cpp_osc.wasm` too. */
+    cppDistortionProcessorUrl: string;
     /** The "DWGS filter" worklet (#1674); its wasm is `dwgs_osc.wasm`, the oscillator's own module. */
     dwgsFilterProcessorUrl: string;
     /** `cpp-*` oscillator voices (#1665). */
@@ -306,6 +309,13 @@ export async function initializeAudioContextAndEngines(
     const cppFilter = new CppFilter(urls.cppFilterProcessorUrl);
     setCppFilter(cppFilter);
     await cppFilter.init(context);
+    // The "C++ OSC distortion" (#1663): a post-filter waveshaper stage in the same
+    // module, independent of whether the filter or the `cpp-*` oscillator came up. A
+    // voice that selects it asks `getCppDistortion()`; if this init failed it plays
+    // undistorted and says so.
+    const cppDistortion = new CppDistortion(urls.cppDistortionProcessorUrl);
+    setCppDistortion(cppDistortion);
+    await cppDistortion.init(context);
     // The "DWGS filter" (#1674): the same kind of stage in the DWGS kernel's
     // module (shared with the `dwgs-*` voices), but its own 24 dB/oct ladder
     // sound. Independent of whether the `dwgs-*` oscillator itself came up.

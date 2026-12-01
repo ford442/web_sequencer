@@ -1,6 +1,7 @@
-// The bounce side of the "WASM OSC distortion" (#1663): a note whose part selects it
-// is shaped by the stage's own module on the bounce thread; when it cannot be, the
-// note renders undistorted and the reason is reported once — never silently.
+// The bounce side of the post-filter distortions (#1663), "WASM OSC" and "C++ OSC": a
+// note whose part selects one is shaped by that stage's own module on the bounce
+// thread; when it cannot be, the note renders undistorted and the reason is reported
+// once per source — never silently.
 
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
@@ -10,6 +11,7 @@ import {
     type OfflineDistortionKernel,
 } from '../OfflineDistortionStage';
 import { setWamDistortion, type WamDistortion } from '../../../engines/WamDistortion';
+import { setCppDistortion, type CppDistortion } from '../../../engines/CppDistortion';
 import { engineDegradationStore } from '../../../stores/engineDegradationStore';
 import { distortionSourceIssueId } from '../../../engines/backends/distortionSource';
 
@@ -18,12 +20,15 @@ let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
     resetOfflineDistortionReportsForTests();
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
+    engineDegradationStore.clear(distortionSourceIssueId('cpp'));
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
     setWamDistortion(null);
+    setCppDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
+    engineDegradationStore.clear(distortionSourceIssueId('cpp'));
     vi.restoreAllMocks();
 });
 
@@ -67,6 +72,52 @@ describe('acquireOfflineDistortionKernel', () => {
         } as unknown as WamDistortion);
         expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.reason).toContain('module load threw: network down');
+    });
+});
+
+describe('acquireOfflineDistortionKernel: the C++ OSC source', () => {
+    const empty = () => new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
+
+    it('asks the C++ stage, not the WASM OSC one, and reports under its own id and label', async () => {
+        const wamLoad = vi.fn();
+        setWamDistortion({ loadOfflineModule: wamLoad } as unknown as WamDistortion);
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'cpp' })).toBeNull(); // no C++ stage yet
+        expect(wamLoad).not.toHaveBeenCalled();
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('cpp'));
+        expect(issue).toMatchObject({ requestedBackend: 'C++ OSC', subsystem: 'distortion' });
+        expect(issue?.reason).toContain('audio engine not initialized (offline render)');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))).toBeUndefined();
+    });
+
+    it('reports the module\'s own load failure, naming cpp_osc.wasm', async () => {
+        setCppDistortion({
+            spec: { moduleName: 'cpp_osc.wasm' },
+            loadOfflineModule: () => Promise.resolve({ module: null, bytes: 0, reason: null, unsupported: false }),
+        } as unknown as CppDistortion);
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'cpp' })).toBeNull();
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('cpp'))?.reason).toContain('cpp_osc.wasm unavailable');
+    });
+
+    it('reports a module that compiles but has no cdst_* exports (an old build), once', async () => {
+        setCppDistortion({
+            spec: { moduleName: 'cpp_osc.wasm' },
+            loadOfflineModule: () => Promise.resolve({ module: empty(), bytes: 8, reason: null, unsupported: false }),
+        } as unknown as CppDistortion);
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'cpp' })).toBeNull();
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'cpp' })).toBeNull();
+        expect(reports()).toHaveLength(1);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('cpp'))?.reason).toContain('cdst_* exports');
+    });
+
+    it('says each source\'s failure once: the same reason for WASM OSC is news again', async () => {
+        const down = { loadOfflineModule: () => Promise.reject(new Error('network down')) };
+        setWamDistortion(down as unknown as WamDistortion);
+        setCppDistortion({ spec: { moduleName: 'cpp_osc.wasm' }, ...down } as unknown as CppDistortion);
+        await acquireOfflineDistortionKernel({ distortionSource: 'cpp' });
+        await acquireOfflineDistortionKernel({ distortionSource: 'wam' });
+        await acquireOfflineDistortionKernel({ distortionSource: 'cpp' });
+        await acquireOfflineDistortionKernel({ distortionSource: 'wam' });
+        expect(reports()).toHaveLength(2);
     });
 });
 

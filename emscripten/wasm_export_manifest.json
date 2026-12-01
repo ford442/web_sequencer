@@ -266,7 +266,9 @@
       "src/audio/offline/OfflineCppOscEngine.ts; tools/check_cpp_osc_module.mjs fails on a missing",
       "name or on any export in no bucket. The `cflt_*` names are the C++ filter (#1673) in the same",
       "module: a resonant LP/BP/HP state variable filter run as a streaming stage by",
-      "src/audio-worklets/cpp-filter-processor.ts, so any oscillator engine can use it."
+      "src/audio-worklets/cpp-filter-processor.ts, so any oscillator engine can use it. The",
+      "`cdst_*` names are the C++ distortion (#1663) in the same module: a soft-clip waveshaper run",
+      "after the filter by src/audio-worklets/cpp-distortion-processor.ts."
     ],
     "required": [
       "cosc_abi_version",
@@ -280,7 +282,11 @@
       "cflt_buf_ptr",
       "cflt_configure",
       "cflt_reset",
-      "cflt_process"
+      "cflt_process",
+      "cdst_buf_ptr",
+      "cdst_configure",
+      "cdst_reset",
+      "cdst_process"
     ],
     "runtime": [
       "__indirect_function_table",
