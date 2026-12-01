@@ -73,6 +73,31 @@
 //!   * Its own 4 KiB buffer and state, beside (not inside) `Engine`: a filter
 //!     node never calls `dwgs_init`, so it never evaluates the recipes.
 //!
+//! The module also carries the **DWGS distortion** (#1663, `Diode` below): a
+//! diode-style saturation stage that any oscillator can select after its filter
+//! (`SynthParams.distortionSource === 'dwgs'`). The WASM OSC and Rust
+//! distortions are the same symmetric Padé-tanh soft clip; this one is meant
+//! to sound like the hardware rather than like them:
+//!
+//!   * A **biased diode pair**: `diode(x) = x / sqrt(1 + x²)` (the smooth knee
+//!     of a silicon pair; no libm: `rsqrt` is a bit-level guess and Newton steps), driven
+//!     off-centre by `DIODE_BIAS`, so the positive half clips later than the
+//!     negative one. The asymmetry adds **even harmonics** (the 2nd above all),
+//!     the warm, slightly hollow grit of an analog stage pushed hard, which a
+//!     symmetric curve cannot make.
+//!   * The offset grows with the gain (`DIODE_BIAS · sqrt(g)`), so the 2nd
+//!     harmonic stays around −20 dB re the fundamental from DRIVE 0 to 1 while
+//!     the odd ones rise: low drive is warm, high drive is a lopsided fuzz.
+//!   * Normalised so a full-scale swing leaves as a full-scale swing at every
+//!     drive (DRIVE thickens, it does not just get louder), and re-centred so
+//!     zero in is zero out: a note starts silent, the gate edge needs nothing.
+//!   * A **DC blocker** (one-pole high-pass at `DIODE_DC_HZ`) on the shaped
+//!     signal: an asymmetric curve moves the average, and a DC step would thump
+//!     through the envelope. The dry half of MIX bypasses it, so MIX 0 is
+//!     exactly the input.
+//!   * Same knobs and ramps as the other distortions (drive / mix in 0–1,
+//!     linear across each block), f64 inside, its own 4 KiB buffer and state.
+//!
 //! ABI (all `extern "C"`, no imports):
 //!   dwgs_abi_version() -> u32           bumps when the surface changes
 //!   dwgs_max_frames()  -> u32           capacity of the I/O buffers
@@ -87,6 +112,10 @@
 //!   dflt_configure(sample_rate, cutoff, resonance, type) -> i32   1 on success
 //!   dflt_reset()                         filter from rest
 //!   dflt_process(frames) -> u32          frames filtered
+//!   ddst_buf_ptr()     -> *mut f32      distortion I/O buffer (shaped in place)
+//!   ddst_configure(sample_rate, drive, mix) -> i32   1 on success
+//!   ddst_reset()                         distortion from rest
+//!   ddst_process(frames) -> u32          frames shaped
 
 #![cfg_attr(not(test), no_std)]
 
@@ -96,7 +125,7 @@ pub const MAX_FRAMES: usize = 1024;
 
 /// Bumped whenever an export's signature or meaning changes. The worklet
 /// refuses a module whose version it does not know.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// Highest harmonic of any recipe. A 65 Hz (C2) note keeps all of them up to
 /// 6.2 kHz; above that the voice's filter usually has the last word anyway.
@@ -869,6 +898,224 @@ impl FilterStage {
     }
 }
 
+// ── DWGS distortion (#1663) ─────────────────────────────────────────────────
+
+/// Gain into the diode pair at drive = 1 (+26 dB).
+pub const DIODE_MAX_GAIN: f64 = 20.0;
+/// Operating-point offset of the diode pair at drive = 0, in units of its
+/// knee; it grows as `sqrt(g)` with the gain, so the off-centre clipping (and
+/// with it the even harmonics) holds up as DRIVE squares the wave off.
+pub const DIODE_BIAS: f64 = 0.25;
+/// Corner of the DC blocker after the shaper (Hz).
+pub const DIODE_DC_HZ: f64 = 10.0;
+
+/// `1 / sqrt(x)` for `x >= 1`, without libm or a divide: the classic bit-level
+/// first guess (within 3.5 %) and four Newton steps `y (3 − x y²) / 2`, each
+/// squaring the error, so the result is within an ulp or two of the exact
+/// value. Only `+ − ×` and bit moves: the same bits on the host and in wasm.
+#[inline(always)]
+pub fn rsqrt(x: f64) -> f64 {
+    let mut y = f64::from_bits(0x5FE6_EB50_C7B5_37A9 - (x.to_bits() >> 1));
+    let half = 0.5 * x;
+    y *= 1.5 - half * y * y;
+    y *= 1.5 - half * y * y;
+    y *= 1.5 - half * y * y;
+    y *= 1.5 - half * y * y;
+    y
+}
+
+/// A silicon diode pair's transfer curve, `x / sqrt(1 + x²)`: slope 1 at the
+/// origin, odd, monotonic, approaching ±1 with a smooth knee. Finite for any
+/// finite input (the argument is capped so its square stays far from ∞).
+#[inline(always)]
+pub fn diode(x: f64) -> f64 {
+    let c = if x > 1.0e6 {
+        1.0e6
+    } else if x < -1.0e6 {
+        -1.0e6
+    } else {
+        x
+    };
+    c * rsqrt(1.0 + c * c)
+}
+
+/// The static (memoryless) half of the stage at `drive` (0–1):
+///
+///   g   = 1 + drive · (MAX_GAIN − 1)
+///   b   = BIAS · sqrt(g)
+///   out = (diode(g·x + b) − diode(b)) / ((diode(g + b) − diode(b − g)) / 2)
+///
+/// Zero in is zero out, and a full-scale swing (−1 → +1) leaves as a swing of
+/// exactly 2 at every drive, so DRIVE thickens rather than just getting louder.
+/// The negative half saturates later than the positive one (`out(−1)` is
+/// larger in magnitude than `out(1)`): that lopsided wave is the even
+/// harmonics, and the average it moves is the DC blocker's job
+/// (`Diode::tick`). A non-finite input is silenced.
+#[inline(always)]
+pub fn diode_shape(x: f64, drive: f64) -> f64 {
+    let x = if x.is_finite() { x } else { 0.0 };
+    let g = 1.0 + drive * (DIODE_MAX_GAIN - 1.0);
+    // sqrt(g) = g / sqrt(g); g >= 1.
+    let bias = DIODE_BIAS * g * rsqrt(g);
+    let rest = diode(bias);
+    let half_swing = 0.5 * (diode(g + bias) - diode(bias - g));
+    (diode(g * x + bias) - rest) / half_swing
+}
+
+/// The DWGS distortion: the knobs' ramps and the DC blocker's state. See the
+/// module comment.
+#[derive(Clone, Copy)]
+pub struct Diode {
+    drive_target: f64,
+    mix_target: f64,
+    drive_now: f64,
+    mix_now: f64,
+    primed: bool,
+    /// DC blocker pole, `1 − 2π · DIODE_DC_HZ / fs`.
+    pole: f64,
+    /// Blocker state: last shaped input and last output.
+    x1: f64,
+    y1: f64,
+    configured: bool,
+}
+
+impl Default for Diode {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Diode {
+    /// Unconfigured = pass-through (the worklet refuses to run before the
+    /// first successful `configure`). All zeros: the static lands in .bss.
+    pub const fn new() -> Self {
+        Diode {
+            drive_target: 0.0,
+            mix_target: 0.0,
+            drive_now: 0.0,
+            mix_now: 0.0,
+            primed: false,
+            pole: 0.0,
+            x1: 0.0,
+            y1: 0.0,
+            configured: false,
+        }
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.configured
+    }
+
+    /// Set the rate and the knob targets (drive / mix clamped to [0, 1]),
+    /// leaving the ramp position and the blocker alone so a knob move does not
+    /// click. Returns false — keeping the previous settings — for a non-finite
+    /// value or a rate outside the module's range. Never traps.
+    pub fn configure(&mut self, sample_rate: f64, drive: f64, mix: f64) -> bool {
+        let rate_ok = (MIN_SAMPLE_RATE as f64..=MAX_SAMPLE_RATE as f64).contains(&sample_rate);
+        if !rate_ok || !drive.is_finite() || !mix.is_finite() {
+            return false;
+        }
+        self.pole = 1.0 - core::f64::consts::TAU * DIODE_DC_HZ / sample_rate;
+        self.drive_target = drive.max(0.0).min(1.0);
+        self.mix_target = mix.max(0.0).min(1.0);
+        self.configured = true;
+        true
+    }
+
+    /// From rest: the blocker is cleared and the next block starts at the
+    /// targets (a new note), not at the last block's values.
+    pub fn reset(&mut self) {
+        self.primed = false;
+        self.x1 = 0.0;
+        self.y1 = 0.0;
+    }
+
+    /// One sample at `drive` / `mix`: shaped, DC-blocked, blended with the dry
+    /// input as `(1 − mix) · x + mix · wet` (so MIX 0 / MIX 1 are exact).
+    #[inline(always)]
+    pub fn tick(&mut self, x: f64, drive: f64, mix: f64) -> f64 {
+        let x = if x.is_finite() { x } else { 0.0 };
+        let shaped = diode_shape(x, drive);
+        let wet = shaped - self.x1 + self.pole * self.y1;
+        self.x1 = shaped;
+        self.y1 = wet;
+        (1.0 - mix) * x + mix * wet
+    }
+
+    /// Shape `buf` in place, drive and mix linear from where the last block
+    /// ended to their targets (sample `i` sees `start + step · i`).
+    pub fn process(&mut self, buf: &mut [f32]) {
+        let n = buf.len();
+        if !self.primed {
+            self.drive_now = self.drive_target;
+            self.mix_now = self.mix_target;
+            self.primed = true;
+        }
+        let step = if n > 0 { 1.0 / n as f64 } else { 0.0 };
+        let (d0, m0) = (self.drive_now, self.mix_now);
+        let dstep = (self.drive_target - d0) * step;
+        let mstep = (self.mix_target - m0) * step;
+        for (i, v) in buf.iter_mut().enumerate() {
+            let k = i as f64;
+            *v = self.tick(*v as f64, d0 + dstep * k, m0 + mstep * k) as f32;
+        }
+        self.drive_now = self.drive_target;
+        self.mix_now = self.mix_target;
+        // A silent input must not leave the blocker decaying into denormals.
+        if self.y1.abs() < DENORMAL_FLOOR {
+            self.y1 = 0.0;
+        }
+        if self.x1.abs() < DENORMAL_FLOOR {
+            self.x1 = 0.0;
+        }
+    }
+}
+
+/// The distortion stage's buffer and state: separate from `Engine` and from
+/// `FilterStage`, so a distortion instance never renders and never filters.
+#[repr(C, align(16))]
+pub struct DistortionStage {
+    buf: [f32; MAX_FRAMES],
+    diode: Diode,
+}
+
+impl Default for DistortionStage {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DistortionStage {
+    pub const fn new() -> Self {
+        DistortionStage {
+            buf: [0.0; MAX_FRAMES],
+            diode: Diode::new(),
+        }
+    }
+
+    pub fn buf_mut(&mut self) -> &mut [f32; MAX_FRAMES] {
+        &mut self.buf
+    }
+
+    pub fn configure(&mut self, sample_rate: f32, drive: f32, mix: f32) -> bool {
+        self.diode.configure(sample_rate as f64, drive as f64, mix as f64)
+    }
+
+    pub fn reset(&mut self) {
+        self.diode.reset();
+    }
+
+    /// Shape `frames` (clamped to `MAX_FRAMES`) of the buffer in place.
+    pub fn process(&mut self, frames: usize) -> usize {
+        let n = frames.min(MAX_FRAMES);
+        // Never configured: pass through.
+        if self.diode.is_configured() {
+            self.diode.process(&mut self.buf[..n]);
+        }
+        n
+    }
+}
+
 // ── C ABI ───────────────────────────────────────────────────────────────────
 
 #[cfg(target_arch = "wasm32")]
@@ -878,6 +1125,7 @@ mod abi {
 
     static mut ENGINE: Engine = Engine::new();
     static mut FILTER: FilterStage = FilterStage::new();
+    static mut DISTORTION: DistortionStage = DistortionStage::new();
 
     /// The module is single-threaded (one instance per worklet voice, no shared
     /// memory), so this is the only reference alive while an export runs.
@@ -891,6 +1139,12 @@ mod abi {
     fn filter() -> &'static mut FilterStage {
         // SAFETY: as for `engine()`.
         unsafe { &mut *addr_of_mut!(FILTER) }
+    }
+
+    #[inline(always)]
+    fn distortion() -> &'static mut DistortionStage {
+        // SAFETY: as for `engine()`.
+        unsafe { &mut *addr_of_mut!(DISTORTION) }
     }
 
     #[no_mangle]
@@ -951,6 +1205,26 @@ mod abi {
     #[no_mangle]
     pub extern "C" fn dflt_process(frames: u32) -> u32 {
         filter().process(frames as usize) as u32
+    }
+
+    #[no_mangle]
+    pub extern "C" fn ddst_buf_ptr() -> *mut f32 {
+        distortion().buf_mut().as_mut_ptr()
+    }
+
+    #[no_mangle]
+    pub extern "C" fn ddst_configure(sample_rate: f32, drive: f32, mix: f32) -> i32 {
+        distortion().configure(sample_rate, drive, mix) as i32
+    }
+
+    #[no_mangle]
+    pub extern "C" fn ddst_reset() {
+        distortion().reset()
+    }
+
+    #[no_mangle]
+    pub extern "C" fn ddst_process(frames: u32) -> u32 {
+        distortion().process(frames as usize) as u32
     }
 
     #[cfg(not(test))]
@@ -1469,5 +1743,156 @@ mod tests {
             worst = worst.max(((s / c) - want).abs() / want);
         }
         assert!(worst < 1e-13, "{worst}");
+    }
+
+    // ── DWGS distortion ──
+
+    fn shaped_sine(drive: f32, mix: f32, hz: f64, n: usize) -> Vec<f32> {
+        let mut st = DistortionStage::new();
+        assert!(st.configure(SR, drive, mix));
+        let mut out = Vec::with_capacity(n);
+        let mut i = 0usize;
+        while out.len() < n {
+            let m = (n - out.len()).min(128);
+            for k in 0..m {
+                let t = (i + k) as f64 / SR as f64;
+                st.buf_mut()[k] = (0.8 * (std::f64::consts::TAU * hz * t).sin()) as f32;
+            }
+            st.process(m);
+            out.extend_from_slice(&st.buf_mut()[..m]);
+            i += m;
+        }
+        out
+    }
+
+    #[test]
+    fn rsqrt_matches_libm() {
+        let mut worst = 0.0f64;
+        let mut x = 1.0f64;
+        while x < 2.0e12 {
+            let want = 1.0 / x.sqrt();
+            worst = worst.max((rsqrt(x) - want).abs() / want);
+            x *= 1.000_37;
+        }
+        assert!(worst < 1e-15, "{worst}");
+    }
+
+    #[test]
+    fn diode_shape_is_centred_normalised_and_asymmetric() {
+        for drive in [0.0, 0.25, 0.5, 1.0] {
+            assert_eq!(diode_shape(0.0, drive), 0.0);
+            let (pos, neg) = (diode_shape(1.0, drive), diode_shape(-1.0, drive));
+            assert!((pos - neg - 2.0).abs() < 1e-12, "drive {drive}: swing {}", pos - neg);
+            assert!(pos > 0.0 && -neg > pos, "drive {drive}: {pos} / {neg}");
+        }
+        // Monotonic over the whole range.
+        let mut last = f64::NEG_INFINITY;
+        for i in -2000..=2000 {
+            let y = diode_shape(i as f64 / 500.0, 0.6);
+            assert!(y > last);
+            last = y;
+        }
+        assert_eq!(diode_shape(f64::NAN, 0.5), 0.0);
+        assert_eq!(diode_shape(f64::INFINITY, 0.5), 0.0);
+        assert!(diode_shape(1.0e300, 1.0).is_finite());
+    }
+
+    #[test]
+    fn diode_adds_even_harmonics_a_symmetric_clip_does_not() {
+        // `bin_power` wants one second of signal: skip the blocker's settling, keep 48 000.
+        let hz = 375;
+        let x = shaped_sine(0.7, 1.0, hz as f64, 56_000);
+        let fund = bin_power(&x[8_000..], hz);
+        let second = bin_power(&x[8_000..], 2 * hz);
+        let third = bin_power(&x[8_000..], 3 * hz);
+        // ~-20 dB and ~-10 dB: a lopsided wave, not a trace of one.
+        assert!(second / fund > 10f64.powf(-2.6), "2nd/fund {}", second / fund);
+        assert!(third / fund > 10f64.powf(-2.0), "3rd/fund {}", third / fund);
+        // The filter's symmetric soft clip makes no 2nd harmonic: this one is different.
+        let sym: Vec<f32> = (8_000..56_000)
+            .map(|i| soft_clip(4.0 * 0.8 * (std::f64::consts::TAU * hz as f64 * i as f64 / SR as f64).sin()) as f32)
+            .collect();
+        assert!(bin_power(&sym, 2 * hz) / bin_power(&sym, hz) < 1e-9);
+    }
+
+    #[test]
+    fn dc_blocker_removes_the_asymmetry_offset() {
+        let x = shaped_sine(1.0, 1.0, 200.0, 96_000);
+        let tail = &x[48_000..];
+        let mean = tail.iter().map(|&v| v as f64).sum::<f64>() / tail.len() as f64;
+        assert!(mean.abs() < 1e-3, "mean {mean}");
+        // Without the blocker the shaped sine would sit well off zero.
+        let raw_mean = (0..48_000)
+            .map(|i| diode_shape(0.8 * (std::f64::consts::TAU * 200.0 * i as f64 / SR as f64).sin(), 1.0))
+            .sum::<f64>()
+            / 48_000.0;
+        assert!(raw_mean.abs() > 0.02, "raw mean {raw_mean}");
+        assert!(tail.iter().all(|v| v.is_finite() && v.abs() < 1.5));
+    }
+
+    #[test]
+    fn mix_zero_is_the_dry_signal_exactly() {
+        let dry = shaped_sine(0.0, 0.0, 440.0, 1024);
+        for (i, &v) in dry.iter().enumerate() {
+            let t = i as f64 / SR as f64;
+            assert_eq!(v, (0.8 * (std::f64::consts::TAU * 440.0 * t).sin()) as f32);
+        }
+    }
+
+    #[test]
+    fn more_drive_is_more_harmonics() {
+        let thd = |drive: f32| {
+            let x = shaped_sine(drive, 1.0, 375.0, 56_000);
+            let f = bin_power(&x[8_000..], 375);
+            (2..=6).map(|k| bin_power(&x[8_000..], 375 * k)).sum::<f64>() / f
+        };
+        let (lo, mid, hi) = (thd(0.0), thd(0.5), thd(1.0));
+        assert!(lo < mid && mid < hi, "{lo} {mid} {hi}");
+    }
+
+    #[test]
+    fn distortion_refuses_bad_settings_and_passes_through_until_configured() {
+        let mut st = DistortionStage::new();
+        st.buf_mut()[..4].copy_from_slice(&[0.5, -0.5, 2.0, -2.0]);
+        assert_eq!(st.process(4), 4);
+        assert_eq!(&st.buf_mut()[..4], &[0.5, -0.5, 2.0, -2.0]);
+        assert!(!st.configure(f32::NAN, 0.5, 1.0));
+        assert!(!st.configure(SR, f32::NAN, 1.0));
+        assert!(!st.configure(SR, 0.5, f32::INFINITY));
+        assert!(!st.configure(1_000.0, 0.5, 1.0));
+        assert!(!st.diode.is_configured());
+        assert!(st.configure(SR, 7.0, -3.0));
+        assert_eq!((st.diode.drive_target, st.diode.mix_target), (1.0, 0.0));
+        assert_eq!(st.process(MAX_FRAMES + 50), MAX_FRAMES);
+        // Non-finite input is silenced, not propagated.
+        assert!(st.configure(SR, 0.5, 1.0));
+        st.reset();
+        st.buf_mut()[..3].copy_from_slice(&[f32::NAN, f32::INFINITY, 0.0]);
+        st.process(3);
+        assert!(st.buf_mut()[..3].iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn distortion_ramps_a_knob_move_and_resets_to_rest() {
+        let mut st = DistortionStage::new();
+        assert!(st.configure(SR, 0.0, 1.0));
+        for v in st.buf_mut()[..128].iter_mut() {
+            *v = 0.5;
+        }
+        st.process(128);
+        assert!(st.configure(SR, 1.0, 1.0));
+        st.process(0);
+        // After a zero-frame block the ramp has landed on the target.
+        assert_eq!(st.diode.drive_now, 1.0);
+        st.reset();
+        assert_eq!((st.diode.x1, st.diode.y1, st.diode.primed), (0.0, 0.0, false));
+        // A block of silence after real input decays the blocker to exact zero.
+        st.buf_mut()[0] = 1.0;
+        st.process(1);
+        for _ in 0..20_000 {
+            *st.buf_mut() = [0.0; MAX_FRAMES];
+            st.process(128);
+        }
+        assert_eq!(st.diode.y1, 0.0);
     }
 }

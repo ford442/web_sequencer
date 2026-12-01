@@ -11,6 +11,7 @@ import {
 } from '../OfflineDistortionStage';
 import { setWamDistortion, type WamDistortion } from '../../../engines/WamDistortion';
 import { setRustDistortion } from '../../../engines/RustDistortion';
+import { setDwgsDistortion } from '../../../engines/DwgsDistortion';
 import { engineDegradationStore } from '../../../stores/engineDegradationStore';
 import { distortionSourceIssueId } from '../../../engines/backends/distortionSource';
 
@@ -20,14 +21,17 @@ beforeEach(() => {
     resetOfflineDistortionReportsForTests();
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
+    engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
     setWamDistortion(null);
     setRustDistortion(null);
+    setDwgsDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
+    engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
     vi.restoreAllMocks();
 });
 
@@ -76,6 +80,17 @@ describe('acquireOfflineDistortionKernel', () => {
         expect(issue).toMatchObject({ requestedBackend: 'Rust' });
         expect(issue?.reason).toContain('rust_osc.wasm fetch HTTP 404 (offline render)');
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))).toBeUndefined();
+    });
+
+    it('asks the DWGS stage for a DWGS part, and reports its failure as DWGS', async () => {
+        const load = vi.fn(() => Promise.resolve({ module: null, bytes: 0, reason: 'dwgs_osc.wasm fetch HTTP 500', unsupported: false }));
+        setDwgsDistortion({ loadOfflineModule: load, spec: { moduleName: 'dwgs_osc.wasm' } } as unknown as Parameters<typeof setDwgsDistortion>[0]);
+
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'dwgs' }, 44100)).toBeNull();
+        expect(load).toHaveBeenCalledTimes(1);
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'));
+        expect(issue).toMatchObject({ requestedBackend: 'DWGS' });
+        expect(issue?.reason).toContain('dwgs_osc.wasm fetch HTTP 500 (offline render)');
     });
 
     it('says once per source and cause: the same reason for both sources is two reports', async () => {

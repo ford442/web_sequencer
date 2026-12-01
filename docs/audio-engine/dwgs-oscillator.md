@@ -131,6 +131,19 @@ sounds unlike the other sources (which share one 12 dB/oct RBJ response):
 
 Details: [BUILD_NOTES#dwgs-filter](../wasm/BUILD_NOTES.md#dwgs-filter).
 
+### The DWGS distortion (#1663)
+
+The same kernel also carries a saturation stage: pick **Distort → DWGS** under
+any synth's filter panel (any oscillator, any filter source). It is a diode pair
+biased off-centre, so it clips the negative half later than the positive one —
+the lopsided wave adds **even harmonics** (a warm 2nd at low DRIVE, a gritty
+fuzz at high DRIVE), which the WASM OSC and Rust soft clips (symmetric) cannot.
+A DC blocker removes the offset that asymmetry leaves. DRIVE and MIX work as on
+the other sources; the panel turns matte black with a blue accent when DWGS is
+chosen.
+
+Details: [BUILD_NOTES#dwgs-distortion](../wasm/BUILD_NOTES.md#dwgs-distortion).
+
 If the DWGS worklet cannot run (no AudioWorklet, or `dwgs_osc.wasm` failed to
 load), a `dwgs-*` part plays its wave's nearest basic shape
 (`DWGS_WAVES[i].fallback`) on the next live engine, and the HUD and telemetry

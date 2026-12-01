@@ -1,13 +1,14 @@
-// The wasm distortions, offline (#1663): the "WASM OSC" and the "Rust" source.
+// The wasm distortions, offline (#1663): the "WASM OSC", "Rust" and "DWGS" sources.
 //
-// Live, a note whose part selects `distortionSource: 'wam'` or `'rust'` runs through
+// Live, a note whose part selects `distortionSource: 'wam'`, `'rust'` or `'dwgs'` runs through
 // one AudioWorkletNode of that kernel, between the filter and the envelope
 // (`VoiceDistortion`). A bounce has no node of the live context to borrow, so it runs
 // the *same* compiled module here, on the calling thread, the way the processor does:
 // one private instance per note, 128-frame render quanta, the knobs configured once
 // (they do not move within a bounced note), the first quantum primed at its target. So
 // the bounce of a note is the live note's distortion output bit for bit (given the same
-// input) — for either source.
+// input) — for every source. (The DWGS kernel's DC blocker depends on the rate, so
+// its kernel is configured at the bounce's rate, as the live one is at the context's.)
 //
 // Anything it cannot do returns null with the reason reported once (console,
 // telemetry, degradation store): the note then renders undistorted, said out loud.
@@ -25,12 +26,13 @@ import { logDistortionSourceFallback } from '@/utils/engineTelemetry';
 import { WAM_FILTER_ABI_VERSION } from '@/audio-worklets/wamFilter';
 import { hasWamDistortionApi } from '@/audio-worklets/wamDistortion';
 import { RUST_DISTORTION_ABI_VERSION, hasRustDistortionApi } from '@/audio-worklets/rustDistortion';
+import { instantiateDwgsDistortion } from '@/audio-worklets/dwgsDistortion';
 import { RENDER_QUANTUM } from './OfflineFilterStage';
 
 /** One instance of the distortion kernel. */
 export interface OfflineDistortionKernel {
     readonly maxFrames: number;
-    /** `configureDistortion(drive, mix)` / `rdst_configure(drive, mix)`; false when refused. */
+    /** `configureDistortion(drive, mix)` / `rdst_configure(drive, mix)` / `ddst_configure(rate, drive, mix)`; false when refused. */
     configure(drive: number, mix: number): boolean;
     /** Shape `frames` samples of `input` from `offset` into `output`. */
     process(input: Float32Array, output: Float32Array, offset: number, frames: number): void;
@@ -38,13 +40,36 @@ export interface OfflineDistortionKernel {
 
 /**
  * Instantiate `module` as `source`'s distortion, with the checks its processor makes.
- * Throws with the reason.
+ * `sampleRate` is the bounce's rate (only the DWGS kernel uses it). Throws with the reason.
  */
 export function createDistortionKernel(
     module: WebAssembly.Module,
     source: StagedDistortionSource = 'wam',
+    sampleRate = 48000,
 ): OfflineDistortionKernel {
-    return source === 'rust' ? createRustDistortionKernel(module) : createWamDistortionKernel(module);
+    switch (source) {
+        case 'rust': return createRustDistortionKernel(module);
+        case 'dwgs': return createDwgsDistortionKernel(module, sampleRate);
+        default: return createWamDistortionKernel(module);
+    }
+}
+
+/** `dwgs-distortion-processor.ts`'s kernel setup: the `ddst_*` exports, shaped in place, configured at `sampleRate`. */
+function createDwgsDistortionKernel(module: WebAssembly.Module, sampleRate: number): OfflineDistortionKernel {
+    const x = instantiateDwgsDistortion(module);
+    if (x.ddst_configure(sampleRate, 0.4, 1) !== 1) throw new Error(`ddst_configure refused the rate ${sampleRate}`);
+    x.ddst_reset();
+    const maxFrames = x.dwgs_max_frames();
+    const buf = new Float32Array(x.memory.buffer, x.ddst_buf_ptr(), maxFrames);
+    return {
+        maxFrames,
+        configure: (drive, mix) => x.ddst_configure(sampleRate, drive, mix) === 1,
+        process(input, output, offset, frames) {
+            buf.set(input.subarray(offset, offset + frames));
+            const done = x.ddst_process(frames);
+            output.set(buf.subarray(0, done), offset);
+        },
+    };
 }
 
 /** `rust-distortion-processor.ts`'s kernel setup: the `rdst_*` exports, shaped in place in one buffer. */
@@ -110,9 +135,11 @@ export function resetOfflineDistortionReportsForTests(): void {
 /**
  * A fresh kernel for one bounced note when its part selects a distortion, else
  * null — also null (reported once) when it was asked for and cannot run.
+ * `sampleRate` is the bounce's rate.
  */
 export async function acquireOfflineDistortionKernel(
     params: Pick<SynthParams, 'distortionSource'>,
+    sampleRate = 48000,
 ): Promise<OfflineDistortionKernel | null> {
     const source = resolveDistortionSource(params.distortionSource);
     if (source === 'none') return null;
@@ -126,7 +153,7 @@ export async function acquireOfflineDistortionKernel(
     }
     if (!loaded.module) return fallback(source, loaded.reason ?? `${stage.spec.moduleName} unavailable`);
     try {
-        return createDistortionKernel(loaded.module, source);
+        return createDistortionKernel(loaded.module, source, sampleRate);
     } catch (e) {
         return fallback(source, e instanceof Error ? e.message : String(e));
     }
