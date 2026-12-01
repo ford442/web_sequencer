@@ -60,6 +60,7 @@ import rustOscProcessorUrl from '../audio-worklets/rust-osc-processor.ts?worker&
 import cppOscProcessorUrl from '../audio-worklets/cpp-osc-processor.ts?worker&url';
 import dwgsOscProcessorUrl from '../audio-worklets/dwgs-osc-processor.ts?worker&url';
 import wamFilterProcessorUrl from '../audio-worklets/wam-filter-processor.ts?worker&url';
+import wamDistortionProcessorUrl from '../audio-worklets/wam-distortion-processor.ts?worker&url';
 import rustFilterProcessorUrl from '../audio-worklets/rust-filter-processor.ts?worker&url';
 import cppFilterProcessorUrl from '../audio-worklets/cpp-filter-processor.ts?worker&url';
 import dwgsFilterProcessorUrl from '../audio-worklets/dwgs-filter-processor.ts?worker&url';
@@ -245,6 +246,7 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
                 dwgsOscProcessorUrl,
                 wamFilterProcessorUrl,
                 wamFilterWasmUrl,
+                wamDistortionProcessorUrl,
                 rustFilterProcessorUrl,
                 cppFilterProcessorUrl,
                 dwgsFilterProcessorUrl,

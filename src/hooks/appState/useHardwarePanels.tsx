@@ -14,6 +14,7 @@ import { macroPresetUpdate } from '../../engines/macroPresets'
 import { OscillatorTypeSelector } from '../../components/OscillatorTypeSelector'
 import { OscillatorVariantSelector } from '../../components/OscillatorVariantSelector'
 import { FilterControls } from '../../components/FilterControls'
+import { DistortionControls } from '../../components/DistortionControls'
 import { SamplerPanel } from '../../components/SamplerPanel'
 import { samplerBanksStore, useSamplerBanksStore, loadedBanksFrom, multisampleFlagsFrom } from '../../stores/samplerBanksStore'
 import { engineTelemetry } from '../../utils/engineTelemetry'
@@ -198,6 +199,15 @@ export function useHardwarePanels(deps: {
                         accentColor="cyan"
                     />
                 </ChassisDeckPortal>
+                <ChassisDeckPortal>
+                    <DistortionControls
+                        type={currentTypeA}
+                        distortionSource={synthA.distortionSource}
+                        distortionDrive={synthA.distortionDrive}
+                        distortionMix={synthA.distortionMix}
+                        onChange={updateSynthA}
+                    />
+                </ChassisDeckPortal>
                 {is303 && (
                     <ChassisDeckPortal>
                         <Voice303Selector
@@ -235,7 +245,7 @@ export function useHardwarePanels(deps: {
                 </div>
             </div>
         );
-    }, [synthA.waveform, synthA.engine303, synthA.model303, synthA.model303Extra, synthA.vowel, synthA.portamento, synthA.formantShift, synthA.macro, synthA.filterType, synthA.filterSource, updateSynthA, audioEngine]);
+    }, [synthA.waveform, synthA.engine303, synthA.model303, synthA.model303Extra, synthA.vowel, synthA.portamento, synthA.formantShift, synthA.macro, synthA.filterType, synthA.filterSource, synthA.distortionSource, synthA.distortionDrive, synthA.distortionMix, updateSynthA, audioEngine]);
 
     const synthBChild = useMemo(() => {
         const is303 = synthB.waveform === '303-saw' || synthB.waveform === '303-sqr';
@@ -307,6 +317,15 @@ export function useHardwarePanels(deps: {
                         accentColor="pink"
                     />
                 </ChassisDeckPortal>
+                <ChassisDeckPortal>
+                    <DistortionControls
+                        type={currentTypeB}
+                        distortionSource={synthB.distortionSource}
+                        distortionDrive={synthB.distortionDrive}
+                        distortionMix={synthB.distortionMix}
+                        onChange={updateSynthB}
+                    />
+                </ChassisDeckPortal>
                 {is303 && (
                     <ChassisDeckPortal>
                         <Voice303Selector
@@ -344,7 +363,7 @@ export function useHardwarePanels(deps: {
                 </div>
             </div>
         );
-    }, [synthB.waveform, synthB.engine303, synthB.model303, synthB.model303Extra, synthB.vowel, synthB.portamento, synthB.formantShift, synthB.macro, synthB.filterType, synthB.filterSource, updateSynthB, audioEngine]);
+    }, [synthB.waveform, synthB.engine303, synthB.model303, synthB.model303Extra, synthB.vowel, synthB.portamento, synthB.formantShift, synthB.macro, synthB.filterType, synthB.filterSource, synthB.distortionSource, synthB.distortionDrive, synthB.distortionMix, updateSynthB, audioEngine]);
 
     const bass2Child = useMemo(() => {
         const modelB2 = normalizeTB303Model(bass2.model303, bass2.engine303);

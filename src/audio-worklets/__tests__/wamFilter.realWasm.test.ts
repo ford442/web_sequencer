@@ -105,7 +105,8 @@ describe('module contract', () => {
 
     it('exports exactly the surface the worklet requires, plus memory', () => {
         const names = WebAssembly.Module.exports(module).map((e) => e.name).sort();
-        expect(names).toEqual([...WAM_FILTER_REQUIRED_EXPORTS, 'memory'].sort());
+        // ABI 2 adds the post-filter distortion (wamDistortion.realWasm.test.ts) to the same module.
+        expect(names).toEqual([...WAM_FILTER_REQUIRED_EXPORTS, 'configureDistortion', 'processDistortion', 'resetDistortion', 'memory'].sort());
     });
 
     it('is ABI-compatible with the processor and owns one fixed, non-shared 64 KiB page', () => {

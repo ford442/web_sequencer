@@ -4,6 +4,7 @@ import { WebGpuOscillator } from '../../engines/WebGpuOscillator';
 import { WasmOscillator } from '../../engines/WasmOscillator';
 import { RustOscillator } from '../../engines/RustOscillator';
 import { WamFilter, setWamFilter } from '../../engines/WamFilter';
+import { WamDistortion, setWamDistortion } from '../../engines/WamDistortion';
 import { RustFilter, setRustFilter } from '../../engines/RustFilter';
 import { CppFilter, setCppFilter } from '../../engines/CppFilter';
 import { DwgsFilter, setDwgsFilter } from '../../engines/DwgsFilter';
@@ -128,6 +129,8 @@ export interface EngineLifecycleUrls {
     /** The "WASM OSC filter" worklet (#1663) and the wasm it runs. */
     wamFilterProcessorUrl: string;
     wamFilterWasmUrl: string;
+    /** The "WASM OSC distortion" worklet (#1663); its wasm is `wamFilter.wasm`, the filter's own module. */
+    wamDistortionProcessorUrl: string;
     /** The "Rust filter" worklet (#1672); its wasm is `rust_osc.wasm`, the oscillator's own module. */
     rustFilterProcessorUrl: string;
     /** The "C++ filter" worklet (#1673); its wasm is `cpp_osc.wasm`, the oscillator's own module. */
@@ -285,6 +288,12 @@ export async function initializeAudioContextAndEngines(
     const wamFilter = new WamFilter(urls.wamFilterProcessorUrl, urls.wamFilterWasmUrl);
     setWamFilter(wamFilter);
     await wamFilter.init(context);
+    // The "WASM OSC distortion" (#1663): a post-filter waveshaper stage in the same
+    // module, independent of whether the filter above came up. A voice that selects it
+    // asks `getWamDistortion()`; if this init failed it plays undistorted and says so.
+    const wamDistortion = new WamDistortion(urls.wamDistortionProcessorUrl, urls.wamFilterWasmUrl);
+    setWamDistortion(wamDistortion);
+    await wamDistortion.init(context);
     // The "Rust filter" (#1672): the same kind of stage, in the Rust kernel's module
     // (compiled once and shared with the `rust-*` voices above). Independent of
     // whether the `rust-*` oscillator itself came up.

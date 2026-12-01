@@ -136,6 +136,18 @@ export type FilterType = 'lp' | 'bp' | 'hp';
  */
 export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu' | 'pyodide';
 
+/**
+ * Whose waveshaper distorts a voice, AFTER its filter (#1663), independent of the
+ * oscillator and the filter source:
+ *   - `none` — no distortion (the default, and what every song saved before this
+ *     field existed uses);
+ *   - `wam`  — the "WASM OSC" distortion: the AssemblyScript kernel's soft-clip
+ *     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator
+ *     engine and *any* filter source.
+ * If it cannot run the note plays undistorted and says so (never silently).
+ */
+export type DistortionSource = 'none' | 'wam';
+
 export interface SynthParams {
   waveform: Waveform;
   pitch: number; // Semitones adjustment
@@ -145,6 +157,12 @@ export interface SynthParams {
   filterType?: FilterType;
   /** Which filter implementation runs it. Absent means `native`. */
   filterSource?: FilterSource;
+  /** Post-filter waveshaper. Absent means `none`. */
+  distortionSource?: DistortionSource;
+  /** Distortion drive 0-1. Absent means `DEFAULT_DISTORTION_DRIVE`. */
+  distortionDrive?: number;
+  /** Distortion dry / shaped mix 0-1. Absent means `DEFAULT_DISTORTION_MIX`. */
+  distortionMix?: number;
   filterMode?: number; // 0-1 (filter mode toggle)
   drive?: number;
   attack: number;

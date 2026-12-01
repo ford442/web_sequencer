@@ -37,6 +37,8 @@ export const INTEGRATION_TEST_GLOBS = [
   'src/engines/__tests__/WasmOscillator.simd.realWasm.test.ts',
   // The "WASM OSC filter" (#1663) on the real wamFilter.wasm: LP/BP/HP vs the RBJ transfer functions, == the kernel's baked filter, processor block handling.
   'src/audio-worklets/__tests__/wamFilter.realWasm.test.ts',
+  // The "WASM OSC distortion" (#1663) on the same module: soft clip, drive/mix ramps, processor block handling, offline == live.
+  'src/audio-worklets/__tests__/wamDistortion.realWasm.test.ts',
   // The "Rust filter" (#1672) on the real rust_osc.wasm: LP/BP/HP vs the RBJ transfer functions, == the WASM OSC filter, filters any oscillator, processor block handling.
   'src/audio-worklets/__tests__/rustFilter.realWasm.test.ts',
   // The "C++ filter" (#1673) on the real cpp_osc.wasm: LP/BP/HP vs the RBJ transfer functions, == the WASM OSC and Rust filters, filters any oscillator, smooth sweeps, processor block handling.
