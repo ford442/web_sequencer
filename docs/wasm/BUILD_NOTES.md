@@ -16,7 +16,7 @@ HighFid303 / analog drumkit / macro), `public/rubberband.wasm`, the offline
 - [The Rust filter (same idea, in the Rust kernel)](#rust-filter)
 - [The C++ filter (a state variable filter in the C++ kernel)](#cpp-filter)
 - [The DWGS filter (a 4-pole ladder in the DWGS kernel, the one that sounds different)](#dwgs-filter)
-- [The post-filter distortion (WASM OSC and Rust soft clip, DWGS diode saturation, usable by any oscillator and filter)](#post-filter-distortion)
+- [The post-filter distortion (WASM OSC and Rust soft clip, C++ SIMD tanh, DWGS diode saturation, usable by any oscillator and filter)](#post-filter-distortion)
 - [Any oscillator × any filter: the cross-product contract](#filter-matrix)
 - [Four Worlds memory budget](#four-worlds-memory-budget)
 - [Fixed voice memory (no growth)](#fixed-voice-memory)
@@ -1388,19 +1388,19 @@ through `renderSynthToBuffer`), the selector and the request hook.
 
 ### The post-filter distortion: a soft-clip waveshaper after the filter, selectable apart from both (#1663)
 
-`SynthParams.distortionSource` (`none` | `native` | `wam` | `rust` | `dwgs` | `webgpu` | `pyodide`, with `distortionDrive` / `distortionMix`)
+`SynthParams.distortionSource` (`none` | `native` | `wam` | `rust` | `cpp` | `dwgs` | `webgpu` | `pyodide`, with `distortionDrive` / `distortionMix`)
 picks whose waveshaper distorts a voice **after** its filter. It is independent of the oscillator
 engine and of the filter source: every filter's output joins one bus in `Voice`
 (`VoiceDistortion`), and that bus feeds the envelope gain directly (`none`) or through the chosen
 source's worklet node. The policy (ids, labels, validation) is `engines/backends/distortionSource.ts`.
 
-| | WASM OSC distortion | Rust distortion | DWGS distortion |
-| --- | --- | --- | --- |
-| Kernel | `assembly/distortion.ts` (scalar `f64`) | `Distortion` in `rust-audio/src/lib.rs` (`f32x4`, shipped path) | `Diode` in `dwgs-audio/src/lib.rs` (scalar `f64`) |
-| Curve | Padé tanh (symmetric) | the same | biased diode pair + DC blocker (asymmetric: even harmonics) |
-| Module | `src/wasm/wamFilter.wasm`, ABI 2 (`configureDistortion` / `processDistortion` / `resetDistortion`) | `public/rust_osc.wasm`, ABI 4 (`rdst_buf_ptr` / `rdst_configure` / `rdst_reset` / `rdst_process` / `rdst_process_scalar`, `wasm_export_manifest.json#rustOsc.requiredDistortion`) | `public/dwgs_osc.wasm`, ABI 3 (`ddst_buf_ptr` / `ddst_configure` / `ddst_reset` / `ddst_process`, `wasm_export_manifest.json#dwgsOsc.requiredDistortion`) |
-| Worklet / bridge | `wam-distortion-processor.ts`, `WamDistortion` | `rust-distortion-processor.ts`, `RustDistortion` | `dwgs-distortion-processor.ts`, `DwgsDistortion` — all three are `WasmDistortionStage` (pooled nodes, readiness probe, named failure reasons) over a `DistortionStageSpec`; `engines/distortionStages.ts` holds one slot per source |
-| UI | cyan | rust red / burnt orange | matte black, white type, blue accent |
+| | WASM OSC distortion | Rust distortion | C++ distortion | DWGS distortion |
+| --- | --- | --- | --- | --- |
+| Kernel | `assembly/distortion.ts` (scalar `f64`) | `Distortion` in `rust-audio/src/lib.rs` (`f32x4`, shipped path) | `Distortion` in `emscripten/cpp_osc.cpp` (`f32x4` where the build has SIMD, scalar twin) | `Diode` in `dwgs-audio/src/lib.rs` (scalar `f64`) |
+| Curve | Padé tanh (symmetric) | the same | Padé [7/6] tanh (symmetric, 24^drive) | biased diode pair + DC blocker (asymmetric: even harmonics) |
+| Module | `src/wasm/wamFilter.wasm`, ABI 2 (`configureDistortion` / `processDistortion` / `resetDistortion`) | `public/rust_osc.wasm`, ABI 4 (`rdst_buf_ptr` / `rdst_configure` / `rdst_reset` / `rdst_process` / `rdst_process_scalar`, `wasm_export_manifest.json#rustOsc.requiredDistortion`) | `public/cpp_osc.wasm` + `cpp_osc_scalar.wasm`, ABI 3 (`cdst_buf_ptr` / `cdst_configure` / `cdst_reset` / `cdst_process`, `wasm_export_manifest.json#cppOsc.required`) | `public/dwgs_osc.wasm`, ABI 3 (`ddst_buf_ptr` / `ddst_configure` / `ddst_reset` / `ddst_process`, `wasm_export_manifest.json#dwgsOsc.requiredDistortion`) |
+| Worklet / bridge | `wam-distortion-processor.ts`, `WamDistortion` | `rust-distortion-processor.ts`, `RustDistortion` | `cpp-distortion-processor.ts`, `CppDistortion` | `dwgs-distortion-processor.ts`, `DwgsDistortion` — all four are `WasmDistortionStage` (pooled nodes, readiness probe, named failure reasons) over a `DistortionStageSpec`; `engines/distortionStages.ts` holds one slot per source |
+| UI | cyan | rust red / burnt orange | brushed metal silver, rainbow edge | matte black, white type, blue accent |
 
 - **One curve, one gain law.** The Padé [3/2] tanh, `shape(x) = x·(27 + x²)/(27 + 9x²)`, hard-limited
   to ±1 beyond |x| = 3 (it reaches exactly 1 there), odd (odd harmonics only, no DC) and monotonic;
@@ -1506,6 +1506,64 @@ pair sitting off-centre:
   Padé curve cannot make, the blocker, every DWGS wave in one instance, chopping, ramps, refusals,
   the processor and offline == live bit for bit); unit tests for the bridge, `Voice` routing, the
   panel, the offline stage and the hermetic fixture.
+
+<a id="cpp-distortion"></a>
+
+#### The C++ distortion: a SIMD tanh waveshaper (#1663)
+
+`distortionSource: 'cpp'` (label **C++**) is the soft clip written for the C++ kernel: a symmetric
+tanh waveshaper like the WASM OSC and Rust ones, but with the closer curve, its own gain law, and the
+`f32x4` path where the build has SIMD (`cdst_*` in `emscripten/cpp_osc.cpp`, run per voice by
+`cpp-distortion-processor.ts`).
+
+- **Curve.** The Padé [7/6] approximant of tanh,
+  `shape(x) = x·(135135 + 17325x² + 378x⁴ + x⁶) / (135135 + 62370x² + 3150x⁴ + 28x⁶)`, held at
+  |x| = 4.5. Odd (odd harmonics only, no DC), monotonic, and within 4.2e-5 (−87 dB) of the real tanh
+  up to the hold (the Padé [3/2] of the other two kernels is 2e-2 off by |x| = 2); it crosses 1 near
+  4.95, so the hold keeps it a pure soft clip with no overshoot. `+ − × ÷` and two selects, no libm.
+- **Gain law.** `g = 24^drive` (+27.6 dB at the top, the same ceiling as the other kernels) — *exponential*
+  in drive, so equal knob steps are equal steps in dB, where the WASM OSC / Rust `g = 1 + 23·drive`
+  does little over the first third of the knob and most over the last. `wet = shape(g·x) / shape(g)`
+  (a full-scale input leaves at full scale at every drive), `out = (1 − mix)·x + mix·wet`. The 2^t
+  behind the gain is a Taylor series in plain f64, once per `cdst_configure`: no libm, so both builds
+  get the same gain. Because the law differs from the other soft clips (and from the JS fallback's
+  `1 + 23·drive`), a part switched from Rust to C++ at the same knob is *not* the same sound; the
+  curves agree only in character.
+- **SIMD with an honest scalar twin.** The shipped `cpp_osc.wasm` runs four samples per iteration
+  (`distShape4` / `distSample4`: load, two `pmax` / `pmin` clamps, two divisions — the normalising one
+  once per block at a steady drive, a finite-mask by exponent bits, store). `cpp_osc_scalar.wasm`, built
+  from the same source with `-mno-simd128`, takes the scalar branch of every helper — same operations in
+  the same order, no FMA (wasm has none outside relaxed SIMD) and no `-ffast-math` — so the two builds
+  agree **to the bit** for every length, chunking, knob move and hostile input
+  (`cppDistortion.realWasm.test.ts`, both binaries). `CppOscillator.ts` loads the scalar build only
+  where WASM SIMD does not validate, and the distortion rides on the same choice: a browser without
+  SIMD still gets this distortion, unlike the Rust one.
+- **Stateless.** Nothing recursive, so no denormal flush and nothing to ring into the next note, and
+  nothing depends on the sample rate (`cdst_configure(drive, mix)`, unlike the DWGS blocker's). Drive and
+  mix are clamped to 0–1 and ramped linearly across each block *from where the last one ended* (the
+  ramp is the gain, not the knob; the first block after a reset starts at its targets). A non-finite
+  knob is refused (`0`, last settings kept); a non-finite sample is silenced; a huge finite one lands
+  on the rails; a never-configured stage is the identity.
+- **Placement.** The same standalone module as the `cpp-*` oscillator and the C++ filter, one more
+  instance per voice that selects it (an instance never runs more than one of the three): a
+  separate 4 KiB in-place buffer and ~16 B of state beside the oscillator's `Engine` and the
+  filter's, so the statics go from ~68 to ~72 KiB of the module's two fixed pages. ABI 2 → 3. Size:
+  the same source built before and after with clang wasm32 `-O3 -flto` grew by 3,584 B (SIMD) / 1,697 B
+  (scalar); `dist-budget.json` carries those added to the emcc 6.0.13 figures it had, **estimated, not
+  yet re-measured with emcc** (re-measure in CI and replace). The release gate
+  (`tools/check_cpp_osc_module.mjs`) smoke-calls `cdst_configure` (accepts knobs, refuses NaN) and
+  requires the `cpp-distortion-processor` chunk.
+- **UI.** Chosen, the panel is brushed metal silver with a rainbow edge (the C++ panel's colours): a
+  fine vertical grain over a steel sheen, a seven-band rainbow as the border, gunmetal for the selected key.
+  The look is plain values in `src/components/distortionSilver.ts` (a rainbow that follows a rounded
+  corner is a transparent border over a `border-box` background layer, which Tailwind classes cannot
+  spell).
+- **Tests.** `cppDistortion.realWasm.test.ts` on the real binaries (the curve against an f64 model and
+  the real tanh, odd / monotonic / bounded, the 24^drive law as a straight line in dB, odd harmonics
+  only, SIMD == scalar to the bit, the C++ oscillator and C++ filter beside it in one instance, chopping,
+  ramps, refusals, the processor and offline == live bit for bit); `cppOscModule.test.ts` (the export
+  surface, ABI and source in step); unit tests for the bridge, `Voice` routing, the panel, the offline
+  stage and the hermetic fixture.
 
 <a id="webgpu-distortion"></a>
 

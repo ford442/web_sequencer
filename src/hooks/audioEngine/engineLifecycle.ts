@@ -9,6 +9,7 @@ import { RustFilter, setRustFilter } from '../../engines/RustFilter';
 import { RustDistortion, setRustDistortion } from '../../engines/RustDistortion';
 import { DwgsDistortion, setDwgsDistortion } from '../../engines/DwgsDistortion';
 import { CppFilter, setCppFilter } from '../../engines/CppFilter';
+import { CppDistortion, setCppDistortion } from '../../engines/CppDistortion';
 import { DwgsFilter, setDwgsFilter } from '../../engines/DwgsFilter';
 import { WebGpuFilter } from '../../engines/WebGpuFilter';
 import { WebGpuDistortion } from '../../engines/WebGpuDistortion';
@@ -142,6 +143,8 @@ export interface EngineLifecycleUrls {
     rustDistortionProcessorUrl: string;
     /** The "C++ filter" worklet (#1673); its wasm is `cpp_osc.wasm`, the oscillator's own module. */
     cppFilterProcessorUrl: string;
+    /** The "C++ distortion" worklet (#1663); its wasm is `cpp_osc.wasm`, the oscillator's own module. */
+    cppDistortionProcessorUrl: string;
     /** The "DWGS filter" worklet (#1674); its wasm is `dwgs_osc.wasm`, the oscillator's own module. */
     dwgsFilterProcessorUrl: string;
     /** The "DWGS distortion" worklet (#1663); its wasm is `dwgs_osc.wasm`, the oscillator's own module. */
@@ -335,6 +338,13 @@ export async function initializeAudioContextAndEngines(
     const cppFilter = new CppFilter(urls.cppFilterProcessorUrl);
     setCppFilter(cppFilter);
     await cppFilter.init(context);
+    // The "C++ distortion" (#1663): a post-filter SIMD tanh waveshaper in that same
+    // module (shared with the `cpp-*` voices and the filter above), independent of
+    // whether either of them came up. A voice that selects it asks
+    // `getDistortionStage('cpp')`; if this init failed it plays the JS distortion and says so.
+    const cppDistortion = new CppDistortion(urls.cppDistortionProcessorUrl);
+    setCppDistortion(cppDistortion);
+    await cppDistortion.init(context);
     // The "DWGS filter" (#1674): the same kind of stage in the DWGS kernel's
     // module (shared with the `dwgs-*` voices), but its own 24 dB/oct ladder
     // sound. Independent of whether the `dwgs-*` oscillator itself came up.

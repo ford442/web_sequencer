@@ -178,6 +178,8 @@ describe('check-release-dist WASM export gate', () => {
         ['missing-render', 'missing exports: cosc_render'],
         // The C++ filter (#1673) ships in the same module: a build without it fails the release.
         ['missing-filter', 'missing exports: cflt_process'],
+        // So does the C++ distortion (#1663).
+        ['missing-distortion', 'missing exports: cdst_process'],
     ] as const)('rejects a cpp_osc.wasm with %s', (variant, message) => {
         const result = runCheck(makeDist({ cppOsc: variant }));
 

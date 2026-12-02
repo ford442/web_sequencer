@@ -10,6 +10,7 @@ import {
 } from '../engines/backends/distortionSource';
 import { useEngineDegradation } from '../stores/engineDegradationStore';
 import { VOICE_FILTER_OSC_TYPES } from './FilterSourceSelector';
+import { SILVER_KEY_STYLE, SILVER_PANEL_STYLE } from './distortionSilver';
 
 export type DistortionControlsPatch = Partial<Pick<SynthParams, 'distortionSource' | 'distortionDrive' | 'distortionMix'>>;
 
@@ -22,20 +23,35 @@ interface DistortionControlsProps {
   onChange: (patch: DistortionControlsPatch) => void;
 }
 
-type DistortionAccent = 'cyan' | 'red' | 'blue' | 'neon' | 'python' | 'distressed';
+type DistortionAccent = 'cyan' | 'red' | 'blue' | 'silver' | 'neon' | 'python' | 'distressed';
+
+interface AccentClasses {
+  panel: string;
+  active: string;
+  label: string;
+  border: string;
+  ring: string;
+  slider: string;
+  /** An unselected source button on this panel; the default (dark zinc) when absent. */
+  inactive?: string;
+  /** Inline styles for what Tailwind classes cannot spell (a gradient that follows a rounded border). */
+  panelStyle?: React.CSSProperties;
+  activeStyle?: React.CSSProperties;
+}
 
 /**
  * One source's colours, spelled out in full so Tailwind sees every class. Cyan /
  * electric blue is the WASM OSC source's; rust red / burnt orange is the Rust
  * source's; matte black with white type and a blue waveform accent is the DWGS
- * source's (the DWGS oscillator panel's colours); glowing neon cyan on near-black is
+ * source's (the DWGS oscillator panel's colours); brushed metal silver with a rainbow edge is
+ * the C++ source's (`distortionSilver.ts`); glowing neon cyan on near-black is
  * the WebGPU source's (the WebGPU panel's colour, lit up); dark with Python green and
  * yellow is the Pyodide source's (the Pyodide panel's yellow); worn, faded steel blue /
  * cyan with a dashed frame is the JS source's (the JS / TS panel's colours, distressed).
  * `none` keeps the panel's
  * default (cyan) rather than another colour.
  */
-const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: string; border: string; ring: string; slider: string }> = {
+const ACCENTS: Record<DistortionAccent, AccentClasses> = {
   cyan: {
     panel: 'bg-zinc-950/60',
     active: 'bg-gradient-to-b from-cyan-500 to-cyan-600 text-white border-cyan-400 shadow-[0_0_8px_rgba(6,182,212,0.4)]',
@@ -60,6 +76,18 @@ const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: 
     border: 'border-blue-500/25',
     ring: 'focus-visible:ring-blue-500',
     slider: 'accent-blue-500',
+  },
+  silver: {
+    // Brushed metal with a rainbow edge: dark type on the sheen, gunmetal keys with a rainbow lip.
+    panel: 'bg-zinc-400 border-transparent',
+    active: 'text-white border-transparent shadow-[0_1px_3px_rgba(0,0,0,0.45)]',
+    label: 'text-zinc-800',
+    border: 'border-transparent',
+    ring: 'focus-visible:ring-zinc-700',
+    slider: 'accent-zinc-700',
+    inactive: 'bg-gradient-to-b from-zinc-200 to-zinc-300 text-zinc-700 border-zinc-500/60 hover:text-zinc-950',
+    panelStyle: SILVER_PANEL_STYLE,
+    activeStyle: SILVER_KEY_STYLE,
   },
   neon: {
     // Near-black, so the glow reads; the cyan is brighter than the WASM OSC one and lit.
@@ -95,17 +123,18 @@ const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
   native: 'distressed',
   wam: 'cyan',
   rust: 'red',
+  cpp: 'silver',
   dwgs: 'blue',
   webgpu: 'neon',
   pyodide: 'python',
 };
 
 /**
- * Post-filter distortion panel (#1663): a source (Off / JS / WASM OSC / Rust / DWGS / WebGPU / Pyodide)
+ * Post-filter distortion panel (#1663): a source (Off / JS / WASM OSC / Rust / C++ / DWGS / WebGPU / Pyodide)
  * and its DRIVE / MIX knobs. It applies after any oscillator family and any filter source,
  * so it is chosen here, apart from both. Each source has one accent — distressed blue /
  * cyan for JS (the always-available graph-native one), cyan for WASM
- * OSC, rust red for Rust, black / white with a blue accent for DWGS, glowing neon cyan
+ * OSC, rust red for Rust, brushed silver with a rainbow edge for C++, black / white with a blue accent for DWGS, glowing neon cyan
  * for WebGPU, dark with Python green / yellow for Pyodide — on whichever
  * synth it sits, so a source reads the same
  * wherever it is selected, and the panel takes the colour of the one chosen. When
@@ -129,7 +158,7 @@ export const DistortionControls: React.FC<DistortionControlsProps> = memo(({
 
   const accentName = SOURCE_ACCENT[source];
   const accent = ACCENTS[accentName];
-  const inactive = 'bg-gradient-to-b from-zinc-800 to-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200';
+  const inactive = accent.inactive ?? 'bg-gradient-to-b from-zinc-800 to-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200';
   const label = `text-[7px] font-mono uppercase tracking-widest w-12 shrink-0 ${accent.label}`;
   const btn = `flex-1 px-1.5 py-0.5 text-[8px] font-bold rounded border transition-all focus:outline-none focus-visible:ring-2 ${accent.ring} focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f1115]`;
   const enabled = source !== 'none';
@@ -137,6 +166,7 @@ export const DistortionControls: React.FC<DistortionControlsProps> = memo(({
   return (
     <div
       className={`flex flex-col gap-1 p-1.5 rounded-md ${accent.panel} border ${accent.border}`}
+      style={accent.panelStyle}
       role="group"
       aria-label="Distortion controls"
       data-testid="distortion-controls"
@@ -154,6 +184,7 @@ export const DistortionControls: React.FC<DistortionControlsProps> = memo(({
               title={DISTORTION_SOURCE_DESCRIPTIONS[s]}
               aria-label={`${DISTORTION_SOURCE_LABELS[s]} distortion source`}
               className={`${btn} ${source === s ? ACCENTS[SOURCE_ACCENT[s]].active : inactive}`}
+              style={source === s ? ACCENTS[SOURCE_ACCENT[s]].activeStyle : undefined}
             >
               {DISTORTION_SOURCE_LABELS[s]}
             </button>

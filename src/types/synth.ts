@@ -150,6 +150,10 @@ export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu'
  *     engine and *any* filter source;
  *   - `rust` — the "Rust" distortion: the Rust kernel's `f32x4` soft-clip waveshaper
  *     (`rust-audio/`, same curve and gain law), the same kind of stage;
+ *   - `cpp` — the "C++" distortion: the C++ kernel's tanh soft clip
+ *     (`emscripten/cpp_osc.cpp`: a Padé [7/6] approximant of tanh, gain exponential in
+ *     drive, `f32x4` SIMD where the build has it), the same kind of stage after *any*
+ *     oscillator engine (incl. `cpp-*`) and *any* filter source;
  *   - `dwgs` — the "DWGS" distortion: the DWGS kernel's biased diode-pair saturation
  *     (`dwgs-audio/`, asymmetric, so it adds even harmonics; DC-blocked), the same
  *     kind of stage;
@@ -165,7 +169,7 @@ export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu'
  * and says so (never silently); `native` itself only fails on a context with no
  * `WaveShaperNode`, and then the note plays undistorted, said out loud.
  */
-export type DistortionSource = 'none' | 'native' | 'wam' | 'rust' | 'dwgs' | 'webgpu' | 'pyodide';
+export type DistortionSource = 'none' | 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu' | 'pyodide';
 
 export interface SynthParams {
   waveform: Waveform;

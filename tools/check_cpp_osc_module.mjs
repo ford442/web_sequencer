@@ -7,7 +7,8 @@
  *     `cppOsc` section of emscripten/wasm_memory_budget.json says
  *   - exactly the `cppOsc` exports of emscripten/wasm_export_manifest.json
  *     (plus `memory` / `_initialize` and the section's `runtime` names): the
- *     oscillator's `cosc_*` and the C++ filter's `cflt_*` (#1673), one module
+ *     oscillator's `cosc_*`, the C++ filter's `cflt_*` (#1673) and the C++
+ *     distortion's `cdst_*` (#1663), one module
  *   - the build it claims to be (`--variant`, default `simd`): the SIMD build
  *     holds v128 code (its wasm_simd128.h paths were compiled in, not dropped by
  *     a missing -msimd128), and the scalar twin holds none, so it validates where
@@ -39,7 +40,7 @@ export const CPP_OSC_BUDGET = JSON.parse(
 ).cppOsc;
 
 /** Must equal `kAbiVersion` in emscripten/cpp_osc.cpp and the worklet's constant. */
-export const CPP_OSC_ABI_VERSION = 2;
+export const CPP_OSC_ABI_VERSION = 3;
 
 /**
  * The two builds of emscripten/cpp_osc.cpp (emscripten/build_cpp_osc.sh) and the
@@ -164,7 +165,7 @@ export function checkCppOscModule(buf, { variant = 'simd' } = {}) {
     const abi = exports.cosc_abi_version();
     if (abi !== CPP_OSC_ABI_VERSION) problems.push(`ABI version ${abi}, expected ${CPP_OSC_ABI_VERSION}`);
     const bytes = exports.cosc_max_frames() * 4;
-    for (const name of ['cosc_freq_ptr', 'cosc_out_ptr', 'cflt_buf_ptr']) {
+    for (const name of ['cosc_freq_ptr', 'cosc_out_ptr', 'cflt_buf_ptr', 'cdst_buf_ptr']) {
       if (exports[name]() + bytes > exports.memory.buffer.byteLength) {
         problems.push(`${name} buffer runs past the end of memory`);
       }
@@ -176,6 +177,8 @@ export function checkCppOscModule(buf, { variant = 'simd' } = {}) {
     if (exports.cflt_configure(48000, 1000, 0.7071, 99) !== 0) {
       problems.push('cflt_configure accepted an unknown filter type');
     }
+    if (exports.cdst_configure(0.4, 1) !== 1) problems.push('cdst_configure(0.4, 1) did not return 1');
+    if (exports.cdst_configure(Number.NaN, 1) !== 0) problems.push('cdst_configure accepted a NaN drive');
   }
 
   return problems;

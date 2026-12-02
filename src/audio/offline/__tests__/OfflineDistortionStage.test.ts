@@ -14,6 +14,7 @@ import {
 import { setWamDistortion, type WamDistortion } from '../../../engines/WamDistortion';
 import { setRustDistortion } from '../../../engines/RustDistortion';
 import { setDwgsDistortion } from '../../../engines/DwgsDistortion';
+import { setCppDistortion } from '../../../engines/CppDistortion';
 import { setGpuDistortion, setPyodideDistortion } from '../../../engines/distortionStages';
 import { WebGpuDistortion } from '../../../engines/WebGpuDistortion';
 import { PyodideDistortion } from '../../../engines/PyodideDistortion';
@@ -32,6 +33,7 @@ beforeEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
+    engineDegradationStore.clear(distortionSourceIssueId('cpp'));
     engineDegradationStore.clear(distortionSourceIssueId('native'));
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -40,11 +42,13 @@ afterEach(() => {
     setWamDistortion(null);
     setRustDistortion(null);
     setDwgsDistortion(null);
+    setCppDistortion(null);
     setGpuDistortion(null);
     setPyodideDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
+    engineDegradationStore.clear(distortionSourceIssueId('cpp'));
     engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
     engineDegradationStore.clear(distortionSourceIssueId('pyodide'));
     vi.unstubAllGlobals();
@@ -143,6 +147,18 @@ describe('acquireOfflineDistortionKernel', () => {
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'));
         expect(issue).toMatchObject({ requestedBackend: 'DWGS' });
         expect(issue?.reason).toContain('dwgs_osc.wasm fetch HTTP 500 (offline render)');
+    });
+
+    it('asks the C++ stage for a C++ part, and reports its failure as C++', async () => {
+        const load = vi.fn(() => Promise.resolve({ module: null, bytes: 0, reason: 'cpp_osc.wasm fetch HTTP 502', unsupported: false }));
+        setCppDistortion({ loadOfflineModule: load, spec: { moduleName: 'cpp_osc.wasm' } } as unknown as Parameters<typeof setCppDistortion>[0]);
+
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'cpp' }, 44100));
+        expect(load).toHaveBeenCalledTimes(1);
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('cpp'));
+        expect(issue).toMatchObject({ requestedBackend: 'C++' });
+        expect(issue?.reason).toContain('cpp_osc.wasm fetch HTTP 502 (offline render)');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'))).toBeUndefined();
     });
 
     it('says once per source and cause: the same reason for both sources is two reports', async () => {

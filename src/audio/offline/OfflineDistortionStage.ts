@@ -1,6 +1,6 @@
-// The distortions, offline (#1663): the "JS", "WASM OSC", "Rust", "DWGS", "WebGPU" and "Pyodide" sources.
+// The distortions, offline (#1663): the "JS", "WASM OSC", "Rust", "C++", "DWGS", "WebGPU" and "Pyodide" sources.
 //
-// Live, a note whose part selects `distortionSource: 'wam'`, `'rust'` or `'dwgs'` runs through
+// Live, a note whose part selects `distortionSource: 'wam'`, `'rust'`, `'cpp'` or `'dwgs'` runs through
 // one AudioWorkletNode of that kernel, between the filter and the envelope
 // (`VoiceDistortion`). A bounce has no node of the live context to borrow, so it runs
 // the *same* compiled module here, on the calling thread, the way the processor does:
@@ -8,7 +8,9 @@
 // (they do not move within a bounced note), the first quantum primed at its target. So
 // the bounce of a note is the live note's distortion output bit for bit (given the same
 // input) — for every source. (The DWGS kernel's DC blocker depends on the rate, so
-// its kernel is configured at the bounce's rate, as the live one is at the context's.)
+// its kernel is configured at the bounce's rate, as the live one is at the context's. The
+// C++ kernel has no state that depends on the rate, and a bounce runs whichever build of the
+// module the live stage does — the SIMD one or its bit-identical scalar twin.)
 //
 // The "WebGPU" and "Pyodide" sources have no module: their kernel is the baked table the
 // live `WaveShaperNode` plays, read with the interpolation that node uses. A bounce can
@@ -41,12 +43,13 @@ import { WAM_FILTER_ABI_VERSION } from '@/audio-worklets/wamFilter';
 import { hasWamDistortionApi } from '@/audio-worklets/wamDistortion';
 import { RUST_DISTORTION_ABI_VERSION, hasRustDistortionApi } from '@/audio-worklets/rustDistortion';
 import { instantiateDwgsDistortion } from '@/audio-worklets/dwgsDistortion';
+import { instantiateCppDistortion } from '@/audio-worklets/cppDistortion';
 import { RENDER_QUANTUM } from './OfflineFilterStage';
 
 /** One instance of the distortion kernel. */
 export interface OfflineDistortionKernel {
     readonly maxFrames: number;
-    /** `configureDistortion(drive, mix)` / `rdst_configure(drive, mix)` / `ddst_configure(rate, drive, mix)`; false when refused. */
+    /** `configureDistortion(drive, mix)` / `rdst_configure(drive, mix)` / `cdst_configure(drive, mix)` / `ddst_configure(rate, drive, mix)`; false when refused. */
     configure(drive: number, mix: number): boolean;
     /** Shape `frames` samples of `input` from `offset` into `output`. */
     process(input: Float32Array, output: Float32Array, offset: number, frames: number): void;
@@ -63,6 +66,7 @@ export function createDistortionKernel(
 ): OfflineDistortionKernel {
     switch (source) {
         case 'rust': return createRustDistortionKernel(module);
+        case 'cpp': return createCppDistortionKernel(module);
         case 'dwgs': return createDwgsDistortionKernel(module, sampleRate);
         default: return createWamDistortionKernel(module);
     }
@@ -110,6 +114,24 @@ function createDwgsDistortionKernel(module: WebAssembly.Module, sampleRate: numb
         process(input, output, offset, frames) {
             buf.set(input.subarray(offset, offset + frames));
             const done = x.ddst_process(frames);
+            output.set(buf.subarray(0, done), offset);
+        },
+    };
+}
+
+/** `cpp-distortion-processor.ts`'s kernel setup: the `cdst_*` exports, shaped in place in one buffer. */
+function createCppDistortionKernel(module: WebAssembly.Module): OfflineDistortionKernel {
+    const x = instantiateCppDistortion(module);
+    if (x.cdst_configure(0.4, 1) !== 1) throw new Error('cdst_configure refused its defaults');
+    x.cdst_reset();
+    const maxFrames = x.cosc_max_frames();
+    const buf = new Float32Array(x.memory.buffer, x.cdst_buf_ptr(), maxFrames);
+    return {
+        maxFrames,
+        configure: (drive, mix) => x.cdst_configure(drive, mix) === 1,
+        process(input, output, offset, frames) {
+            buf.set(input.subarray(offset, offset + frames));
+            const done = x.cdst_process(frames);
             output.set(buf.subarray(0, done), offset);
         },
     };

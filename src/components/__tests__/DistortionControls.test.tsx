@@ -10,11 +10,20 @@ import { VOICE_FILTER_OSC_TYPES } from '../FilterSourceSelector';
 import { engineDegradationStore } from '../../stores/engineDegradationStore';
 import { distortionSourceIssueId } from '../../engines/backends/distortionSource';
 import { logDistortionSourceFallback } from '../../utils/engineTelemetry';
+import {
+    BRUSHED_GRAIN,
+    GUNMETAL_KEY,
+    RAINBOW_EDGE,
+    SILVER_KEY_STYLE,
+    SILVER_PANEL_STYLE,
+    STEEL_SHEEN,
+} from '../distortionSilver';
 
 afterEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
+    engineDegradationStore.clear(distortionSourceIssueId('cpp'));
     engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
     engineDegradationStore.clear(distortionSourceIssueId('pyodide'));
     engineDegradationStore.clear(distortionSourceIssueId('native'));
@@ -93,6 +102,16 @@ describe('DistortionControls', () => {
         }
     });
 
+    it('selects C++ from every oscillator family, whatever its own filter is', () => {
+        const onChange = vi.fn();
+        for (const type of VOICE_FILTER_OSC_TYPES) {
+            const { unmount } = render(<DistortionControls type={type} onChange={onChange} />);
+            fireEvent.click(screen.getByRole('button', { name: 'C++ distortion source' }));
+            expect(onChange).toHaveBeenLastCalledWith({ distortionSource: 'cpp' });
+            unmount();
+        }
+    });
+
     it('renders nothing for families that run outside the voice stage chain', () => {
         for (const type of ['open303', 'jc303', 'prophecy', 'macro'] as const) {
             const { container, unmount } = render(<DistortionControls type={type} onChange={() => {}} />);
@@ -141,6 +160,47 @@ describe('DistortionControls', () => {
         expect(screen.getByLabelText('Distortion drive').className).toContain('accent-blue');
         expect(screen.getByLabelText('Distortion mix').className).toContain('accent-blue');
         expect(panel.innerHTML).not.toMatch(/cyan|from-red/);
+    });
+
+    it('is brushed metal silver with a rainbow edge when C++ is the source: panel, selected button and knobs', () => {
+        render(<DistortionControls type="rust" distortionSource="cpp" onChange={() => {}} />);
+        const panel = screen.getByTestId('distortion-controls');
+        expect(panel).toHaveAttribute('data-accent', 'silver');
+        // The look itself is `distortionSilver.ts`; jsdom's CSS parser drops multi-layer gradients, so
+        // it is asserted there, and what survives in the DOM is the transparent border and its clip.
+        expect(SILVER_PANEL_STYLE.backgroundImage).toBe(`${BRUSHED_GRAIN}, ${STEEL_SHEEN}, ${RAINBOW_EDGE}`);
+        expect(SILVER_PANEL_STYLE.backgroundClip).toBe('padding-box, padding-box, border-box');
+        const style = panel.getAttribute('style') ?? '';
+        expect(style).toMatch(/border:\s*1\.5px solid transparent/);
+        expect(style).toContain('background-clip: padding-box, padding-box, border-box');
+        const on = screen.getByRole('button', { name: 'C++ distortion source' });
+        expect(on).toHaveAttribute('aria-pressed', 'true');
+        expect(on.className).toContain('text-white');
+        expect(SILVER_KEY_STYLE.backgroundImage).toBe(`${GUNMETAL_KEY}, ${RAINBOW_EDGE}`); // its own rainbow lip
+        expect(on.getAttribute('style')).toContain('background-clip: padding-box, border-box');
+        // Unselected keys are light, so the selected one reads on the silver; type is dark on the sheen.
+        expect(screen.getByRole('button', { name: 'Rust distortion source' }).className).toContain('from-zinc-200');
+        expect(screen.getByLabelText('Distortion drive').className).toContain('accent-zinc-700');
+        expect(screen.getByLabelText('Distortion mix').className).toContain('accent-zinc-700');
+        expect(panel.innerHTML).not.toMatch(/cyan|from-red|blue-500/);
+    });
+
+    it('the rainbow runs the spectrum in order, and the grain is a repeating gradient over the sheen', () => {
+        const stops = [...RAINBOW_EDGE.matchAll(/#[0-9a-f]{6}/g)].map((m) => m[0]);
+        expect(stops).toEqual(['#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#6366f1', '#d946ef']);
+        expect(BRUSHED_GRAIN.startsWith('repeating-linear-gradient')).toBe(true);
+        // Metal first, rainbow last: the rainbow is the bottom layer, seen only through the border.
+        const layers = String(SILVER_PANEL_STYLE.backgroundImage);
+        expect(layers.indexOf('repeating-linear-gradient')).toBeLessThan(layers.indexOf(STEEL_SHEEN));
+        expect(layers.endsWith(RAINBOW_EDGE)).toBe(true);
+    });
+
+    it('keeps the rainbow to the C++ source: no other panel carries it', () => {
+        for (const source of ['none', 'native', 'wam', 'rust', 'dwgs', 'webgpu', 'pyodide'] as const) {
+            const { unmount } = render(<DistortionControls type="rust" distortionSource={source} onChange={() => {}} />);
+            expect(screen.getByTestId('distortion-controls').getAttribute('style') ?? '', source).toBe('');
+            unmount();
+        }
     });
 
     it('is glowing neon cyan on black when WebGPU is the source: panel, selected button and knobs', () => {
@@ -212,11 +272,24 @@ describe('DistortionControls', () => {
         expect(note).toHaveTextContent('HTTP 503');
     });
 
+    it('says so, in its own name, when C++ was chosen but cannot run', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        render(<DistortionControls type="wam" distortionSource="cpp" onChange={() => {}} />);
+        act(() => {
+            logDistortionSourceFallback('C++', 'cpp_osc.wasm fetch HTTP 503', distortionSourceIssueId('cpp'), 'wasm', 'JS');
+        });
+        const note = screen.getByRole('status');
+        expect(note).toHaveTextContent(/C\+\+ distortion unavailable — using the JS distortion/);
+        expect(note).toHaveTextContent('HTTP 503');
+    });
+
     it('takes its colour from the source chosen: the same panel flips between cyan and red', () => {
         const { rerender } = render(<DistortionControls type="rust" distortionSource="wam" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'cyan');
         rerender(<DistortionControls type="rust" distortionSource="rust" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'red');
+        rerender(<DistortionControls type="rust" distortionSource="cpp" onChange={() => {}} />);
+        expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'silver');
         rerender(<DistortionControls type="rust" distortionSource="dwgs" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'blue');
         rerender(<DistortionControls type="rust" distortionSource="webgpu" onChange={() => {}} />);

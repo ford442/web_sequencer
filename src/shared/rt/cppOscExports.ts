@@ -20,6 +20,10 @@ export const CPP_OSC_EXPORTS = [
   'cflt_configure',
   'cflt_reset',
   'cflt_process',
+  'cdst_buf_ptr',
+  'cdst_configure',
+  'cdst_reset',
+  'cdst_process',
 ] as const;
 
 /** cpp_osc.wasm instance exports besides `memory` / `_initialize`. */
@@ -36,4 +40,8 @@ export interface CppOscExports {
   cflt_configure(sample_rate: number, cutoff: number, resonance: number, type: number): number;
   cflt_reset(): void;
   cflt_process(frames: number): number;
+  cdst_buf_ptr(): CppOscPtr;
+  cdst_configure(drive: number, mix: number): number;
+  cdst_reset(): void;
+  cdst_process(frames: number): number;
 }
