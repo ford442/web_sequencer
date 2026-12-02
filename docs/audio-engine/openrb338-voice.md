@@ -138,6 +138,36 @@ note / param calls do not allocate, so the render path never calls
 a wasm trap; it throws out of the render call into `process()`'s catch, which
 silences the block and logs (bounded) rather than throwing.
 
+This is checked, not just argued:
+
+- **The audio-thread calls cannot grow memory.** `openrb338/examples/render_path.rs`
+  (run by `pnpm run verify:openrb338`) walks the shipped module's static call
+  graph from every export `process()` uses (`render`, `note_on`, `note_off`,
+  `set_param`, `set_mode`, `all_notes_off`, `rest`, `is_bit_exact`) and finds
+  no `memory.grow` outside Rust's panic machinery. It reads names from the same
+  build left unstripped, after checking the two code sections are
+  byte-identical. Inside the panic handler, the panic hook is called
+  indirectly and formats a message, which can allocate, but with
+  `panic = "abort"` that path ends in a trap whatever it does. The render
+  buffer is allocated once by `openrb303_buffer` and reused
+  (`std::mem::take` / put back, no allocation). Measured, too: 16 voices
+  rendering 20 000 blocks each with random notes and knobs leave the memory
+  size unchanged.
+- **What can trap on the audio thread.** Only Rust panics. The walk lists the
+  panic entries each export can reach: `render` can reach bounds checks (the
+  pitch, filter-row and filter-column table lookups), a divide-by-zero check
+  and `panic_fmt` (the slot table's `RefCell` borrow); the event calls reach
+  `panic_fmt` and, for `note_on` / `rest`, bounds checks. The indices are
+  bounded by construction (cutoff clamped by `clamp_c`, knobs at most 127,
+  notes folded into the pitch table, divisors constant) and the borrow is never
+  re-entered, so none of them fire in the verification scenarios or the fuzz
+  above. They cannot be ruled out statically, so the worklet contains them
+  (the `process()` catch above).
+- **Setup does grow memory.** `openrb303_create` (the first one builds the
+  152 KiB tables) and `openrb303_buffer` allocate, from the message handler,
+  never from `process()`. Measured: 1088 KiB at instantiation, 1344 KiB after
+  the first voice, 1408 KiB with all 16.
+
 ## The module (`openrb338/`, #1537)
 
 `openrb338/` is its own world: a Rust crate that is not a member of any
@@ -352,6 +382,7 @@ and is not allowed, the options, and the recommended strategy. In short:
 | `src/audio-worklets/openrb338.ts` | Ids, modes, ABI contract, `supportsOpenrb338`, `OPENRB338_SLIDE_ARG`, `isOpenrb338ModuleBundled` (the build define) |
 | `openrb338/src/{tb303,tables}.rs` | The extracted openrb-338 core (GPL-3.0-only) |
 | `openrb338/src/{voice,ffi,resample}.rs` | Host adapter, C ABI, rate converter |
+| `openrb338/examples/render_path.rs` | The memory check: no audio-thread export reaches `memory.grow` |
 | `openrb338/tests/reference.rs`, `openrb338/tools/verify-wasm.mjs` | Bit-exact checks against upstream (native and wasm) |
 | `scripts/openrb338-flavour.mjs` | `HYPHON_OPENRB338` flavour: Vite plugin, define, virtual URL module, notices |
 | `src/audio/openrb/openrbModule.ts` | Fetch + compile once per page (voices and low-pass) |

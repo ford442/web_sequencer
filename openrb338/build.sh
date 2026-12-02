@@ -2,7 +2,8 @@
 # Build openrb338.wasm (GPL-3.0-only, opt-in; never part of build:native).
 #
 #   bash openrb338/build.sh            # -> openrb338/pkg/openrb338.wasm
-#   bash openrb338/build.sh --verify   # also check it bit for bit against upstream openrb-338
+#   bash openrb338/build.sh --verify   # also check it bit for bit against upstream openrb-338,
+#                                      # and that its audio-thread exports cannot grow memory
 #
 # The output stays in openrb338/pkg/ (gitignored): nothing here copies it into public/. Only a
 # Hyphon build made with HYPHON_OPENRB338=1 bundles it (scripts/openrb338-flavour.mjs), and no
@@ -24,4 +25,10 @@ if [[ "${1:-}" == "--verify" ]]; then
   cargo test --release
   cargo run --release --quiet --example reference_render -- target/reference
   node tools/verify-wasm.mjs pkg/openrb338.wasm target/reference
+  # The same build with its symbol names kept (the code is byte-identical; render_path checks),
+  # so the render-path check can tell Rust's panic machinery from the rest.
+  RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+simd128" CARGO_PROFILE_RELEASE_STRIP=none \
+    CARGO_TARGET_DIR=target/names cargo build --release --target wasm32-unknown-unknown --lib
+  cargo run --release --quiet --example render_path -- \
+    pkg/openrb338.wasm target/names/wasm32-unknown-unknown/release/hyphon_openrb338.wasm
 fi
