@@ -195,11 +195,13 @@ describe('check-release-dist WASM export gate', () => {
     it.each([
         ['growable-memory', 'memory can grow'],
         ['simd', 'module uses v128'],
-        ['wrong-abi', 'ABI version 1'],
+        ['wrong-abi', 'ABI version 2'],
         ['wrong-wave-count', 'dwgs_wave_count() is 16'],
         ['missing-render', 'missing exports: dwgs_render'],
         // The DWGS filter (#1674) ships in the same module: a build without it fails the release.
         ['missing-filter', 'missing exports: dflt_process'],
+        // So does the DWGS distortion (#1663).
+        ['missing-distortion', 'missing exports: ddst_process'],
         ['silent', 'wave 0 rendered silence'],
     ] as const)('rejects a dwgs_osc.wasm with %s', (variant, message) => {
         const result = runCheck(makeDist({ dwgsOsc: variant }));

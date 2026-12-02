@@ -1,6 +1,6 @@
 /**
- * The post-filter distortion panel (#1663): source (Off / WASM OSC / Rust) + DRIVE / MIX,
- * each source in its own accent (cyan / rust red) on whichever synth it sits, and the
+ * The post-filter distortion panel (#1663): source (Off / WASM OSC / Rust / DWGS) + DRIVE / MIX,
+ * each source in its own accent (cyan / rust red / black + blue) on whichever synth it sits, and the
  * fallback made visible.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import { logDistortionSourceFallback } from '../../utils/engineTelemetry';
 afterEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
+    engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
     vi.restoreAllMocks();
 });
 
@@ -59,6 +60,16 @@ describe('DistortionControls', () => {
         }
     });
 
+    it('selects DWGS from every oscillator family, whatever its own filter is', () => {
+        const onChange = vi.fn();
+        for (const type of VOICE_FILTER_OSC_TYPES) {
+            const { unmount } = render(<DistortionControls type={type} onChange={onChange} />);
+            fireEvent.click(screen.getByRole('button', { name: 'DWGS distortion source' }));
+            expect(onChange).toHaveBeenLastCalledWith({ distortionSource: 'dwgs' });
+            unmount();
+        }
+    });
+
     it('renders nothing for families that run outside the voice stage chain', () => {
         for (const type of ['open303', 'jc303', 'prophecy', 'macro'] as const) {
             const { container, unmount } = render(<DistortionControls type={type} onChange={() => {}} />);
@@ -93,11 +104,40 @@ describe('DistortionControls', () => {
         expect(screen.getByRole('button', { name: 'WASM OSC distortion source' }).className).not.toContain('from-red');
     });
 
+    it('is matte black with white type and a blue accent when DWGS is the source: panel, selected button and knobs', () => {
+        render(<DistortionControls type="cpp" distortionSource="dwgs" onChange={() => {}} />);
+        const panel = screen.getByTestId('distortion-controls');
+        expect(panel).toHaveAttribute('data-accent', 'blue');
+        expect(panel.className).toContain('bg-black');
+        expect(panel.className).toContain('border-blue-500');
+        const on = screen.getByRole('button', { name: 'DWGS distortion source' });
+        expect(on).toHaveAttribute('aria-pressed', 'true');
+        expect(on.className).toContain('to-black');
+        expect(on.className).toContain('text-white');
+        expect(on.className).toContain('border-blue-500');
+        expect(screen.getByLabelText('Distortion drive').className).toContain('accent-blue');
+        expect(screen.getByLabelText('Distortion mix').className).toContain('accent-blue');
+        expect(panel.innerHTML).not.toMatch(/cyan|from-red/);
+    });
+
+    it('says so, in its own name, when DWGS was chosen but cannot run', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        render(<DistortionControls type="wam" distortionSource="dwgs" onChange={() => {}} />);
+        act(() => {
+            logDistortionSourceFallback('DWGS', 'dwgs_osc.wasm fetch HTTP 503', distortionSourceIssueId('dwgs'));
+        });
+        const note = screen.getByRole('status');
+        expect(note).toHaveTextContent(/DWGS distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent('HTTP 503');
+    });
+
     it('takes its colour from the source chosen: the same panel flips between cyan and red', () => {
         const { rerender } = render(<DistortionControls type="rust" distortionSource="wam" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'cyan');
         rerender(<DistortionControls type="rust" distortionSource="rust" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'red');
+        rerender(<DistortionControls type="rust" distortionSource="dwgs" onChange={() => {}} />);
+        expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'blue');
         rerender(<DistortionControls type="rust" distortionSource="none" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'cyan');
     });

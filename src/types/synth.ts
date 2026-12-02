@@ -145,10 +145,13 @@ export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu'
  *     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator
  *     engine and *any* filter source;
  *   - `rust` — the "Rust" distortion: the Rust kernel's `f32x4` soft-clip waveshaper
- *     (`rust-audio/`, same curve and gain law), the same kind of stage.
+ *     (`rust-audio/`, same curve and gain law), the same kind of stage;
+ *   - `dwgs` — the "DWGS" distortion: the DWGS kernel's biased diode-pair saturation
+ *     (`dwgs-audio/`, asymmetric, so it adds even harmonics; DC-blocked), the same
+ *     kind of stage.
  * If it cannot run the note plays undistorted and says so (never silently).
  */
-export type DistortionSource = 'none' | 'wam' | 'rust';
+export type DistortionSource = 'none' | 'wam' | 'rust' | 'dwgs';
 
 export interface SynthParams {
   waveform: Waveform;

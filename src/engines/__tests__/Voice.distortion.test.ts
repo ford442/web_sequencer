@@ -13,6 +13,7 @@ import { Voice } from '../VoiceManager';
 import { distortionSourceIssueId, DEFAULT_DISTORTION_DRIVE } from '../backends/distortionSource';
 import { setWamDistortion, type WamDistortion, type WamDistortionNode } from '../WamDistortion';
 import { setRustDistortion } from '../RustDistortion';
+import { setDwgsDistortion } from '../DwgsDistortion';
 import type { StagedDistortionSource } from '../backends/distortionSource';
 import { engineDegradationStore } from '../../stores/engineDegradationStore';
 import type { SynthParams } from '../../types';
@@ -33,8 +34,10 @@ registerFilterSourceHooks();
 afterEach(() => {
     setWamDistortion(null);
     setRustDistortion(null);
+    setDwgsDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
+    engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
 });
 
 function makeDistortion(
@@ -57,6 +60,7 @@ function makeDistortion(
         }),
     };
     if (source === 'rust') setRustDistortion(stage as unknown as Parameters<typeof setRustDistortion>[0]);
+    else if (source === 'dwgs') setDwgsDistortion(stage as unknown as Parameters<typeof setDwgsDistortion>[0]);
     else setWamDistortion(stage as unknown as WamDistortion);
     return { stage, made, node };
 }
@@ -238,6 +242,62 @@ describe('distortionSource: rust', () => {
         const { v } = voice();
         v.startNote(note({ distortionSource: 'rust' }), 'C4', 0);
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))?.reason).toContain('audio engine not initialized');
+    });
+});
+
+describe('distortionSource: dwgs', () => {
+    it('routes bus → DWGS distortion → envelope gain with the same knobs, and never asks another stage', () => {
+        const wam = makeDistortion({}, 'wam');
+        const rust = makeDistortion({}, 'rust');
+        const dwgs = makeDistortion({}, 'dwgs');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'dwgs', distortionDrive: 0.6, distortionMix: 0.8 }), 'C4', 2);
+
+        expect(dwgs.stage.acquire).toHaveBeenCalledTimes(1);
+        expect(wam.stage.acquire).not.toHaveBeenCalled();
+        expect(rust.stage.acquire).not.toHaveBeenCalled();
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain());
+        expect(g.distBus().connect).toHaveBeenCalledWith(dwgs.node);
+        expect(dwgs.node.connect).toHaveBeenCalledWith(g.envGain());
+        expect(dwgs.made[0].set).toHaveBeenCalledWith(2, { drive: 0.6, mix: 0.8 });
+    });
+
+    it('is selectable after any host and any filter source', () => {
+        for (const waveform of ['wam-saw', 'rust-saw', 'dwgs-saw', 'sawtooth'] as const) {
+            for (const filterSource of ['native', 'wam', 'dwgs'] as const) {
+                if (filterSource === 'wam') makeWamFilter();
+                if (filterSource === 'dwgs') makeStageFilter('dwgs');
+                const dwgs = makeDistortion({}, 'dwgs');
+                const { g, v } = voice();
+                v.startNote(note({ waveform, filterSource, distortionSource: 'dwgs' }), 'C4', 0);
+                expect(dwgs.node.connect, `${waveform} / ${filterSource}`).toHaveBeenCalledWith(g.envGain());
+            }
+        }
+    });
+
+    it('a part that switches to or from DWGS swaps nodes between the stages', () => {
+        const rust = makeDistortion({}, 'rust');
+        const dwgs = makeDistortion({}, 'dwgs');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'rust' }), 'C4', 0);
+        v.startNote(note({ distortionSource: 'dwgs' }), 'D4', 1);
+        expect(rust.made[0].release).toHaveBeenCalledTimes(1);
+        expect(g.distBus().connect).toHaveBeenLastCalledWith(dwgs.node);
+        v.startNote(note({ distortionSource: 'none' }), 'E4', 2);
+        expect(dwgs.made[0].release).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports under its own issue id and label', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        makeDistortion({ unavailable: 'dwgs_osc.wasm fetch HTTP 404' }, 'dwgs');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'dwgs' }), 'C4', 0);
+
+        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // plays undistorted
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'));
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'DWGS', subsystem: 'distortion' });
+        expect(issue!.reason).toContain('dwgs_osc.wasm fetch HTTP 404');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))).toBeUndefined();
     });
 });
 

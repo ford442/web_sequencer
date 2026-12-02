@@ -5,11 +5,13 @@
  *   - one defined memory, not shared, that cannot grow, sized exactly as the
  *     `dwgsOsc` section of emscripten/wasm_memory_budget.json says
  *   - exactly the `dwgsOsc` exports of emscripten/wasm_export_manifest.json:
- *     the oscillator's `required` and the DWGS filter's `requiredFilter` (#1674)
+ *     the oscillator's `required`, the DWGS filter's `requiredFilter` (#1674)
+ *     and the DWGS distortion's `requiredDistortion` (#1663)
  *   - the ABI version and wave count the worklet binds to
  *   - scalar: no v128 in any signature or local, so it runs without WASM SIMD
  *   - it initialises, and renders a non-silent, finite block of every wave
  *   - the filter accepts a lowpass and refuses an unknown response type
+ *   - the distortion accepts its knobs, refuses a NaN, and shapes a block
  *
  * Exported for scripts/build-dwgs-osc.mjs (fails the build), for
  * scripts/check-release-dist.mjs (fails the release) and for
@@ -29,15 +31,19 @@ const MANIFEST = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'emscripten/wasm_export_manifest.json'), 'utf8'),
 ).dwgsOsc;
 
-/** The oscillator's `dwgs_*` and the DWGS filter's `dflt_*` (#1674): one module, one list. */
-export const DWGS_OSC_REQUIRED_EXPORTS = [...MANIFEST.required, ...MANIFEST.requiredFilter];
+/** The oscillator's `dwgs_*`, the DWGS filter's `dflt_*` (#1674) and the DWGS distortion's `ddst_*` (#1663): one module, one list. */
+export const DWGS_OSC_REQUIRED_EXPORTS = [
+  ...MANIFEST.required,
+  ...MANIFEST.requiredFilter,
+  ...MANIFEST.requiredDistortion,
+];
 
 export const DWGS_OSC_BUDGET = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'emscripten/wasm_memory_budget.json'), 'utf8'),
 ).dwgsOsc;
 
 /** Must equal `ABI_VERSION` in dwgs-audio/src/lib.rs and the worklet's constant. */
-export const DWGS_OSC_ABI_VERSION = 2;
+export const DWGS_OSC_ABI_VERSION = 3;
 
 /** Must equal `WAVE_COUNT` in dwgs-audio/src/lib.rs and `DWGS_WAVES.length`. */
 export const DWGS_OSC_WAVE_COUNT = 17;
@@ -98,7 +104,7 @@ export function checkDwgsOscModule(buf) {
     const waves = exports.dwgs_wave_count();
     if (waves !== DWGS_OSC_WAVE_COUNT) problems.push(`dwgs_wave_count() is ${waves}, expected ${DWGS_OSC_WAVE_COUNT}`);
     const max = exports.dwgs_max_frames();
-    for (const name of ['dwgs_freq_ptr', 'dwgs_out_ptr', 'dflt_buf_ptr']) {
+    for (const name of ['dwgs_freq_ptr', 'dwgs_out_ptr', 'dflt_buf_ptr', 'ddst_buf_ptr']) {
       if (exports[name]() + max * 4 > exports.memory.buffer.byteLength) {
         problems.push(`${name} buffer runs past the end of memory`);
       }
@@ -108,6 +114,27 @@ export function checkDwgsOscModule(buf) {
     }
     if (exports.dflt_configure(48000, 1000, 0.7071, 99) !== 0) {
       problems.push('dflt_configure accepted an unknown filter type');
+    }
+    if (exports.ddst_configure(48000, Number.NaN, 1) !== 0) {
+      problems.push('ddst_configure accepted a NaN drive');
+    }
+    if (exports.ddst_configure(48000, 0.5, 1) !== 1) {
+      problems.push('ddst_configure(48000, 0.5, 1) did not return 1');
+    } else {
+      const dbuf = new Float32Array(exports.memory.buffer, exports.ddst_buf_ptr(), max);
+      for (let i = 0; i < CHECK_FRAMES; i++) dbuf[i] = 0.8 * Math.sin((2 * Math.PI * i) / CHECK_FRAMES);
+      if (exports.ddst_process(CHECK_FRAMES) !== CHECK_FRAMES) {
+        problems.push(`ddst_process did not shape ${CHECK_FRAMES} frames`);
+      } else {
+        let finite = true;
+        let changed = false;
+        for (let i = 0; i < CHECK_FRAMES; i++) {
+          if (!Number.isFinite(dbuf[i])) finite = false;
+          if (Math.abs(dbuf[i] - Math.fround(0.8 * Math.sin((2 * Math.PI * i) / CHECK_FRAMES))) > 1e-3) changed = true;
+        }
+        if (!finite) problems.push('ddst_process produced a non-finite sample');
+        else if (!changed) problems.push('ddst_process left the signal unshaped');
+      }
     }
     if (exports.dwgs_init(48000) !== 1) {
       problems.push('dwgs_init(48000) did not return 1');

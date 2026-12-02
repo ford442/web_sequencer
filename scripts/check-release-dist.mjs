@@ -272,6 +272,8 @@ const REQUIRED_WORKLET_PROCESSORS = [
   'cpp-filter-processor',
   // The "DWGS filter" stage (#1674), in the same module as the dwgs-* oscillator.
   'dwgs-filter-processor',
+  // The "DWGS distortion" stage (#1663): a post-filter diode saturation node in that same module.
+  'dwgs-distortion-processor',
   'drumkit-processor',
   'sustain-processor',
   'RubberBandProcessor',

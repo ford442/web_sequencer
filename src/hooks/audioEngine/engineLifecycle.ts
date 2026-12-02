@@ -7,6 +7,7 @@ import { WamFilter, setWamFilter } from '../../engines/WamFilter';
 import { WamDistortion, setWamDistortion } from '../../engines/WamDistortion';
 import { RustFilter, setRustFilter } from '../../engines/RustFilter';
 import { RustDistortion, setRustDistortion } from '../../engines/RustDistortion';
+import { DwgsDistortion, setDwgsDistortion } from '../../engines/DwgsDistortion';
 import { CppFilter, setCppFilter } from '../../engines/CppFilter';
 import { DwgsFilter, setDwgsFilter } from '../../engines/DwgsFilter';
 import { WebGpuFilter } from '../../engines/WebGpuFilter';
@@ -140,6 +141,8 @@ export interface EngineLifecycleUrls {
     cppFilterProcessorUrl: string;
     /** The "DWGS filter" worklet (#1674); its wasm is `dwgs_osc.wasm`, the oscillator's own module. */
     dwgsFilterProcessorUrl: string;
+    /** The "DWGS distortion" worklet (#1663); its wasm is `dwgs_osc.wasm`, the oscillator's own module. */
+    dwgsDistortionProcessorUrl: string;
     /** `cpp-*` oscillator voices (#1665). */
     cppOscProcessorUrl: string;
     /** `dwgs-*` oscillator voices (#1666). */
@@ -322,6 +325,12 @@ export async function initializeAudioContextAndEngines(
     const dwgsFilter = new DwgsFilter(urls.dwgsFilterProcessorUrl);
     setDwgsFilter(dwgsFilter);
     await dwgsFilter.init(context);
+    // The "DWGS distortion" (#1663): a post-filter diode saturation in that same
+    // module. A voice that selects it asks `getDistortionStage('dwgs')`; if this
+    // init failed it plays undistorted and says so.
+    const dwgsDistortion = new DwgsDistortion(urls.dwgsDistortionProcessorUrl);
+    setDwgsDistortion(dwgsDistortion);
+    await dwgsDistortion.init(context);
     loadingProgressStore.completeStep('wasmEngine');
 
     // Fails until a runtime attaches — the point of the call is to hand the

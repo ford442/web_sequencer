@@ -3,13 +3,14 @@
  * and tools/check_dwgs_osc_module.mjs can be tested hermetically (no cargo, no
  * build artifact).
  *
- * The `valid` module has the real export surface with trivial bodies: ABI 2,
- * 17 waves, 64-frame buffers at offsets 0, 256 and 512 (freq, out — prefilled
- * with 0.5 by a data segment — and the DWGS filter's, #1674), an init that
- * accepts the rate, a render that reports the frames it was asked for, and a
- * `dflt_configure` that accepts only filter type 0. It is valid *to the
- * checker*; it is neither an oscillator nor a filter. Each other variant breaks
- * exactly one property.
+ * The `valid` module has the real export surface with trivial bodies: ABI 3,
+ * 17 waves, 64-frame buffers at offsets 0, 256, 512 and 768 (freq, out —
+ * prefilled with 0.5 by a data segment — the DWGS filter's, #1674, and the DWGS
+ * distortion's, #1663), an init that accepts the rate, a render that reports the
+ * frames it was asked for, a `dflt_configure` that accepts only filter type 0, a
+ * `ddst_configure` that refuses a NaN drive and a `ddst_process` that overwrites
+ * one sample. It is valid *to the checker*; it is neither an oscillator, a filter
+ * nor a distortion. Each other variant breaks exactly one property.
  */
 
 import { DWGS_OSC_BUDGET, DWGS_OSC_WAVE_COUNT } from '../../../tools/check_dwgs_osc_module.mjs';
@@ -22,6 +23,7 @@ export type DwgsOscFixtureVariant =
     | 'wrong-wave-count'
     | 'missing-render'
     | 'missing-filter'
+    | 'missing-distortion'
     | 'accepts-any-filter-type'
     | 'silent';
 
@@ -68,6 +70,7 @@ const V128 = 0x7b;
 const FRAMES = 64;
 const OUT_PTR = 256;
 const FILTER_PTR = 512;
+const DIST_PTR = 768;
 
 function i32Body(value: number): number[] {
     return [0x00, 0x41, ...sleb(value), 0x0b];
@@ -75,7 +78,7 @@ function i32Body(value: number): number[] {
 
 export function dwgsOscWasmFixture(variant: DwgsOscFixtureVariant = 'valid'): Uint8Array<ArrayBuffer> {
     const types = section(1, [
-        ...uleb(variant === 'simd' ? 8 : 7),
+        ...uleb(variant === 'simd' ? 9 : 8),
         0x60, 0, 1, I32, //                 t0: () -> i32
         0x60, 1, F32, 1, I32, //            t1: (f32) -> i32
         0x60, 1, F32, 0, //                 t2: (f32) -> ()
@@ -83,12 +86,13 @@ export function dwgsOscWasmFixture(variant: DwgsOscFixtureVariant = 'valid'): Ui
         0x60, 4, F32, F32, F32, I32, 1, I32, // t4: (f32, f32, f32, i32) -> i32
         0x60, 0, 0, //                      t5: () -> ()
         0x60, 1, I32, 1, I32, //            t6: (i32) -> i32
+        0x60, 3, F32, F32, F32, 1, I32, //  t7: (f32, f32, f32) -> i32
         // What a +simd128 build leaves behind: a v128 in a signature.
-        ...(variant === 'simd' ? [0x60, 1, V128, 0] : []), // t7: (v128) -> ()
+        ...(variant === 'simd' ? [0x60, 1, V128, 0] : []), // t8: (v128) -> ()
     ]);
 
     const funcs: Array<{ name: string; type: number; body: number[] }> = [
-        { name: 'dwgs_abi_version', type: 0, body: i32Body(variant === 'wrong-abi' ? 1 : 2) },
+        { name: 'dwgs_abi_version', type: 0, body: i32Body(variant === 'wrong-abi' ? 2 : 3) },
         { name: 'dwgs_max_frames', type: 0, body: i32Body(FRAMES) },
         { name: 'dwgs_wave_count', type: 0, body: i32Body(variant === 'wrong-wave-count' ? DWGS_OSC_WAVE_COUNT - 1 : DWGS_OSC_WAVE_COUNT) },
         { name: 'dwgs_freq_ptr', type: 0, body: i32Body(0) },
@@ -108,8 +112,21 @@ export function dwgsOscWasmFixture(variant: DwgsOscFixtureVariant = 'valid'): Ui
         { name: 'dflt_reset', type: 5, body: [0x00, 0x0b] },
         // Filters nothing, reports what it was given.
         { name: 'dflt_process', type: 6, body: [0x00, 0x20, 0, 0x0b] },
+        { name: 'ddst_buf_ptr', type: 0, body: i32Body(DIST_PTR) },
+        // local.get 1 == local.get 1 (the drive): 0 for NaN, 1 otherwise.
+        { name: 'ddst_configure', type: 7, body: [0x00, 0x20, 1, 0x20, 1, 0x5b, 0x0b] },
+        { name: 'ddst_reset', type: 5, body: [0x00, 0x0b] },
+        // Writes 1.0f into sample 1 (f32.store), reports what it was given.
+        {
+            name: 'ddst_process',
+            type: 6,
+            body: [0x00, 0x41, ...sleb(DIST_PTR + 4), 0x43, 0x00, 0x00, 0x80, 0x3f, 0x38, 0x02, 0x00, 0x20, 0, 0x0b],
+        },
     ];
-    const dropped = variant === 'missing-render' ? 'dwgs_render' : variant === 'missing-filter' ? 'dflt_process' : null;
+    const dropped = variant === 'missing-render' ? 'dwgs_render'
+        : variant === 'missing-filter' ? 'dflt_process'
+            : variant === 'missing-distortion' ? 'ddst_process'
+                : null;
     const exported = funcs.filter((f) => f.name !== dropped);
 
     const pages = DWGS_OSC_BUDGET.initialMemoryPages;

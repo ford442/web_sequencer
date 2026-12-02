@@ -22,15 +22,18 @@ interface DistortionControlsProps {
   onChange: (patch: DistortionControlsPatch) => void;
 }
 
-type DistortionAccent = 'cyan' | 'red';
+type DistortionAccent = 'cyan' | 'red' | 'blue';
 
 /**
  * One source's colours, spelled out in full so Tailwind sees every class. Cyan /
  * electric blue is the WASM OSC source's; rust red / burnt orange is the Rust
- * source's. `none` keeps the panel's default (cyan) rather than a third colour.
+ * source's; matte black with white type and a blue waveform accent is the DWGS
+ * source's (the DWGS oscillator panel's colours). `none` keeps the panel's default
+ * (cyan) rather than another colour.
  */
-const ACCENTS: Record<DistortionAccent, { active: string; label: string; border: string; ring: string; slider: string }> = {
+const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: string; border: string; ring: string; slider: string }> = {
   cyan: {
+    panel: 'bg-zinc-950/60',
     active: 'bg-gradient-to-b from-cyan-500 to-cyan-600 text-white border-cyan-400 shadow-[0_0_8px_rgba(6,182,212,0.4)]',
     label: 'text-cyan-400/60',
     border: 'border-cyan-500/10',
@@ -38,11 +41,21 @@ const ACCENTS: Record<DistortionAccent, { active: string; label: string; border:
     slider: 'accent-cyan-500',
   },
   red: {
+    panel: 'bg-zinc-950/60',
     active: 'bg-gradient-to-b from-red-600 to-orange-700 text-white border-red-500 shadow-[0_0_8px_rgba(220,38,38,0.45)]',
     label: 'text-red-400/60',
     border: 'border-red-500/20',
     ring: 'focus-visible:ring-red-500',
     slider: 'accent-red-600',
+  },
+  blue: {
+    // Matte black, white type, the blue of the DWGS waveform art.
+    panel: 'bg-black/90',
+    active: 'bg-gradient-to-b from-neutral-900 to-black text-white border-blue-500 shadow-[inset_0_-2px_0_rgba(59,130,246,0.9),0_0_6px_rgba(59,130,246,0.35)]',
+    label: 'text-blue-300/70',
+    border: 'border-blue-500/25',
+    ring: 'focus-visible:ring-blue-500',
+    slider: 'accent-blue-500',
   },
 };
 
@@ -50,13 +63,15 @@ const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
   none: 'cyan',
   wam: 'cyan',
   rust: 'red',
+  dwgs: 'blue',
 };
 
 /**
- * Post-filter distortion panel (#1663): a source (Off / WASM OSC / Rust) and its
- * DRIVE / MIX knobs. It applies after any oscillator family and any filter source,
+ * Post-filter distortion panel (#1663): a source (Off / WASM OSC / Rust / DWGS) and
+ * its DRIVE / MIX knobs. It applies after any oscillator family and any filter source,
  * so it is chosen here, apart from both. Each source has one accent — cyan for WASM
- * OSC, rust red for Rust — on whichever synth it sits, so a source reads the same
+ * OSC, rust red for Rust, black / white with a blue accent for DWGS — on whichever
+ * synth it sits, so a source reads the same
  * wherever it is selected, and the panel takes the colour of the one chosen. When
  * the stage cannot run the note plays undistorted and the notice below says so.
  */
@@ -85,7 +100,7 @@ export const DistortionControls: React.FC<DistortionControlsProps> = memo(({
 
   return (
     <div
-      className={`flex flex-col gap-1 p-1.5 rounded-md bg-zinc-950/60 border ${accent.border}`}
+      className={`flex flex-col gap-1 p-1.5 rounded-md ${accent.panel} border ${accent.border}`}
       role="group"
       aria-label="Distortion controls"
       data-testid="distortion-controls"
