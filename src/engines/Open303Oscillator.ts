@@ -35,6 +35,9 @@ import { hyphonNativeBackendName, resolveHyphonNativeArtifact } from './hyphonNa
 import { VoiceEventRoute } from '../audio/controlPlane/VoiceEventRoute';
 import { OPEN303_PARAM_IDS } from '../audio-worklets/open303/shared';
 import { loadWorkletModule } from '../audio/runtime/workletRegistry';
+import { attachOpen303StatusListener } from './open303StatusListener';
+import { Openrb338ModuleLink } from './Openrb338ModuleLink';
+import { OPENRB338_SLIDE_ARG } from '../audio-worklets/openrb338';
 // Open303 DSP lives inside hyphon_native (see emscripten/open303_wrapper.cpp,
 // integrated in commit aa4fc93), built as a pthread and a single-threaded module;
 // resolveHyphonNativeArtifact picks one per audio context.
@@ -80,6 +83,8 @@ export class Open303Oscillator {
     /** Cleanup for the worklet status listener (live high-fid fallbacks). */
     private detachStatusListener: (() => void) | null = null;
     private readonly events = new VoiceEventRoute(); // notes, params, stops as records (#1497 P2)
+    /** openrb338.wasm for this node, loaded on the first openrb voice (#1728). */
+    private readonly openrb338 = new Openrb338ModuleLink();
     public isReady: boolean = false;
     public isFallback: boolean = false;
 
@@ -316,15 +321,16 @@ export class Open303Oscillator {
         this.flushPendingTriggers();
     }
 
-    noteOn(midiNote: number, velocity: number = 100, audioTime?: number): void {
+    /** `slide`: legato into this note — only the openrb-338 voice glides on it (#1729). */
+    noteOn(midiNote: number, velocity: number = 100, audioTime?: number, slide = false): void {
         if (!this.isReady) {
             this.queueTrigger({ kind: 'on', note: midiNote, velocity });
             return;
         }
-        this.deliverNoteOn(midiNote, velocity, audioTime);
+        this.deliverNoteOn(midiNote, velocity, audioTime, slide);
     }
 
-    private deliverNoteOn(midiNote: number, velocity: number, audioTime?: number): void {
+    private deliverNoteOn(midiNote: number, velocity: number, audioTime?: number, slide = false): void {
         if (this.isFallback && this.fallbackSynth) {
             const t0 = performance.now();
             this.fallbackSynth.noteOn(midiNote, velocity);
@@ -332,7 +338,7 @@ export class Open303Oscillator {
             try { engineTelemetry.recordLatency('jc303', t1 - t0); } catch (_) {}
         } else if (this.workletNode) {
             const t0 = performance.now();
-            this.events.noteOn(midiNote, velocity, audioTime);
+            this.events.noteOn(midiNote, velocity, audioTime, slide ? OPENRB338_SLIDE_ARG : 0);
             const t1 = performance.now();
             try { engineTelemetry.recordLatency('jc303', t1 - t0); } catch (_) {}
         }
@@ -541,11 +547,17 @@ export class Open303Oscillator {
     }
 
     private applyModel303(): void {
-        if (!this.workletNode) return;
+        const node = this.workletNode;
+        if (!node) return;
         // The worklet routes on engine family: `highfid` selects the live
-        // diode-ladder voice, the other two keep their existing meaning.
+        // diode-ladder voice, `openrb338` the optional GPL module — which the
+        // node gets (or learns is missing) first, fetched only on first use.
         const family: Engine303Family = tb303ModelFamily(this.model303);
-        this.workletNode.port.postMessage({
+        if (family === 'openrb338' && !this.openrb338.hasPosted(node.port)) {
+            this.openrb338.ensure(node.port, () => this.workletNode?.port ?? null, () => this.applyModel303());
+            return;
+        }
+        node.port.postMessage({
             type: 'set-303-model',
             // engine is included so the worklet can route correctly even when
             // the WASM build has no native model registry (pre-voices builds).
@@ -596,45 +608,12 @@ export class Open303Oscillator {
         if (this.outputNode) this.outputNode.disconnect();
     }
 
-    /**
-     * Listen for worklet-side status messages that outlive init — today the
-     * live high-fid CPU/glitch gate. Uses addEventListener so it coexists with
-     * the `port.onmessage` handler the init handshake installs.
-     */
+    /** Status messages that outlive init (open303StatusListener.ts). */
     private attachStatusListener(node: AudioWorkletNode): void {
         this.detachStatusListener?.();
-
-        const onMessage = (event: MessageEvent) => {
-            const payload = event.data as { type?: string; data?: Record<string, unknown> } | null;
-            if (!payload || typeof payload !== 'object') return;
-            if (payload.type === 'hyphon-heap') {
-                try { engineTelemetry.recordHyphonNativeHeap(payload.data); } catch { /* telemetry optional */ }
-            } else if (payload.type === 'live-highfid-degraded') {
-                this.handleLiveHighFidFallback(
-                    String(payload.data?.reason ?? 'CPU budget exceeded'),
-                    typeof payload.data?.cpuPercent === 'number' ? payload.data.cpuPercent : null,
-                );
-            } else if (payload.type === 'live-highfid-unavailable') {
-                this.handleLiveHighFidFallback(
-                    String(payload.data?.reason ?? 'live high-fid unavailable'),
-                    null,
-                );
-            } else if (payload.type === 'openrb338-unavailable') { // GPL module not bundled (#1537): plays stock
-                reportTB303ModelFallback(String(payload.data?.model), 'stock-open303', String(payload.data?.reason), 'openrb338');
-            } else if (payload.type === 'live-ab-cpu') {
-                const stock = payload.data?.stockPercent;
-                const highFid = payload.data?.highFidPercent;
-                try {
-                    engineTelemetry.recordLiveAbCpu({
-                        stockPercent: typeof stock === 'number' ? stock : null,
-                        highFidPercent: typeof highFid === 'number' ? highFid : null,
-                    });
-                } catch { /* telemetry optional */ }
-            }
-        };
-
-        node.port.addEventListener('message', onMessage);
-        this.detachStatusListener = () => node.port.removeEventListener('message', onMessage);
+        this.detachStatusListener = attachOpen303StatusListener(node, {
+            onLiveHighFidFallback: (reason, cpuPercent) => this.handleLiveHighFidFallback(reason, cpuPercent),
+        });
     }
 
     /**
@@ -671,6 +650,7 @@ export class Open303Oscillator {
         this.detachPerf?.();
         this.detachPerf = null;
         this.events.close();
+        this.openrb338.detach();
         if (this.workletNode) {
             // hyphon_native is shared by every voice in the audio session: ask the
             // processor to destroy its handles before the port goes away.

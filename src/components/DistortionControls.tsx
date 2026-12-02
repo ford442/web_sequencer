@@ -1,0 +1,164 @@
+import React, { memo } from 'react';
+import type { DistortionSource, OscillatorType, SynthParams } from '../types';
+import {
+  DISTORTION_SOURCES,
+  DISTORTION_SOURCE_DESCRIPTIONS,
+  DISTORTION_SOURCE_LABELS,
+  distortionKnobs,
+  distortionSourceIssueId,
+  resolveDistortionSource,
+} from '../engines/backends/distortionSource';
+import { useEngineDegradation } from '../stores/engineDegradationStore';
+import { VOICE_FILTER_OSC_TYPES } from './FilterSourceSelector';
+
+export type DistortionControlsPatch = Partial<Pick<SynthParams, 'distortionSource' | 'distortionDrive' | 'distortionMix'>>;
+
+interface DistortionControlsProps {
+  /** The synth's oscillator family; nothing is rendered for families that run outside `Voice`'s stage chain (303 / Prophecy / Macro). */
+  type?: OscillatorType;
+  distortionSource?: DistortionSource;
+  distortionDrive?: number;
+  distortionMix?: number;
+  onChange: (patch: DistortionControlsPatch) => void;
+}
+
+type DistortionAccent = 'cyan' | 'red' | 'blue';
+
+/**
+ * One source's colours, spelled out in full so Tailwind sees every class. Cyan /
+ * electric blue is the WASM OSC source's; rust red / burnt orange is the Rust
+ * source's; matte black with white type and a blue waveform accent is the DWGS
+ * source's (the DWGS oscillator panel's colours). `none` keeps the panel's default
+ * (cyan) rather than another colour.
+ */
+const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: string; border: string; ring: string; slider: string }> = {
+  cyan: {
+    panel: 'bg-zinc-950/60',
+    active: 'bg-gradient-to-b from-cyan-500 to-cyan-600 text-white border-cyan-400 shadow-[0_0_8px_rgba(6,182,212,0.4)]',
+    label: 'text-cyan-400/60',
+    border: 'border-cyan-500/10',
+    ring: 'focus-visible:ring-cyan-500',
+    slider: 'accent-cyan-500',
+  },
+  red: {
+    panel: 'bg-zinc-950/60',
+    active: 'bg-gradient-to-b from-red-600 to-orange-700 text-white border-red-500 shadow-[0_0_8px_rgba(220,38,38,0.45)]',
+    label: 'text-red-400/60',
+    border: 'border-red-500/20',
+    ring: 'focus-visible:ring-red-500',
+    slider: 'accent-red-600',
+  },
+  blue: {
+    // Matte black, white type, the blue of the DWGS waveform art.
+    panel: 'bg-black/90',
+    active: 'bg-gradient-to-b from-neutral-900 to-black text-white border-blue-500 shadow-[inset_0_-2px_0_rgba(59,130,246,0.9),0_0_6px_rgba(59,130,246,0.35)]',
+    label: 'text-blue-300/70',
+    border: 'border-blue-500/25',
+    ring: 'focus-visible:ring-blue-500',
+    slider: 'accent-blue-500',
+  },
+};
+
+const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
+  none: 'cyan',
+  wam: 'cyan',
+  rust: 'red',
+  dwgs: 'blue',
+};
+
+/**
+ * Post-filter distortion panel (#1663): a source (Off / WASM OSC / Rust / DWGS) and
+ * its DRIVE / MIX knobs. It applies after any oscillator family and any filter source,
+ * so it is chosen here, apart from both. Each source has one accent — cyan for WASM
+ * OSC, rust red for Rust, black / white with a blue accent for DWGS — on whichever
+ * synth it sits, so a source reads the same
+ * wherever it is selected, and the panel takes the colour of the one chosen. When
+ * the stage cannot run the note plays undistorted and the notice below says so.
+ */
+export const DistortionControls: React.FC<DistortionControlsProps> = memo(({
+  type,
+  distortionSource,
+  distortionDrive,
+  distortionMix,
+  onChange,
+}) => {
+  const degradation = useEngineDegradation();
+  if (type !== undefined && !VOICE_FILTER_OSC_TYPES.has(type)) return null;
+
+  const source = resolveDistortionSource(distortionSource);
+  const { drive, mix } = distortionKnobs({ distortionDrive, distortionMix });
+  const fallback = source !== 'none'
+    ? degradation.find((issue) => issue.id === distortionSourceIssueId(source) && issue.status === 'active')
+    : undefined;
+
+  const accentName = SOURCE_ACCENT[source];
+  const accent = ACCENTS[accentName];
+  const inactive = 'bg-gradient-to-b from-zinc-800 to-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200';
+  const label = `text-[7px] font-mono uppercase tracking-widest w-12 shrink-0 ${accent.label}`;
+  const btn = `flex-1 px-1.5 py-0.5 text-[8px] font-bold rounded border transition-all focus:outline-none focus-visible:ring-2 ${accent.ring} focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f1115]`;
+  const enabled = source !== 'none';
+
+  return (
+    <div
+      className={`flex flex-col gap-1 p-1.5 rounded-md ${accent.panel} border ${accent.border}`}
+      role="group"
+      aria-label="Distortion controls"
+      data-testid="distortion-controls"
+      data-accent={accentName}
+    >
+      <div className="flex items-center gap-1" role="group" aria-label="Distortion source">
+        <span className={label} aria-hidden="true">Distort</span>
+        <div className="flex flex-1 gap-1">
+          {DISTORTION_SOURCES.map((s) => (
+            <button
+              type="button"
+              key={s}
+              onClick={() => onChange({ distortionSource: s })}
+              aria-pressed={source === s}
+              title={DISTORTION_SOURCE_DESCRIPTIONS[s]}
+              aria-label={`${DISTORTION_SOURCE_LABELS[s]} distortion source`}
+              className={`${btn} ${source === s ? ACCENTS[SOURCE_ACCENT[s]].active : inactive}`}
+            >
+              {DISTORTION_SOURCE_LABELS[s]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className={`flex items-center gap-1 ${enabled ? '' : 'opacity-40'}`}>
+        <span className={label}>Drive</span>
+        <input
+          type="range"
+          className={`flex-1 ${accent.slider}`}
+          aria-label="Distortion drive"
+          min={0}
+          max={1}
+          step={0.01}
+          value={drive}
+          disabled={!enabled}
+          onChange={(e) => onChange({ distortionDrive: Number(e.target.value) })}
+        />
+      </label>
+      <label className={`flex items-center gap-1 ${enabled ? '' : 'opacity-40'}`}>
+        <span className={label}>Mix</span>
+        <input
+          type="range"
+          className={`flex-1 ${accent.slider}`}
+          aria-label="Distortion mix"
+          min={0}
+          max={1}
+          step={0.01}
+          value={mix}
+          disabled={!enabled}
+          onChange={(e) => onChange({ distortionMix: Number(e.target.value) })}
+        />
+      </label>
+      {fallback && (
+        <p role="status" className="text-[7px] leading-tight text-amber-400" title={fallback.reason}>
+          {DISTORTION_SOURCE_LABELS[source]} distortion unavailable — playing without distortion. {fallback.reason}
+        </p>
+      )}
+    </div>
+  );
+});
+
+DistortionControls.displayName = 'DistortionControls';

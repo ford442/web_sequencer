@@ -39,6 +39,18 @@
 //! `rflt_process_scalar` is that same arithmetic, lane by lane, in scalar code:
 //! the reference the v128 path is parity-tested against, bit for bit.
 //!
+//! The module also carries the **Rust distortion** (#1663): a drive-controlled
+//! soft-clip waveshaper (`Distortion`, below) that any oscillator can select as
+//! a stage after its filter (`SynthParams.distortionSource === 'rust'`). It is
+//! the same transfer curve and gain law as `assembly/distortion.ts` — the Padé
+//! [3/2] tanh, normalised so a full-scale input leaves at full scale at every
+//! drive — so the two sources sound alike. A waveshaper has no state across
+//! samples, so unlike the biquad it vectorises directly: `rdst_process` shapes
+//! four samples per iteration in `f32x4` lanes, drive and mix ramp linearly
+//! across each block, and `rdst_process_scalar` is the identical arithmetic one
+//! lane at a time (wasm has no FMA outside relaxed SIMD, so the two agree bit
+//! for bit) — the parity reference, and the path on an engine without SIMD.
+//!
 //! ABI (all `extern "C"`, no imports):
 //!   rosc_abi_version() -> u32           bumps when the surface changes
 //!   rosc_max_frames()  -> u32           capacity of the I/O buffers
@@ -54,6 +66,11 @@
 //!   rflt_reset()                         filter from rest
 //!   rflt_process(frames) -> u32          frames filtered
 //!   rflt_process_scalar(frames) -> u32   same contract, scalar reference path
+//!   rdst_buf_ptr()     -> *mut f32      distortion I/O buffer (shaped in place)
+//!   rdst_configure(drive, mix) -> i32   both 0–1 (clamped); 1 on success
+//!   rdst_reset()                         next block starts at its targets
+//!   rdst_process(frames) -> u32          frames shaped (f32x4 lanes)
+//!   rdst_process_scalar(frames) -> u32   same contract, scalar reference path
 
 #![cfg_attr(not(test), no_std)]
 
@@ -64,7 +81,7 @@ pub const MAX_FRAMES: usize = 1024;
 
 /// Bumped whenever an export's signature or meaning changes. The worklet
 /// refuses a module whose version it does not know.
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 
 pub const SHAPE_SAW: u32 = 0;
 pub const SHAPE_SQR: u32 = 1;
@@ -99,6 +116,9 @@ pub struct Engine {
     /// The Rust filter (#1672): one resonant biquad over `filt`, in place.
     filter: Biquad,
     filt: [f32; MAX_FRAMES],
+    /// The Rust distortion (#1663): a waveshaper over `dist_buf`, in place.
+    dist: Distortion,
+    dist_buf: [f32; MAX_FRAMES],
 }
 
 impl Engine {
@@ -110,6 +130,8 @@ impl Engine {
             inv_sample_rate: 1.0 / 48_000.0,
             filter: Biquad::new(),
             filt: [0.0; MAX_FRAMES],
+            dist: Distortion::new(),
+            dist_buf: [0.0; MAX_FRAMES],
         }
     }
 
@@ -122,6 +144,7 @@ impl Engine {
         self.phase = 0.0;
         self.out = [0.0; MAX_FRAMES];
         self.filter.reset();
+        self.dist.reset();
         true
     }
 
@@ -204,6 +227,51 @@ impl Engine {
             *x = self.filter.tick(*x as f64) as f32;
         }
         self.filter.flush_denormals();
+    }
+
+    pub fn dist_buf_mut(&mut self) -> &mut [f32; MAX_FRAMES] {
+        &mut self.dist_buf
+    }
+
+    /// See `Distortion::configure`. Leaves the ramp position alone so a knob move does not click.
+    pub fn dist_configure(&mut self, drive: f32, mix: f32) -> bool {
+        self.dist.configure(drive, mix)
+    }
+
+    /// The next block starts at the targets (a new note), not at the last block's values.
+    pub fn dist_reset(&mut self) {
+        self.dist.reset();
+    }
+
+    /// Shape the first `frames` samples of the distortion buffer in place;
+    /// returns the frames done (clamped to capacity). A distortion that was
+    /// never configured passes the signal through unchanged (see `Distortion::new`).
+    ///
+    /// The shipped path: groups of four in `f32x4` lanes when compiled for wasm32
+    /// with `simd128`, then the 0–3 left over one sample at a time with the same
+    /// arithmetic.
+    pub fn dist_process(&mut self, frames: usize) -> usize {
+        let n = frames.min(MAX_FRAMES);
+        let blocks = n & !3;
+        let ramp = self.dist.begin_block(n);
+        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+        // SAFETY: `blocks <= n <= MAX_FRAMES` and `dist_buf` holds MAX_FRAMES
+        // f32s, so every 4-lane load/store is in bounds.
+        unsafe {
+            simd::distort_blocks(ramp, self.dist_buf.as_mut_ptr(), blocks)
+        };
+        #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+        distort_scalar(&mut self.dist_buf, ramp, 0, blocks);
+        distort_scalar(&mut self.dist_buf, ramp, blocks, n);
+        n
+    }
+
+    /// Scalar reference path: every sample through `distort_sample`, lane by lane.
+    pub fn dist_process_scalar(&mut self, frames: usize) -> usize {
+        let n = frames.min(MAX_FRAMES);
+        let ramp = self.dist.begin_block(n);
+        distort_scalar(&mut self.dist_buf, ramp, 0, n);
+        n
     }
 
     /// Phase increment for `hz`, clamped to [0, MAX_INC]. NaN → 0.
@@ -647,6 +715,164 @@ impl Default for Biquad {
     }
 }
 
+// ── Rust distortion (#1663) ─────────────────────────────────────────────────
+
+/// Gain into the shaper at drive = 1: +27.6 dB (`MAX_GAIN` in assembly/distortion.ts).
+const DIST_MAX_GAIN: f32 = 24.0;
+/// `DIST_MAX_GAIN - 1`, exactly: the drive → gain slope.
+const DIST_GAIN_SPAN: f32 = DIST_MAX_GAIN - 1.0;
+/// |x| at which the Padé curve reaches exactly ±1 (27·(27+9)/(27+81) = 1).
+const DIST_KNEE: f32 = 3.0;
+
+/// The Padé [3/2] approximant of tanh, hard-limited to ±1 beyond |x| = 3:
+///
+///   shape(x) = x · (27 + x²) / (27 + 9·x²)
+///
+/// Odd (odd harmonics only, no DC), monotonic, and continuous at the limit
+/// (it reaches exactly 1 at 3, so the clamp is not a branch glitch). Only
+/// `+ − × ÷` and two selects — no libm — so the `f32x4` twin in `simd` is the same
+/// operations in the same order.
+///
+/// The clamp is `pmax` then `pmin` (`a < b ? b : a`, `b < a ? b : a`), spelled
+/// out because that is the wasm instruction's contract and a NaN would not
+/// survive `f32::clamp`. Callers never pass NaN; ±∞ lands on ±3.
+#[inline(always)]
+fn clip_shape(x: f32) -> f32 {
+    let lo = if x < -DIST_KNEE { -DIST_KNEE } else { x };
+    let c = if DIST_KNEE < lo { DIST_KNEE } else { lo };
+    let c2 = c * c;
+    (c * (27.0 + c2)) / (27.0 + 9.0 * c2)
+}
+
+/// One output sample at `drive` / `mix` (both 0–1):
+///
+///   g   = 1 + drive · (MAX_GAIN − 1)
+///   wet = shape(g · x) / shape(g)
+///   out = (1 − mix) · x + mix · wet
+///
+/// (Not `x + mix · (wet − x)`: that cancels at mix = 1 for a huge `x`, so the
+/// two ends of the knob would not be exactly the shaped and the dry signal.)
+///
+/// The `1 / shape(g)` term makes a full-scale input leave at full scale at every
+/// drive, so DRIVE thickens the sound instead of just making it louder. A
+/// non-finite input is silenced, not shaped: one stray NaN must not poison the
+/// signal path.
+#[inline(always)]
+fn distort_sample(x: f32, drive: f32, mix: f32) -> f32 {
+    let x = if x.is_finite() { x } else { 0.0 };
+    let g = 1.0 + drive * DIST_GAIN_SPAN;
+    let wet = clip_shape(g * x) / clip_shape(g);
+    (1.0 - mix) * x + mix * wet
+}
+
+/// A block's drive / mix, linear from where the last block ended to its target:
+/// sample `i` of the call sees `drive0 + dstep · i` (the integer `i` is exact in
+/// f32). A function of `i`, not a running sum, so the `f32x4` path (four `i`s at
+/// once) and the scalar path (one at a time) land on the same bits.
+#[derive(Clone, Copy)]
+pub(crate) struct Ramp {
+    drive0: f32,
+    dstep: f32,
+    mix0: f32,
+    mstep: f32,
+}
+
+/// Shape `buf[from..to]` in place, one sample at a time, at the position each
+/// sample has in the call (`i` counts from the start of the buffer).
+///
+/// This is the reference and the 0–3 sample tail, so it must stay scalar: the
+/// optimizer would otherwise widen the loop into the very `f32x4` code it is the
+/// reference for, and the parity test would compare a path with itself. `black_box`
+/// on the index makes the loop opaque to the vectoriser and costs nothing that matters.
+fn distort_scalar(buf: &mut [f32], r: Ramp, from: usize, to: usize) {
+    for i in from..to {
+        let k = core::hint::black_box(i) as f32;
+        buf[i] = distort_sample(buf[i], r.drive0 + r.dstep * k, r.mix0 + r.mstep * k);
+    }
+}
+
+/// The waveshaper's knobs. All state is the four knob values and whether the next
+/// block starts at its targets; there is nothing recursive to carry, so no
+/// denormal flush and no state to ring into the next note.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct Distortion {
+    drive_target: f32,
+    mix_target: f32,
+    drive_now: f32,
+    mix_now: f32,
+    primed: bool,
+}
+
+impl Distortion {
+    /// Unconfigured = identity (drive 0, mix 0: a never-configured stage passes
+    /// audio through; the worklet refuses to run before the first successful
+    /// `configure`).
+    pub const fn new() -> Self {
+        Distortion {
+            drive_target: 0.0,
+            mix_target: 0.0,
+            drive_now: 0.0,
+            mix_now: 0.0,
+            primed: false,
+        }
+    }
+
+    /// Set the targets, clamped to [0, 1]. Returns false — keeping the previous
+    /// targets — for a non-finite argument. (The kernel never traps; the caller reports.)
+    pub fn configure(&mut self, drive: f32, mix: f32) -> bool {
+        if !drive.is_finite() || !mix.is_finite() {
+            return false;
+        }
+        self.drive_target = clamp01(drive);
+        self.mix_target = clamp01(mix);
+        true
+    }
+
+    /// The next block starts at the targets (a new note), not at the last block's values.
+    pub fn reset(&mut self) {
+        self.primed = false;
+    }
+
+    /// The ramp of the next `frames`-sample block, which ends the block at its
+    /// targets. The first block after a reset starts there too.
+    fn begin_block(&mut self, frames: usize) -> Ramp {
+        if !self.primed {
+            self.drive_now = self.drive_target;
+            self.mix_now = self.mix_target;
+            self.primed = true;
+        }
+        let step = if frames > 0 { 1.0 / frames as f32 } else { 0.0 };
+        let r = Ramp {
+            drive0: self.drive_now,
+            dstep: (self.drive_target - self.drive_now) * step,
+            mix0: self.mix_now,
+            mstep: (self.mix_target - self.mix_now) * step,
+        };
+        self.drive_now = self.drive_target;
+        self.mix_now = self.mix_target;
+        r
+    }
+}
+
+impl Default for Distortion {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// `v` clamped to [0, 1]; `v` is finite (the callers check).
+#[inline(always)]
+fn clamp01(v: f32) -> f32 {
+    if v < 0.0 {
+        0.0
+    } else if v > 1.0 {
+        1.0
+    } else {
+        v
+    }
+}
+
 // ── SIMD DSP (the shipped path) ─────────────────────────────────────────────
 
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -853,6 +1079,51 @@ mod simd {
         f.z1 = f64x2_extract_lane::<0>(z);
         f.z2 = f64x2_extract_lane::<1>(z);
     }
+
+    /// `clip_shape` for four lanes: the same `pmax`, `pmin`, then
+    /// `c·(27 + c²) / (27 + 9·c²)`, operation for operation.
+    #[inline(always)]
+    fn clip_shape(x: v128) -> v128 {
+        let c = f32x4_pmin(f32x4_pmax(x, splat(-DIST_KNEE)), splat(DIST_KNEE));
+        let c2 = f32x4_mul(c, c);
+        f32x4_div(
+            f32x4_mul(c, f32x4_add(splat(27.0), c2)),
+            f32x4_add(splat(27.0), f32x4_mul(splat(9.0), c2)),
+        )
+    }
+
+    /// Shape `blocks` (a multiple of 4, ≤ MAX_FRAMES) samples of `buf` in place,
+    /// four at a time, at `ramp`'s drive / mix for each sample's position `i`
+    /// (see `distort_sample` for the maths — this is it, lane-wise).
+    ///
+    /// Each group is one load, a dozen vector operations, two divides (the shaped
+    /// signal and the normaliser, which moves with a ramping drive) and one
+    /// store; there is no loop-carried state, so the groups are independent.
+    ///
+    /// # Safety
+    /// `blocks` must be a multiple of 4, and `buf` valid for `blocks` f32s.
+    pub unsafe fn distort_blocks(ramp: Ramp, buf: *mut f32, blocks: usize) {
+        let (drive0, dstep) = (splat(ramp.drive0), splat(ramp.dstep));
+        let (mix0, mstep) = (splat(ramp.mix0), splat(ramp.mstep));
+        let (one, span) = (splat(1.0), splat(DIST_GAIN_SPAN));
+        let lanes = f32x4(0.0, 1.0, 2.0, 3.0);
+        let infinity = splat(f32::INFINITY);
+
+        let mut i = 0;
+        while i < blocks {
+            let x = v128_load(buf.add(i) as *const v128);
+            // |x| < ∞ is false for NaN and ±∞: those lanes become +0.
+            let x = v128_and(x, f32x4_lt(f32x4_abs(x), infinity));
+            let k = f32x4_add(splat(i as f32), lanes);
+            let drive = f32x4_add(drive0, f32x4_mul(dstep, k));
+            let mix = f32x4_add(mix0, f32x4_mul(mstep, k));
+            let g = f32x4_add(one, f32x4_mul(drive, span));
+            let wet = f32x4_div(clip_shape(f32x4_mul(g, x)), clip_shape(g));
+            let y = f32x4_add(f32x4_mul(f32x4_sub(one, mix), x), f32x4_mul(mix, wet));
+            v128_store(buf.add(i) as *mut v128, y);
+            i += 4;
+        }
+    }
 }
 
 // ── C ABI ───────────────────────────────────────────────────────────────────
@@ -945,6 +1216,31 @@ mod abi {
     #[no_mangle]
     pub extern "C" fn rflt_process_scalar(frames: u32) -> u32 {
         engine().filter_process_scalar(frames as usize) as u32
+    }
+
+    #[no_mangle]
+    pub extern "C" fn rdst_buf_ptr() -> *mut f32 {
+        engine().dist_buf_mut().as_mut_ptr()
+    }
+
+    #[no_mangle]
+    pub extern "C" fn rdst_configure(drive: f32, mix: f32) -> i32 {
+        engine().dist_configure(drive, mix) as i32
+    }
+
+    #[no_mangle]
+    pub extern "C" fn rdst_reset() {
+        engine().dist_reset()
+    }
+
+    #[no_mangle]
+    pub extern "C" fn rdst_process(frames: u32) -> u32 {
+        engine().dist_process(frames as usize) as u32
+    }
+
+    #[no_mangle]
+    pub extern "C" fn rdst_process_scalar(frames: u32) -> u32 {
+        engine().dist_process_scalar(frames as usize) as u32
     }
 
     #[cfg(not(test))]
@@ -1521,5 +1817,254 @@ mod tests {
         e.filter_buf_mut()[..128].fill(0.5);
         e.filter_process(128);
         assert_eq!(&e.out()[..128], &osc[..]);
+    }
+    // ── Rust distortion (#1663) ─────────────────────────────────────────────
+
+    /// The textbook curve in f64: `assembly/distortion.ts`'s `shape`.
+    fn pade(x: f64) -> f64 {
+        if x >= 3.0 {
+            1.0
+        } else if x <= -3.0 {
+            -1.0
+        } else {
+            let x2 = x * x;
+            x * (27.0 + x2) / (27.0 + 9.0 * x2)
+        }
+    }
+
+    /// `assembly/distortion.ts`'s per-sample map, f64, at a fixed drive / mix.
+    fn reference_distort(x: f64, drive: f64, mix: f64) -> f64 {
+        let g = 1.0 + drive * 23.0;
+        let wet = pade(g * x) / pade(g);
+        x + mix * (wet - x)
+    }
+
+    fn distorted(engine: &mut Engine, x: &[f32]) -> Vec<f32> {
+        let mut out = Vec::with_capacity(x.len());
+        for chunk in x.chunks(128) {
+            engine.dist_buf_mut()[..chunk.len()].copy_from_slice(chunk);
+            engine.dist_process(chunk.len());
+            out.extend_from_slice(&engine.dist_buf[..chunk.len()]);
+        }
+        out
+    }
+
+    fn configured_dist(drive: f32, mix: f32) -> Box<Engine> {
+        let mut e = Box::new(Engine::new());
+        assert!(e.init(SR));
+        assert!(e.dist_configure(drive, mix));
+        e
+    }
+
+    #[test]
+    fn the_curve_is_the_pade_tanh_with_the_wam_gain_law() {
+        // Within f32 rounding of the double-precision kernel it mirrors, across the
+        // whole drive range, a mix that is neither end, and inputs past the knee.
+        let x: Vec<f32> = (-1_200..=1_200).map(|k| k as f32 / 1_000.0).collect();
+        for drive in [0.0f32, 0.1, 0.4, 0.75, 1.0] {
+            for mix in [0.0f32, 0.5, 1.0] {
+                let mut e = configured_dist(drive, mix);
+                let got = distorted(&mut e, &x);
+                for (i, (&xi, &gi)) in x.iter().zip(&got).enumerate() {
+                    let want = reference_distort(xi as f64, drive as f64, mix as f64);
+                    assert!(
+                        (gi as f64 - want).abs() < 4.0e-6,
+                        "drive {drive} mix {mix} x[{i}] = {xi}: {gi} vs {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn full_scale_leaves_at_full_scale_at_every_drive() {
+        // The 1 / shape(g) normaliser: DRIVE thickens, it does not get louder.
+        for drive in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
+            let mut e = configured_dist(drive, 1.0);
+            let y = distorted(&mut e, &[1.0, -1.0, 1.0, -1.0, 1.0]);
+            for v in y {
+                assert!((v.abs() - 1.0).abs() < 1.0e-6, "drive {drive}: {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn output_is_bounded_and_the_curve_is_odd_and_monotonic() {
+        let x: Vec<f32> = (-2_000..=2_000).map(|k| k as f32 / 500.0).collect();
+        for drive in [0.2f32, 1.0] {
+            let mut up = configured_dist(drive, 1.0);
+            let y = distorted(&mut up, &x);
+            // The ramp is flat (a repeated configure with the same targets), so a
+            // sample's neighbours are on the same curve.
+            for w in y.windows(2) {
+                assert!(w[1] >= w[0], "drive {drive}: not monotonic: {} then {}", w[0], w[1]);
+            }
+            assert!(y.iter().all(|v| v.abs() <= 1.0 + 1.0e-6));
+            let mut down = configured_dist(drive, 1.0);
+            let flipped: Vec<f32> = x.iter().map(|v| -v).collect();
+            let z = distorted(&mut down, &flipped);
+            for (a, b) in y.iter().zip(&z) {
+                // Values, not bits: the sign of a zero is not part of "odd".
+                assert_eq!(*a, -*b, "drive {drive}: not odd");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sine_gains_odd_harmonics_and_no_dc() {
+        let n = SR as usize; // 1 Hz bins, so an integer-Hz tone sits on exact bins
+        let hz = 1_000.0f32;
+        let x: Vec<f32> = (0..n)
+            .map(|i| 0.8 * (2.0 * std::f32::consts::PI * hz * i as f32 / SR).sin())
+            .collect();
+        let tone = |y: &[f32], bin: usize| -> f64 {
+            let w = 2.0 * std::f64::consts::PI * bin as f64 / y.len() as f64;
+            let (mut re, mut im) = (0.0f64, 0.0f64);
+            for (i, &v) in y.iter().enumerate() {
+                re += v as f64 * (w * i as f64).cos();
+                im += v as f64 * (w * i as f64).sin();
+            }
+            (re * re + im * im).sqrt() / y.len() as f64 * 2.0
+        };
+        let mut e = configured_dist(0.8, 1.0);
+        let y = distorted(&mut e, &x);
+        let mean = y.iter().map(|&v| v as f64).sum::<f64>() / n as f64;
+        assert!(mean.abs() < 1.0e-4, "DC {mean}");
+        let (h1, h2, h3) = (tone(&y, 1_000), tone(&y, 2_000), tone(&y, 3_000));
+        assert!(h3 > 0.05 * h1, "no third harmonic: {h3} vs {h1}");
+        assert!(h2 < 1.0e-3 * h1, "even harmonic {h2} vs {h1}");
+        // And a clean input stays clean at drive 0 / mix 0.
+        let mut clean = configured_dist(0.0, 0.0);
+        assert_eq!(distorted(&mut clean, &x), x);
+    }
+
+    #[test]
+    fn mix_zero_is_the_dry_signal_bit_for_bit() {
+        let x = lcg_noise(1_000, 7);
+        let mut e = configured_dist(1.0, 0.0);
+        let y = distorted(&mut e, &x);
+        for (a, b) in x.iter().zip(&y) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
+
+    #[test]
+    fn an_unconfigured_distortion_is_an_identity() {
+        let mut e = Box::new(Engine::new());
+        e.init(SR);
+        for (i, v) in e.dist_buf_mut()[..64].iter_mut().enumerate() {
+            *v = i as f32 * 0.01 - 0.3;
+        }
+        e.dist_process(63); // 15 groups of four and a 3-sample tail
+        e.dist_process_scalar(1);
+        for (i, v) in e.dist_buf[..63].iter().enumerate() {
+            assert_eq!(v.to_bits(), (i as f32 * 0.01 - 0.3).to_bits());
+        }
+    }
+
+    #[test]
+    fn non_finite_input_is_silenced_not_shaped() {
+        let mut e = configured_dist(1.0, 1.0);
+        let y = distorted(&mut e, &[f32::NAN, 0.5, f32::INFINITY, f32::NEG_INFINITY, -0.5, 1.0e30]);
+        assert_eq!(y[0], 0.0);
+        assert_eq!(y[2], 0.0);
+        assert_eq!(y[3], 0.0);
+        assert!(y.iter().all(|v| v.is_finite() && v.abs() <= 1.0 + 1.0e-6), "{y:?}");
+        // Huge but finite input saturates instead of overflowing the polynomial.
+        assert!((y[5] - 1.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn refused_arguments_keep_the_previous_knobs_and_good_ones_are_clamped() {
+        let mut d = Distortion::new();
+        assert!(d.configure(0.5, 0.25));
+        let before = (d.drive_target, d.mix_target);
+        for (drive, mix) in [
+            (f32::NAN, 0.5),
+            (0.5, f32::NAN),
+            (f32::INFINITY, 0.5),
+            (0.5, f32::NEG_INFINITY),
+        ] {
+            assert!(!d.configure(drive, mix), "{drive} {mix}");
+            assert_eq!((d.drive_target, d.mix_target), before);
+        }
+        assert!(d.configure(7.0, -3.0));
+        assert_eq!((d.drive_target, d.mix_target), (1.0, 0.0));
+    }
+
+    #[test]
+    fn the_first_block_starts_at_its_targets_and_later_blocks_ramp_to_them() {
+        let mut e = Box::new(Engine::new());
+        e.init(SR);
+        e.dist_configure(0.0, 1.0);
+        let x = vec![0.3f32; 128];
+        let at = |drive: f32| reference_distort(0.3, drive as f64, 1.0) as f32;
+
+        // Primed: no glide in from the pre-configure state (drive 0, mix 0).
+        e.dist_buf_mut()[..128].copy_from_slice(&x);
+        e.dist_process(128);
+        assert!((e.dist_buf[0] - at(0.0)).abs() < 1.0e-6);
+        assert!((e.dist_buf[127] - at(0.0)).abs() < 1.0e-6);
+
+        // Then a knob move ramps across the next block: starts where the last
+        // block ended, finishes one step short of the new target.
+        e.dist_configure(1.0, 1.0);
+        e.dist_buf_mut()[..128].copy_from_slice(&x);
+        e.dist_process(128);
+        assert!((e.dist_buf[0] - at(0.0)).abs() < 1.0e-6, "starts at the old drive");
+        assert!((e.dist_buf[127] - at(127.0 / 128.0)).abs() < 1.0e-5, "ends a step short");
+        assert!(e.dist_buf.windows(2).take(127).all(|w| w[1] >= w[0] - 1.0e-7));
+
+        // And the block after sits on the target.
+        e.dist_buf_mut()[..128].copy_from_slice(&x);
+        e.dist_process(128);
+        assert!((e.dist_buf[0] - at(1.0)).abs() < 1.0e-6);
+
+        // A reset starts the next block at the targets again (a new note).
+        e.dist_configure(0.0, 1.0);
+        e.dist_reset();
+        e.dist_buf_mut()[..128].copy_from_slice(&x);
+        e.dist_process(128);
+        assert!((e.dist_buf[0] - at(0.0)).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn process_and_process_scalar_agree_bit_for_bit_for_every_length_and_ramp() {
+        // On the host both are scalar; on wasm32 `dist_process` is the f32x4 path
+        // and rustDistortion.realWasm.test.ts holds it to the same contract.
+        let x = lcg_noise(4_096, 31);
+        for len in [0usize, 1, 2, 3, 4, 5, 7, 8, 13, 128, 1_021, 1_024] {
+            let mut a = Box::new(Engine::new());
+            let mut b = Box::new(Engine::new());
+            for e in [&mut a, &mut b] {
+                e.init(SR);
+                e.dist_configure(0.3, 1.0);
+            }
+            for (step, chunk) in x.chunks(len.max(1)).take(8).enumerate() {
+                let n = chunk.len().min(len);
+                // Move the knobs every block so the ramps are live.
+                for e in [&mut a, &mut b] {
+                    e.dist_configure((step as f32 * 0.37) % 1.0, 1.0 - (step as f32 * 0.21) % 1.0);
+                }
+                a.dist_buf_mut()[..n].copy_from_slice(&chunk[..n]);
+                b.dist_buf_mut()[..n].copy_from_slice(&chunk[..n]);
+                assert_eq!(a.dist_process(n), b.dist_process_scalar(n));
+                assert_eq!(a.dist_buf[..n], b.dist_buf[..n], "len {len} step {step}");
+            }
+        }
+    }
+
+    #[test]
+    fn frames_are_clamped_and_the_other_buffers_are_untouched() {
+        let mut e = configured_dist(1.0, 1.0);
+        e.freq_mut()[0] = 440.0;
+        e.render(SHAPE_SAW, 128, false);
+        let osc = e.out()[..128].to_vec();
+        e.filter_buf_mut()[..128].fill(0.25);
+        e.dist_buf_mut().fill(0.5);
+        assert_eq!(e.dist_process(MAX_FRAMES * 4), MAX_FRAMES);
+        assert_eq!(e.dist_process_scalar(MAX_FRAMES * 4), MAX_FRAMES);
+        assert_eq!(&e.out()[..128], &osc[..]);
+        assert!(e.filt[..128].iter().all(|&v| v == 0.25));
     }
 }

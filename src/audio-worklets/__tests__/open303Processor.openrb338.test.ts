@@ -1,32 +1,33 @@
-import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetHyphonNativeSessionForTests } from '../hyphonNativeSession';
-import { resetOpenrb338HostForTests } from '../open303/openrb338Host';
-import { MessageEventSink } from '../../shared/rt/eventTransport';
-import { VoiceEvent } from '../../shared/rt/hyphonNativeExports';
-import { OPENRB338_UNAVAILABLE_REASON } from '../openrb338';
-import { OPENRB338_REST_EVENT } from '../open303/openrb338LiveVoice';
+import { OPENRB338_ABI_VERSION, OPENRB338_MODE_IDS, OPENRB338_UNAVAILABLE_REASON } from '../openrb338';
+import { instantiateOpenrb338 as referenceInstance, renderOpenrb338 } from '../../audio/offline/compare303/openrb338Voice';
+import { ACCENT_VELOCITY, NORMAL_VELOCITY, PARAM, sortEvents, type Voice303Script } from '../../audio/offline/compare303/script';
 
 /**
- * #1729: the 303 worklet instantiates openrb338.wasm (posted by the main
- * thread as `init-openrb338`) and plays the openrb-338 voice through it.
+ * #1729: open303-processor plays the openrb-338 voice from the module the
+ * main thread posts (`init-openrb338`).
  *
- * hyphon_native is faked as in open303Processor.noteTiming.test.ts; the
- * openrb module is a stub with the Openrb338Exports ABI that records every
- * call and renders a ramp, so the tests see exactly which calls the worklet
- * makes, in which order, and where a block is split. The real module is
- * checked against the reference renders in open303Processor.openrb338.realWasm.test.ts.
+ * The first block runs against a stub module and pins down the worklet's
+ * half: instantiation and ABI checks, one handle per part, mode switches,
+ * destroy on switch-away and dispose, notes / slide / accent / params on
+ * their frames. The second drives the real `openrb338.wasm` (when built:
+ * `pnpm run build:wasm:openrb338`) through the processor at 44.1 kHz and
+ * checks the output equals the verified offline reference render, bit for bit.
  */
 
-const SAMPLE_RATE = 48000;
-const BLOCK = 128;
 const OPEN303 = 1;
+const BLOCK = 128;
+const ROOT = resolve(__dirname, '../../..');
+const OPENRB_WASM = resolve(ROOT, 'openrb338/pkg/openrb338.wasm');
 
 class FakePort {
   onmessage: ((e: MessageEvent) => unknown) | null = null;
   readonly posted: Array<{ type: string; data?: Record<string, unknown> }> = [];
   postMessage(msg: { type: string; data?: Record<string, unknown> }) {
-    // Copy: the worklet reuses its message objects.
-    this.posted.push({ type: msg.type, data: msg.data ? { ...msg.data } : undefined });
+    this.posted.push(structuredClone(msg));
   }
   addEventListener() {}
   removeEventListener() {}
@@ -41,9 +42,6 @@ type Voice = {
 };
 type VoiceCtor = new () => Voice;
 const registered = new Map<string, VoiceCtor>();
-
-type Call = { fn: string; args: number[] };
-
 const g = globalThis as unknown as {
   currentFrame?: number;
   sampleRate?: number;
@@ -51,19 +49,9 @@ const g = globalThis as unknown as {
   registerProcessor?: (name: string, ctor: VoiceCtor) => void;
 };
 
-/** A real (empty) module object: the worklet checks `instanceof WebAssembly.Module`. */
-const RealModule = WebAssembly.Module;
-const RealMemory = WebAssembly.Memory;
-const openrbModule = new RealModule(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
-
-/** How the stub openrb module behaves in one test. */
-interface StubOptions {
-  abiVersion: number;
-  instantiateError: Error | null;
-  createReturns: number | null;
-  renderThrows: boolean;
-  rest: boolean;
-  bitExactProbe: boolean;
+/** A real, empty compiled module: `instanceof WebAssembly.Module` holds. */
+function emptyModule(): WebAssembly.Module {
+  return new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 }
 
 beforeAll(async () => {
@@ -71,7 +59,6 @@ beforeAll(async () => {
     readonly port = new FakePort();
   };
   g.registerProcessor = (name, ctor) => registered.set(name, ctor);
-  g.sampleRate = SAMPLE_RATE;
   await import('../open303-processor');
 });
 
@@ -80,424 +67,400 @@ afterAll(() => {
   delete g.sampleRate;
 });
 
-describe('open303-processor plays openrb-338 through openrb338.wasm (#1729)', () => {
-  let native: Call[];
-  let rb: Call[];
-  let opts: StubOptions;
-  let openrbInstantiations: number;
-  let voice: Voice;
-  let rbMemory: WebAssembly.Memory;
-
-  const rbNamed = (fn: string) => rb.filter((c) => c.fn === fn);
-  const rbTrace = () => rb.map((c) => `${c.fn}(${c.args.join(',')})`);
-  const types = (v: Voice = voice) => v.port.posted.map((m) => m.type);
-  const send = (type: string, data?: Record<string, unknown>, v: Voice = voice) => v.port.deliver({ type, data });
-
-  function render(frame: number, v: Voice = voice, frames = BLOCK) {
-    g.currentFrame = frame;
-    const out = [new Float32Array(frames), new Float32Array(frames)];
-    expect(() => v.process([], [out], {})).not.toThrow();
-    return out;
-  }
-
-  /** The stub's openrb303_* exports. Handle h renders h * 1000 + its running sample count. */
-  function stubExports() {
-    let nextHandle = 1;
-    const rendered = new Map<number, number>();
-    const rec = (fn: string) => (...args: number[]) => {
-      rb.push({ fn, args });
-    };
-    const exports: Record<string, unknown> = {
-      memory: rbMemory,
-      openrb303_abi_version: () => opts.abiVersion,
-      openrb303_create: (sr: number, mode: number) => {
-        rb.push({ fn: 'create', args: [sr, mode] });
-        return opts.createReturns ?? nextHandle++;
+/** The processor on a fake hyphon_native session at `rate`. */
+async function bootProcessor(rate: number): Promise<{ voice: Voice; calls: string[] }> {
+  resetHyphonNativeSessionForTests();
+  g.sampleRate = rate;
+  const calls: string[] = [];
+  const RealMemory = WebAssembly.Memory;
+  let memory: WebAssembly.Memory;
+  const memorySpy = vi.spyOn(WebAssembly, 'Memory').mockImplementation(function (desc: WebAssembly.MemoryDescriptor) {
+    memory = new RealMemory({ initial: 1, maximum: 4, shared: desc.shared });
+    return memory;
+  } as unknown as typeof WebAssembly.Memory);
+  vi.spyOn(WebAssembly, 'compile').mockResolvedValue({} as WebAssembly.Module);
+  vi.spyOn(WebAssembly.Module, 'imports').mockReturnValue([{ module: 'a', name: 'a', kind: 'memory' }]);
+  const instantiateSpy = vi.spyOn(WebAssembly, 'instantiate').mockImplementation(((_m: WebAssembly.Module, imports: WebAssembly.Imports) => {
+    const api = (prefix: string, handle: number) => ({
+      [`${prefix}_create`]: () => handle,
+      [`${prefix}_destroy`]: () => {},
+      [`${prefix}_init`]: () => 1,
+      [`${prefix}_push_event`]: () => { calls.push(`${prefix}_push_event`); return 1; },
+      [`${prefix}_cancel_notes`]: () => calls.push(`${prefix}_cancel_notes`),
+      [`${prefix}_flush`]: () => calls.push(`${prefix}_flush`),
+      [`${prefix}_all_notes_off`]: () => calls.push(`${prefix}_all_notes_off`),
+      [`${prefix}_set_param`]: () => calls.push(`${prefix}_set_param`),
+      [`${prefix}_render`]: (h: number, _start: number, frames: number) => {
+        calls.push(`${prefix}_render`);
+        const ptr = 4096 + h * 1024;
+        new Float32Array(memory.buffer, ptr, frames).fill(h / 10);
+        return ptr;
       },
-      openrb303_destroy: rec('destroy'),
-      openrb303_set_mode: rec('set_mode'),
-      openrb303_set_param: (h: number, id: number, v: number) => rb.push({ fn: 'set_param', args: [h, id, Math.fround(v)] }),
-      openrb303_note_on: rec('note_on'),
-      openrb303_note_off: rec('note_off'),
-      openrb303_all_notes_off: rec('all_notes_off'),
-      openrb303_buffer: (h: number, max: number) => {
-        rb.push({ fn: 'buffer', args: [h, max] });
-        return h * 8192;
-      },
-      openrb303_render: (h: number, n: number) => {
-        rb.push({ fn: 'render', args: [h, n] });
-        if (opts.renderThrows) throw new WebAssembly.RuntimeError('unreachable');
-        const start = rendered.get(h) ?? 0;
-        const view = new Float32Array(rbMemory.buffer, h * 8192, n);
-        for (let i = 0; i < n; i++) view[i] = h * 1000 + start + i;
-        rendered.set(h, start + n);
-      },
-    };
-    if (opts.rest) exports.openrb303_rest = rec('rest');
-    if (opts.bitExactProbe) exports.openrb303_is_bit_exact = () => 0;
-    return exports;
-  }
-
-  async function newVoice(): Promise<Voice> {
-    const v = new (registered.get('open303-processor')!)();
-    await v.port.deliver({
-      type: 'init-wasm',
-      data: { wasmBytes: new ArrayBuffer(8), sampleRate: SAMPLE_RATE, isThreaded: true, memoryPages: 512, exportMap: {} },
     });
-    expect(types(v)).toContain('ready');
-    return v;
-  }
+    const exports = {
+      memory: (imports as { a: { a: WebAssembly.Memory } }).a.a,
+      malloc: () => 1024,
+      free: () => {},
+      __wasm_call_ctors: () => {},
+      ...api('open303', OPEN303),
+      ...api('jc303', 2),
+    };
+    return Promise.resolve({ exports } as unknown as WebAssembly.Instance);
+  }) as unknown as typeof WebAssembly.instantiate);
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+
+  const voice = new (registered.get('open303-processor')!)();
+  await voice.port.deliver({
+    type: 'init-wasm',
+    data: { wasmBytes: new ArrayBuffer(8), sampleRate: rate, isThreaded: false, variant: 'st', memoryPages: 256, exportMap: {} },
+  });
+  expect(voice.port.posted.map((m) => m.type)).toContain('ready');
+  // The openrb module is real wasm: put the real Memory / instantiate back.
+  memorySpy.mockRestore();
+  instantiateSpy.mockRestore();
+  voice.port.posted.length = 0;
+  calls.length = 0;
+  return { voice, calls };
+}
+
+function renderBlock(voice: Voice, frame: number): Float32Array[] {
+  g.currentFrame = frame;
+  const out = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+  voice.process([], [out, [new Float32Array(BLOCK), new Float32Array(BLOCK)]], {});
+  return out;
+}
+
+describe('open303-processor openrb-338 voice (stub module)', () => {
+  let voice: Voice;
+  let calls: string[];
+  let abi: number;
+  let x: Record<string, ReturnType<typeof vi.fn>>;
+  let stubMemory: WebAssembly.Memory;
+  const send = (type: string, data?: Record<string, unknown>) => voice.port.deliver({ type, data });
+  const posted = (type: string) => voice.port.posted.filter((m) => m.type === type);
 
   beforeEach(async () => {
-    resetHyphonNativeSessionForTests();
-    resetOpenrb338HostForTests();
-    native = [];
-    rb = [];
-    openrbInstantiations = 0;
-    opts = { abiVersion: 1, instantiateError: null, createReturns: null, renderThrows: false, rest: true, bitExactProbe: true };
-    rbMemory = new RealMemory({ initial: 4 });
-
-    let memory: WebAssembly.Memory;
-    // A function, not an arrow: the session constructs it with `new`.
-    vi.spyOn(WebAssembly, 'Memory').mockImplementation(function (desc: WebAssembly.MemoryDescriptor) {
-      memory = new RealMemory({ initial: 1, maximum: 4, shared: desc.shared });
-      return memory;
-    } as unknown as typeof WebAssembly.Memory);
-    // supportsOpenrb338 checks `memory instanceof WebAssembly.Memory`, which
-    // reads the spy's prototype: point it at the real one.
-    (WebAssembly.Memory as unknown as { prototype: object }).prototype = RealMemory.prototype;
-    vi.spyOn(WebAssembly, 'compile').mockResolvedValue({} as WebAssembly.Module);
-    vi.spyOn(WebAssembly.Module, 'imports').mockReturnValue([{ module: 'a', name: 'a', kind: 'memory' }]);
-    vi.spyOn(WebAssembly, 'instantiate').mockImplementation(((m: WebAssembly.Module, imports: WebAssembly.Imports) => {
-      if (m === openrbModule || m instanceof RealModule) {
-        openrbInstantiations++;
-        if (opts.instantiateError) return Promise.reject(opts.instantiateError);
-        // Given a Module, instantiate resolves to the Instance itself.
-        return Promise.resolve({ exports: stubExports() } as unknown as WebAssembly.Instance);
-      }
-      const record = (fn: string) => (h: number, ...args: number[]) => {
-        native.push({ fn: `${fn}:${h}`, args });
-        return 1;
-      };
-      const voiceApi = (api: string, handle: number) => ({
-        [`${api}_create`]: () => handle,
-        [`${api}_destroy`]: () => {},
-        [`${api}_init`]: () => 1,
-        [`${api}_push_event`]: record(`${api}_push_event`),
-        [`${api}_cancel_notes`]: record(`${api}_cancel_notes`),
-        [`${api}_flush`]: record(`${api}_flush`),
-        [`${api}_all_notes_off`]: record(`${api}_all_notes_off`),
-        [`${api}_set_param`]: record(`${api}_set_param`),
-        [`${api}_render`]: (h: number, blockStart: number, frames: number) => {
-          native.push({ fn: `${api}_render:${h}`, args: [blockStart, frames] });
-          const ptr = 4096 + h * 1024;
-          new Float32Array(memory.buffer, ptr, frames).fill(h / 10);
-          return ptr;
-        },
-      });
-      const exports = {
-        memory: (imports as { a: { a: WebAssembly.Memory } }).a.a,
-        malloc: () => 1024,
-        free: () => {},
-        __wasm_call_ctors: () => {},
-        ...voiceApi('open303', OPEN303),
-        ...voiceApi('jc303', 2),
-      };
-      return Promise.resolve({ exports } as unknown as WebAssembly.Instance);
-    }) as unknown as typeof WebAssembly.instantiate);
-    vi.spyOn(console, 'log').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    voice = await newVoice();
-    native = [];
+    ({ voice, calls } = await bootProcessor(48000));
+    abi = OPENRB338_ABI_VERSION;
+    stubMemory = new WebAssembly.Memory({ initial: 1 });
+    let next = 0;
+    x = {
+      openrb303_abi_version: vi.fn(() => abi),
+      openrb303_create: vi.fn(() => ++next),
+      openrb303_destroy: vi.fn(),
+      openrb303_set_mode: vi.fn(),
+      openrb303_set_param: vi.fn(),
+      openrb303_note_on: vi.fn(),
+      openrb303_note_off: vi.fn(),
+      openrb303_all_notes_off: vi.fn(),
+      openrb303_buffer: vi.fn((h: number) => 1024 * h),
+      openrb303_render: vi.fn((h: number, frames: number) => {
+        new Float32Array(stubMemory.buffer, 1024 * h, frames).fill(0.25);
+      }),
+    };
+    const exports = { memory: stubMemory, ...x };
+    vi.spyOn(WebAssembly, 'Instance').mockImplementation(function () {
+      return { exports };
+    } as unknown as typeof WebAssembly.Instance);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     resetHyphonNativeSessionForTests();
-    resetOpenrb338HostForTests();
   });
 
-  async function selectOpenrb(model = 'openrb338-2.0', v: Voice = voice) {
-    await send('init-openrb338', { module: openrbModule }, v);
-    await send('set-303-model', { model, engine: 'openrb338' }, v);
+  it('without a module it reports the main thread\'s reason and plays stock', () => {
+    send('init-openrb338', { module: null, reason: 'openrb338.wasm could not be fetched (HTTP 404)' });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    expect(posted('openrb338-unavailable')[0]?.data).toMatchObject({
+      model: 'openrb338-vintage',
+      reason: 'openrb338.wasm could not be fetched (HTTP 404)',
+      fallbackModel: 'stock-open303',
+    });
+    expect(posted('model-changed').at(-1)?.data).toMatchObject({ engine: 'open303' });
+  });
+
+  it('never posted a module: the not-bundled reason', () => {
+    send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
+    expect(posted('openrb338-unavailable')[0]?.data?.reason).toBe(OPENRB338_UNAVAILABLE_REASON);
+  });
+
+  it('an ABI mismatch stays on stock with a specific reason', () => {
+    abi = 99;
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
+    expect(posted('openrb338-unavailable')[0]?.data?.reason).toMatch(/ABI mismatch \(module 99, worklet speaks 1\)/);
+    expect(x.openrb303_create).not.toHaveBeenCalled();
+  });
+
+  it('an instantiate failure stays on stock with a specific reason', () => {
+    vi.mocked(WebAssembly.Instance).mockImplementation(function () {
+      throw new Error('out of memory');
+    } as unknown as typeof WebAssembly.Instance);
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    expect(posted('openrb338-unavailable')[0]?.data?.reason).toMatch(/failed to instantiate \(out of memory\)/);
+  });
+
+  it('plays the module: one voice, notes / slide / accent / params on their frames', () => {
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
+    expect(posted('openrb338-unavailable')).toEqual([]);
+    expect(posted('model-changed').at(-1)?.data).toEqual({ model: 'openrb338-2.0', engine: 'openrb338' });
+    expect(x.openrb303_create).toHaveBeenCalledWith(48000, OPENRB338_MODE_IDS.v2);
+    expect(x.openrb303_buffer).toHaveBeenCalledTimes(1);
+
+    // Block 0..127: a param at 10, a note at 40 whose gate playSynth closes at 100,
+    // an accented slide into 43 at 100, and a stale note-off at 101.
+    send('param', { func: 'jc303_setCutoff', value: 0.4, audioTime: 10 / 48000 });
+    send('noteOn', { note: 36, velocity: NORMAL_VELOCITY, audioTime: 40 / 48000 });
+    send('noteOff', { note: 36, audioTime: 100 / 48000 });
+    send('noteOn', { note: 43, velocity: ACCENT_VELOCITY, audioTime: 100 / 48000, slide: true });
+    send('noteOff', { note: 36, audioTime: 101 / 48000 });
+    expect(x.openrb303_note_on).not.toHaveBeenCalled(); // queued, not applied on arrival
+    const [left, right] = renderBlock(voice, 0);
+
+    // Rendered in pieces cut at 10, 40, 100 and 101.
+    expect(x.openrb303_render.mock.calls.map(([, n]) => n as number)).toEqual([10, 30, 60, 1, 27]);
+    expect(x.openrb303_set_param).toHaveBeenCalledWith(1, PARAM.cutoff, expect.closeTo(0.4, 6));
+    // The slide lands while 36 is held (the gate's note-off was dropped): legato, no note-off.
+    expect(x.openrb303_note_on.mock.calls).toEqual([[1, 36, NORMAL_VELOCITY], [1, 43, ACCENT_VELOCITY]]);
+    expect(x.openrb303_note_off).not.toHaveBeenCalled();
+    expect(left[0]).toBe(0.25);
+    expect(right[BLOCK - 1]).toBe(0.25);
+    // No native 303 voice renders while openrb plays.
+    expect(calls.filter((c) => c.endsWith('_render'))).toEqual([]);
+  });
+
+  it('a note-on over a held note without the slide flag retriggers (the native mono rule)', () => {
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    send('noteOn', { note: 36, velocity: NORMAL_VELOCITY, audioTime: 10 / 48000 });
+    send('noteOn', { note: 41, velocity: NORMAL_VELOCITY, audioTime: 60 / 48000 });
+    renderBlock(voice, 0);
+    const order = [...x.openrb303_note_on.mock.calls.map((c, i) => ({ c: `on ${c[1]}`, o: x.openrb303_note_on.mock.invocationCallOrder[i] })),
+      ...x.openrb303_note_off.mock.calls.map((c, i) => ({ c: `off ${c[1]}`, o: x.openrb303_note_off.mock.invocationCallOrder[i] }))]
+      .sort((a, b) => a.o - b.o).map((e) => e.c);
+    expect(order).toEqual(['on 36', 'off 36', 'on 41']);
+  });
+
+  it('releases a note held for 8 s, on the frame the limit is reached', () => {
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    send('noteOn', { note: 36, velocity: NORMAL_VELOCITY }); // live key, no note-off yet
+    const limit = 8 * 48000;
+    for (let frame = 0; frame < limit + 2 * BLOCK; frame += BLOCK) renderBlock(voice, frame);
+    expect(x.openrb303_note_off).toHaveBeenCalledWith(1, 36);
+    const rendered = x.openrb303_render.mock.calls.map(([, n]) => n as number);
+    // The chunk boundary falls exactly on the limit.
+    let total = 0;
+    expect(rendered.some((n) => (total += n) === limit)).toBe(true);
+  });
+
+  it('Vintage ↔ 2.0 is a mode switch on the same voice, without dropping notes', () => {
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    send('noteOn', { note: 36, velocity: NORMAL_VELOCITY, audioTime: 200 / 48000 });
+    send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
+    expect(x.openrb303_create).toHaveBeenCalledTimes(1);
+    expect(x.openrb303_set_mode).toHaveBeenCalledWith(1, OPENRB338_MODE_IDS.v2);
+    expect(x.openrb303_all_notes_off).not.toHaveBeenCalled();
+    renderBlock(voice, 128);
+    renderBlock(voice, 256);
+    expect(x.openrb303_note_on).toHaveBeenCalledWith(1, 36, NORMAL_VELOCITY);
+  });
+
+  it('switching away quiets and destroys the voice; switching back makes a new one', () => {
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    send('param', { func: 'jc303_setDecay', value: 0.3, audioTime: 1 });
+    send('noteOn', { note: 40, velocity: NORMAL_VELOCITY, audioTime: 1 });
+    send('set-303-model', { model: 'stock-open303', engine: 'open303' });
+    // The queued note is dropped, the queued param lands, the gate closes, the handle goes.
+    expect(x.openrb303_note_on).not.toHaveBeenCalled();
+    expect(x.openrb303_set_param).toHaveBeenCalledWith(1, PARAM.decay, expect.closeTo(0.3, 6));
+    expect(x.openrb303_all_notes_off).toHaveBeenCalledWith(1);
+    expect(x.openrb303_destroy).toHaveBeenCalledWith(1);
+
+    calls.length = 0;
+    send('noteOn', { note: 40, velocity: NORMAL_VELOCITY, audioTime: 2 });
+    renderBlock(voice, 96000);
+    expect(calls).toEqual(['open303_push_event', 'open303_render']);
+
+    send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
+    expect(x.openrb303_create).toHaveBeenCalledTimes(2);
+  });
+
+  it('a stop cancels queued notes and releases on the next block', () => {
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    send('noteOn', { note: 40, velocity: NORMAL_VELOCITY, audioTime: 1 });
+    send('allNotesOff');
+    renderBlock(voice, 0);
+    expect(x.openrb303_note_on).not.toHaveBeenCalled();
+    expect(x.openrb303_all_notes_off).toHaveBeenCalledTimes(1);
+  });
+
+  it('dispose destroys the handle', () => {
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    send('dispose');
+    expect(x.openrb303_destroy).toHaveBeenCalledWith(1);
+  });
+
+  it('a trap in render silences the block instead of throwing out of process()', () => {
+    send('init-openrb338', { module: emptyModule() });
+    send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
+    x.openrb303_render.mockImplementation(() => {
+      throw new WebAssembly.RuntimeError('unreachable');
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const [left] = renderBlock(voice, 0);
+    expect(left.every((s) => s === 0)).toBe(true);
+  });
+
+  it('init-openrb338 and set-303-model wait for READY like the other configuration messages', async () => {
+    resetHyphonNativeSessionForTests();
+    const fresh = new (registered.get('open303-processor')!)();
+    await fresh.port.deliver({ type: 'init-openrb338', data: { module: emptyModule() } });
+    await fresh.port.deliver({ type: 'set-303-model', data: { model: 'openrb338-2.0', engine: 'openrb338' } });
+    expect(x.openrb303_create).not.toHaveBeenCalled(); // queued until ready
+  });
+});
+
+describe.skipIf(!existsSync(OPENRB_WASM))('open303-processor openrb-338 voice (real openrb338.wasm)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetHyphonNativeSessionForTests();
+  });
+
+  type Live303Event = Voice303Script['events'][number] & { slide?: boolean };
+  const STEP = 0.125;
+  const NOTES = [36, 36, 48, 39, 41, 36, 43, 36];
+  /** Steps slid into. */
+  const SLIDES = new Set([3, 6]);
+
+  const common = (rate: number) => {
+    const f = (sec: number) => Math.round(sec * rate);
+    const events: Live303Event[] = [
+      { frame: 0, kind: 'param', id: PARAM.cutoff, value: 0.35 },
+      { frame: 0, kind: 'param', id: PARAM.resonance, value: 0.8 },
+      { frame: 0, kind: 'param', id: PARAM.envMod, value: 0.6 },
+      { frame: 0, kind: 'param', id: PARAM.decay, value: 0.4 },
+      { frame: 0, kind: 'param', id: PARAM.accent, value: 0.9 },
+      { frame: f(4 * STEP) + 300, kind: 'param', id: PARAM.cutoff, value: 0.7 },
+      { frame: f(5 * STEP) + 50, kind: 'param', id: PARAM.waveform, value: 1 },
+    ];
+    const on = (i: number): Live303Event => ({
+      frame: f(i * STEP) + 17, kind: 'on', note: NOTES[i],
+      velocity: i % 3 === 1 ? ACCENT_VELOCITY : NORMAL_VELOCITY, slide: SLIDES.has(i),
+    });
+    return { f, events, on, totalFrames: Math.ceil(f(1.5) / BLOCK) * BLOCK };
+  };
+
+  /**
+   * ReBirth's form, which the reference driver plays: half-step gates, the gate
+   * before a slide stays open, the slide's note-on lands while it is held.
+   */
+  function rebirthForm(rate: number): { sampleRate: number; totalFrames: number; events: Live303Event[] } {
+    const { f, events, on, totalFrames } = common(rate);
+    NOTES.forEach((note, i) => {
+      events.push(on(i));
+      if (!SLIDES.has(i + 1)) events.push({ frame: f(i * STEP + STEP / 2) + 3, kind: 'off', note });
+    });
+    // A stop: the worklet applies allNotesOff at the next block start.
+    events.push({ frame: Math.ceil(f(1.3) / BLOCK) * BLOCK, kind: 'alloff' });
+    return { sampleRate: rate, totalFrames, events };
   }
 
-  it('creates one voice at the context rate in the selected mode, with its render buffer', async () => {
-    await selectOpenrb('openrb338-vintage');
-    expect(rbTrace()).toEqual(['create(48000,0)', 'buffer(1,1024)']);
-    expect(types()).not.toContain('openrb338-unavailable');
-    const changed = voice.port.posted.find((m) => m.type === 'model-changed');
-    expect(changed?.data).toEqual({ model: 'openrb338-vintage', engine: 'openrb338' });
-    const ready = voice.port.posted.find((m) => m.type === 'openrb338-ready');
-    expect(ready?.data).toEqual({ model: 'openrb338-vintage', bitExact: false, rest: true, sampleRate: SAMPLE_RATE });
-  });
-
-  it('renders through the module, split at each event frame, and hyphon_native renders nothing', async () => {
-    await selectOpenrb();
-    // The switch quieted open303 (cancel, flush, release), as any engine switch does.
-    expect(native.map((c) => c.fn)).toEqual(['open303_cancel_notes:1', 'open303_flush:1', 'open303_all_notes_off:1']);
-    rb = [];
-    native = [];
-    send('noteOn', { note: 36, velocity: 100, audioTime: 48050 / SAMPLE_RATE });
-    expect(rb).toEqual([]); // scheduled, not applied on arrival
-    const [left, right] = render(48000);
-    expect(rbTrace()).toEqual(['render(1,50)', 'note_on(1,36,100)', 'render(1,78)']);
-    expect(native).toEqual([]);
-    // The ramp comes out unscaled (OUTPUT_GAIN 1) on both channels.
-    expect(left[0]).toBe(1000);
-    expect(left[127]).toBe(1127);
-    expect(right[50]).toBe(1050);
-  });
-
-  it('a late event lands on the first frame; one past the block waits for its own', async () => {
-    await selectOpenrb();
-    rb = [];
-    send('noteOn', { note: 40, velocity: 90 }); // live keyboard: frame 0 = next block
-    send('noteOff', { note: 40, audioTime: (96000 + 200) / SAMPLE_RATE });
-    render(96000);
-    expect(rbTrace()).toEqual(['note_on(1,40,90)', 'render(1,128)']);
-    rb = [];
-    render(96128);
-    expect(rbTrace()).toEqual(['render(1,72)', 'note_off(1,40)', 'render(1,56)']);
-  });
-
-  it('keeps slide and accent as the module defines them: overlapping notes in frame order, velocity as sent', async () => {
-    await selectOpenrb();
-    rb = [];
-    const at = (f: number) => (48000 + f) / SAMPLE_RATE;
-    // A slide: the next noteOn arrives while 36 is held; its noteOff is posted first.
-    send('noteOn', { note: 36, velocity: 127, audioTime: at(10) }); // accent (> 100)
-    send('noteOff', { note: 36, audioTime: at(40) });
-    send('noteOn', { note: 43, velocity: 64, audioTime: at(30) }); // slides from 36
-    send('noteOff', { note: 43, audioTime: at(100) });
-    render(48000);
-    expect(rbTrace()).toEqual([
-      'render(1,10)', 'note_on(1,36,127)',
-      'render(1,20)', 'note_on(1,43,64)',
-      'render(1,10)', 'note_off(1,36)',
-      'render(1,60)', 'note_off(1,43)',
-      'render(1,28)',
-    ]);
-  });
-
-  it('params reach the rendered openrb voice on their frame, idle voices at once, and a later voice starts in sync', async () => {
-    send('param', { func: 'jc303_setCutoff', value: 0.25 });
-    send('param', { func: 'jc303_setFilterMode', value: 1 });
-    await selectOpenrb();
-    // Replayed at create, in id order (filter mode is the module's to ignore).
-    expect(rbTrace()).toEqual(['create(48000,1)', 'buffer(1,1024)', 'set_param(1,2,0.25)', 'set_param(1,8,1)']);
-
-    rb = [];
-    native = [];
-    send('param', { func: 'jc303_setResonance', value: 0.5, audioTime: (48000 + 64) / SAMPLE_RATE });
-    expect(native.map((c) => c.fn)).toEqual(['open303_set_param:1', 'jc303_set_param:2']); // idle: now
-    expect(rb).toEqual([]);
-    render(48000);
-    expect(rbTrace()).toEqual(['render(1,64)', 'set_param(1,3,0.5)', 'render(1,64)']);
-  });
-
-  it('Vintage ↔ 2.0 switches the mode on the same handle: no reset, no dropped notes', async () => {
-    await selectOpenrb('openrb338-vintage');
-    send('noteOn', { note: 36, velocity: 100, audioTime: (48000 + 20) / SAMPLE_RATE });
-    rb = [];
-    await send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
-    expect(rb).toEqual([]); // on the next block's first frame
-    render(48000);
-    expect(rbTrace()).toEqual(['set_mode(1,1)', 'render(1,20)', 'note_on(1,36,100)', 'render(1,108)']);
-    expect(rbNamed('create')).toHaveLength(0);
-    expect(types().filter((t) => t === 'openrb338-unavailable')).toEqual([]);
-  });
-
-  it('a mode switch lands after the notes already queued for that first frame', async () => {
-    await selectOpenrb('openrb338-2.0');
-    send('noteOn', { note: 36, velocity: 100, audioTime: 1.0 }); // frame 48000
-    await send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
-    rb = [];
-    render(48000);
-    expect(rbTrace()).toEqual(['note_on(1,36,100)', 'set_mode(1,0)', 'render(1,128)']);
-  });
-
-  it('switching to another voice quiets and destroys the handle; notes then go to open303', async () => {
-    await selectOpenrb();
-    send('noteOn', { note: 36, velocity: 100, audioTime: 2.0 });
-    send('param', { func: 'jc303_setDecay', value: 0.75, audioTime: 2.0 });
-    rb = [];
-    await send('set-303-model', { model: 'stock-open303', engine: 'open303' });
-    // The pending note goes, the pending param lands, the voice releases, then it is freed.
-    expect(rbTrace()).toEqual(['set_param(1,5,0.75)', 'all_notes_off(1)', 'destroy(1)']);
-
-    rb = [];
-    native = [];
-    send('noteOn', { note: 40, velocity: 100, audioTime: 1.2 });
-    render(57600);
-    expect(rb).toEqual([]);
-    expect(native.map((c) => c.fn)).toEqual(['open303_push_event:1', 'open303_render:1']);
-
-    // Selecting it again makes a fresh handle on the same instance.
-    await send('set-303-model', { model: 'openrb338-vintage', engine: 'openrb338' });
-    expect(rbNamed('create')).toEqual([{ fn: 'create', args: [SAMPLE_RATE, 0] }]);
-    expect(openrbInstantiations).toBe(1);
-  });
-
-  it('dispose destroys the handle', async () => {
-    await selectOpenrb();
-    rb = [];
-    await send('dispose');
-    expect(rbTrace()).toEqual(['destroy(1)']);
-  });
-
-  it('a stop cancels the scheduled notes and releases at the next block; params stay', async () => {
-    await selectOpenrb();
-    send('noteOn', { note: 38, velocity: 100, audioTime: 1.01 });
-    send('param', { func: 'jc303_setCutoff', value: 0.5, audioTime: 1.01 });
-    send('allNotesOff');
-    rb = [];
-    render(48000);
-    expect(rbTrace()).toEqual(['all_notes_off(1)', 'render(1,128)']);
-    rb = [];
-    render(48384);
-    expect(rbTrace()).toEqual(['render(1,96)', 'set_param(1,2,0.5)', 'render(1,32)']);
-  });
-
-  it('a rest step plays through the optional openrb303_rest, and only when the module has it', async () => {
-    await selectOpenrb();
-    rb = [];
-    send('rest', { note: 41, velocity: 80, audioTime: (48000 + 16) / SAMPLE_RATE });
-    render(48000);
-    expect(rbTrace()).toEqual(['render(1,16)', 'rest(1,41,80)', 'render(1,112)']);
-  });
-
-  it('a module without openrb303_rest ignores rest steps', async () => {
-    opts.rest = false;
-    await selectOpenrb();
-    rb = [];
-    send('rest', { note: 41, velocity: 80, audioTime: (48000 + 16) / SAMPLE_RATE });
-    render(48000);
-    expect(rbTrace()).toEqual(['render(1,128)']);
-  });
-
-  it('records from the bus are routed to the openrb voice, a cancel dropping the notes before it', async () => {
-    const posted: unknown[] = [];
-    const sink = new MessageEventSink({ postMessage: (m) => posted.push(m) }, 32);
-    const bus = new (registered.get('open303-processor')!)();
-    await bus.port.deliver({
-      type: 'init-wasm',
-      data: { wasmBytes: new ArrayBuffer(8), sampleRate: SAMPLE_RATE, isThreaded: true, memoryPages: 512, exportMap: {}, events: sink.transport },
+  /**
+   * What playSynth sends for full-length gates: every note but a slid-into
+   * one gets a note-off at the end of its step — the same frame as the next
+   * note-on, a slide included — and the slid-into note gets none.
+   */
+  function hyphonForm(rate: number) {
+    const { f, events, on, totalFrames } = common(rate);
+    NOTES.forEach((note, i) => {
+      events.push(on(i));
+      if (!SLIDES.has(i)) events.push({ frame: f((i + 1) * STEP) + 17, kind: 'off', note });
     });
-    await selectOpenrb('openrb338-2.0', bus);
-    rb = [];
-    sink.push(48010, VoiceEvent.NoteOn, 36, 100);
-    sink.push(0, VoiceEvent.CancelNotes, 0, 0);
-    sink.push(0, VoiceEvent.AllNotesOff, 0, 0);
-    sink.push(48020, VoiceEvent.NoteOn, 38, 90);
-    sink.push(48020, VoiceEvent.Param, 4, 0.5);
-    sink.push(48100, OPENRB338_REST_EVENT, 41, 70); // a rest step, as a record
-    sink.flush();
-    for (const m of posted.splice(0)) await bus.port.deliver(m);
-    render(48000, bus);
-    expect(rbTrace()).toEqual([
-      'all_notes_off(1)',
-      'render(1,20)', 'note_on(1,38,90)', 'set_param(1,4,0.5)',
-      'render(1,80)', 'rest(1,41,70)',
-      'render(1,28)',
-    ]);
-  });
+    return { sampleRate: rate, totalFrames, events };
+  }
 
-  it('init-openrb338 still loading when the voice is picked: the voice plays once the module is up', async () => {
-    const init = send('init-openrb338', { module: openrbModule });
-    await send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
-    expect(rbNamed('create')).toHaveLength(0);
-    await init;
-    expect(rbNamed('create')).toEqual([{ fn: 'create', args: [SAMPLE_RATE, 1] }]);
-    expect(types()).not.toContain('openrb338-unavailable');
-    expect(voice.port.posted.find((m) => m.type === 'model-changed')?.data?.engine).toBe('openrb338');
-  });
+  /** The ReBirth-form equivalent of hyphonForm, for the reference. */
+  function hyphonFormReference(rate: number): Voice303Script {
+    const { f, events, on, totalFrames } = common(rate);
+    NOTES.forEach((note, i) => {
+      events.push(on(i));
+      if (!SLIDES.has(i + 1)) events.push({ frame: f((i + 1) * STEP) + 17, kind: 'off', note });
+    });
+    return { sampleRate: rate, totalFrames, events };
+  }
 
-  it('two 303 parts share one instance, each with its own handle', async () => {
-    const second = await newVoice();
-    await selectOpenrb('openrb338-vintage');
-    await selectOpenrb('openrb338-2.0', second);
-    expect(openrbInstantiations).toBe(1);
-    expect(rbNamed('create').map((c) => c.args)).toEqual([[SAMPLE_RATE, 0], [SAMPLE_RATE, 1]]);
-    rb = [];
-    render(0);
-    render(0, second);
-    expect(rbTrace()).toEqual(['render(1,128)', 'render(2,128)']);
-    rb = [];
-    await send('dispose', undefined, second);
-    expect(rbTrace()).toEqual(['destroy(2)']);
-    render(128);
-    expect(rbTrace()).toEqual(['destroy(2)', 'render(1,128)']);
-  });
-
-  describe('without a usable module the voice plays stock open303 and says why', () => {
-    function unavailable() {
-      const msg = voice.port.posted.find((m) => m.type === 'openrb338-unavailable');
-      expect(msg?.data?.model).toBe('openrb338-2.0');
-      expect(msg?.data?.fallbackModel).toBe('stock-open303');
-      return String(msg?.data?.reason);
+  async function playLive(model: 'openrb338-vintage' | 'openrb338-2.0', s: { sampleRate: number; totalFrames: number; events: Live303Event[] }, module: WebAssembly.Module) {
+    const { voice } = await bootProcessor(s.sampleRate);
+    await voice.port.deliver({ type: 'init-openrb338', data: { module } });
+    await voice.port.deliver({ type: 'set-303-model', data: { model, engine: 'openrb338' } });
+    expect(voice.port.posted.find((m) => m.type === 'openrb338-unavailable')).toBeUndefined();
+    const paramFunc: Record<number, string> = {
+      [PARAM.cutoff]: 'jc303_setCutoff', [PARAM.resonance]: 'jc303_setResonance', [PARAM.envMod]: 'jc303_setEnvMod',
+      [PARAM.decay]: 'jc303_setDecay', [PARAM.accent]: 'jc303_setAccent', [PARAM.waveform]: 'jc303_setWaveform',
+    };
+    const time = (frame: number) => frame / s.sampleRate;
+    const out = new Float32Array(s.totalFrames);
+    const events = sortEvents(s.events) as Live303Event[];
+    let next = 0;
+    for (let block = 0; block < s.totalFrames; block += BLOCK) {
+      // The scheduler posts ahead: everything due in this block arrives before it renders.
+      while (next < events.length && events[next].frame < block + BLOCK) {
+        const e = events[next++];
+        if (e.kind === 'on') await voice.port.deliver({ type: 'noteOn', data: { note: e.note, velocity: e.velocity, audioTime: time(e.frame), slide: e.slide } });
+        else if (e.kind === 'off') await voice.port.deliver({ type: 'noteOff', data: { note: e.note, audioTime: time(e.frame) } });
+        else if (e.kind === 'param') await voice.port.deliver({ type: 'param', data: { func: paramFunc[e.id], value: e.value, audioTime: time(e.frame) || undefined } });
+        else await voice.port.deliver({ type: 'allNotesOff' });
+      }
+      const [left, right] = renderBlock(voice, block);
+      expect(right).toEqual(left);
+      out.set(left, block);
     }
+    return out;
+  }
 
-    function playsStock() {
-      native = [];
-      send('noteOn', { note: 40, velocity: 100, audioTime: 1.2 });
-      render(57600);
-      expect(native.map((c) => c.fn)).toEqual(['open303_push_event:1', 'open303_render:1']);
-    }
+  function expectBitExact(live: Float32Array, reference: Float32Array): void {
+    expect(live.length).toBe(reference.length);
+    let firstDiff = -1;
+    for (let i = 0; i < live.length && firstDiff < 0; i++) if (!Object.is(live[i], reference[i])) firstDiff = i;
+    expect(firstDiff).toBe(-1);
+    expect(Math.max(...live.map(Math.abs))).toBeGreaterThan(0.05);
+  }
 
-    it('no module posted: today\'s reason, unchanged', async () => {
-      await send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
-      expect(unavailable()).toBe(OPENRB338_UNAVAILABLE_REASON);
-      expect(openrbInstantiations).toBe(0);
-      playsStock();
-    });
+  const MODES = [['openrb338-vintage', 'vintage'], ['openrb338-2.0', 'v2']] as const;
 
-    it('ABI mismatch', async () => {
-      opts.abiVersion = 2;
-      await selectOpenrb();
-      expect(unavailable()).toBe("openrb338.wasm ABI 2 does not match the worklet's ABI 1");
-      expect(rbNamed('create')).toHaveLength(0);
-      playsStock();
-    });
+  it.each(MODES)('%s at 44.1 kHz equals the reference render, bit for bit', async (model, mode) => {
+    const bytes = readFileSync(OPENRB_WASM);
+    const s = rebirthForm(44100);
+    const live = await playLive(model, s, new WebAssembly.Module(bytes));
+    expectBitExact(live, renderOpenrb338(await referenceInstance(bytes), mode, s));
+  });
 
-    it('instantiate failure', async () => {
-      opts.instantiateError = new WebAssembly.LinkError('import object field missing');
-      await selectOpenrb();
-      expect(unavailable()).toBe('openrb338.wasm failed to instantiate: import object field missing');
-      playsStock();
-    });
+  it.each(MODES)('%s: Hyphon\'s slide scheduling plays as ReBirth\'s form (slides glide, the next step retriggers)', async (model, mode) => {
+    const bytes = readFileSync(OPENRB_WASM);
+    const live = await playLive(model, hyphonForm(44100), new WebAssembly.Module(bytes));
+    const reference = renderOpenrb338(await referenceInstance(bytes), mode, hyphonFormReference(44100));
+    expectBitExact(live, reference);
+    // Without the slide flag the same notes retrigger instead: audibly different.
+    const unflagged = hyphonForm(44100);
+    unflagged.events.forEach((e) => { e.slide = false; });
+    const retriggered = await playLive(model, unflagged, new WebAssembly.Module(bytes));
+    expect(retriggered).not.toEqual(live);
+  });
 
-    it('a failed load is retried by the next init-openrb338', async () => {
-      opts.instantiateError = new Error('boom');
-      await selectOpenrb();
-      opts.instantiateError = null;
-      voice.port.posted.length = 0;
-      await selectOpenrb();
-      expect(types()).not.toContain('openrb338-unavailable');
-      expect(openrbInstantiations).toBe(2);
-    });
-
-    it('openrb303_create refuses (all 16 voices in use)', async () => {
-      opts.createReturns = 0;
-      await selectOpenrb();
-      expect(unavailable()).toMatch(/^openrb303_create\(48000, v2\) returned 0/);
-      playsStock();
-    });
-
-    it('a trap while rendering: the block is silent, process() does not throw, the part steps down', async () => {
-      await selectOpenrb();
-      opts.renderThrows = true;
-      send('noteOn', { note: 36, velocity: 100 });
-      const [left] = render(48000);
-      expect(Array.from(left).every((s) => s === 0)).toBe(true);
-      expect(unavailable()).toBe('openrb338.wasm trapped: unreachable');
-      playsStock();
-      // A poisoned instance is never called again, not even to destroy.
-      rb = [];
-      await send('set-303-model', { model: 'openrb338-2.0', engine: 'openrb338' });
-      expect(rb).toEqual([]);
-      expect(types().filter((t) => t === 'openrb338-unavailable')).toHaveLength(2);
-    });
+  it('at 48 kHz the module resamples: finite and audible', async () => {
+    const module = new WebAssembly.Module(readFileSync(OPENRB_WASM));
+    const s = rebirthForm(48000);
+    s.events = s.events.filter((e) => e.kind !== 'alloff');
+    const live = await playLive('openrb338-2.0', s, module);
+    expect(live.every(Number.isFinite)).toBe(true);
+    expect(Math.max(...live.map(Math.abs))).toBeGreaterThan(0.05);
   });
 });

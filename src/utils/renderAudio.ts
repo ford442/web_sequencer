@@ -23,6 +23,7 @@ import {
     isStagedFilterSource,
     type OfflineFilterKernel,
 } from '@/audio/offline/OfflineFilterStage';
+import { acquireOfflineDistortionKernel, distortNoteOffline } from '@/audio/offline/OfflineDistortionStage';
 import {
     biquadTypeFor,
     hostFilterRequest,
@@ -401,24 +402,35 @@ export async function renderSynthToBuffer(
         sourceNode.stop(time + duration);
     }
 
-    if (!stageKernel) {
+    // The post-filter distortion (#1663), chosen apart from the oscillator and the filter.
+    // Null when none is selected, or when it cannot run (reported once: the note then
+    // renders undistorted, as live).
+    const distortionKernel = await acquireOfflineDistortionKernel(params, sampleRate);
+
+    if (!stageKernel && !distortionKernel) {
         applyEnvelope(offlineCtx, nextNode, params, time, duration);
         return await offlineCtx.startRendering();
     }
 
-    // A wasm filter stage: render the note's source alone, filter it through the
-    // kernel exactly as the stage's processor would, then apply the envelope — the
-    // live order (oscillator → filter → VCA).
+    // A wasm stage: render the note up to that stage alone, run it through the kernel
+    // exactly as the stage's processor would, then apply the envelope — the live order
+    // (oscillator → filter → distortion → VCA).
     nextNode.connect(offlineCtx.destination);
     const raw = await offlineCtx.startRendering();
-    const filtered = filterNoteOffline({
-        kernel: stageKernel,
-        samples: raw.getChannelData(0),
-        sampleRate,
-        params,
-        type: filterType,
-        curve: filterCurve?.filter((p) => p.time < duration),
-    });
+    let filtered: Float32Array = raw.getChannelData(0);
+    if (stageKernel) {
+        filtered = filterNoteOffline({
+            kernel: stageKernel,
+            samples: filtered,
+            sampleRate,
+            params,
+            type: filterType,
+            curve: filterCurve?.filter((p) => p.time < duration),
+        });
+    }
+    if (distortionKernel) {
+        filtered = distortNoteOffline({ kernel: distortionKernel, samples: filtered, params });
+    }
     const vcaCtx = createOfflineContext({ channels: 1, durationSeconds: duration, sampleRate });
     const filteredBuffer = vcaCtx.createBuffer(1, filtered.length, sampleRate);
     filteredBuffer.getChannelData(0).set(filtered);

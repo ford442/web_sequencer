@@ -30,6 +30,7 @@ export function useAISongPreviewElements(parsedData: AISongData | null, trackSta
     ));
   }, [parsedData]);
 
+  // One local the memos read and depend on, so the React Compiler can keep them.
   const automation = parsedData?.automation;
 
   const parsedAutomationLanesList = useMemo(() => {

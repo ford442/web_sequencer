@@ -20,11 +20,19 @@
 //   process(n)                                       -- n f32 samples appear at outPtr()
 // State persists across blocks (and across `configure`, so sweeps do not click);
 // `reset()` filters from rest again.
+//
+// The same module also carries the "WASM OSC distortion" (ABI 2, assembly/distortion.ts):
+// a soft-clip waveshaper stage that runs AFTER the filter, on its own worklet node and
+// its own instance (a node uses one or the other, never both):
+//   write n f32 samples at inPtr()
+//   configureDistortion(drive, mix)                  -- only when something changed
+//   processDistortion(n)                             -- n f32 samples appear at outPtr()
 
 import { FILTER_LP, FILTER_HP, setCoefficients, resetState, tick, flushDenormals } from './biquad';
+import { setDistortion, resetDistortion as resetShaper, distort } from './distortion';
 
 /** Must equal WAM_FILTER_ABI_VERSION in src/audio-worklets/wamFilter.ts. */
-@inline const ABI_VERSION: i32 = 1;
+@inline const ABI_VERSION: i32 = 2;
 /** Frames per call. The worklet quantum is 128; leave room for larger render quanta. */
 @inline const MAX_FRAMES: i32 = 1024;
 
@@ -72,5 +80,27 @@ export function process(frames: i32): i32 {
     store<f32>(OUT_BUF + (<usize>i << 2), <f32>tick(<f64>load<f32>(IN_BUF + (<usize>i << 2))));
   }
   flushDenormals();
+  return frames;
+}
+
+/**
+ * Set the distortion's drive and mix (both 0-1, clamped). Returns 1, or 0 -- leaving
+ * the previous settings in place -- when an argument is not finite.
+ */
+export function configureDistortion(drive: f32, mix: f32): i32 {
+  if (!isFinite(drive) || !isFinite(mix)) return 0;
+  setDistortion(f64(drive), f64(mix));
+  return 1;
+}
+
+/** The next block starts at the configured drive / mix (a new note). */
+export function resetDistortion(): void {
+  resetShaper();
+}
+
+/** Shape `frames` samples from inPtr() to outPtr(). Returns the frames done (0 if out of range). */
+export function processDistortion(frames: i32): i32 {
+  if (frames < 0 || frames > MAX_FRAMES) return 0;
+  distort(IN_BUF, OUT_BUF, frames);
   return frames;
 }

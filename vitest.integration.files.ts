@@ -37,12 +37,18 @@ export const INTEGRATION_TEST_GLOBS = [
   'src/engines/__tests__/WasmOscillator.simd.realWasm.test.ts',
   // The "WASM OSC filter" (#1663) on the real wamFilter.wasm: LP/BP/HP vs the RBJ transfer functions, == the kernel's baked filter, processor block handling.
   'src/audio-worklets/__tests__/wamFilter.realWasm.test.ts',
+  // The "WASM OSC distortion" (#1663) on the same module: soft clip, drive/mix ramps, processor block handling, offline == live.
+  'src/audio-worklets/__tests__/wamDistortion.realWasm.test.ts',
   // The "Rust filter" (#1672) on the real rust_osc.wasm: LP/BP/HP vs the RBJ transfer functions, == the WASM OSC filter, filters any oscillator, processor block handling.
   'src/audio-worklets/__tests__/rustFilter.realWasm.test.ts',
+  // The "Rust distortion" (#1663) on the real rust_osc.wasm: f32x4 soft clip == its scalar twin bit for bit, the WASM OSC curve, drive/mix ramps, any-oscillator stage, processor block handling, offline == live.
+  'src/audio-worklets/__tests__/rustDistortion.realWasm.test.ts',
   // The "C++ filter" (#1673) on the real cpp_osc.wasm: LP/BP/HP vs the RBJ transfer functions, == the WASM OSC and Rust filters, filters any oscillator, smooth sweeps, processor block handling.
   'src/audio-worklets/__tests__/cppFilter.realWasm.test.ts',
   // The "DWGS filter" (#1674) on the real dwgs_osc.wasm: LP/BP/HP vs the analytic 4-pole ladder, NOT the RBJ response of the other kernels, saturation, filters any oscillator, processor block handling.
   'src/audio-worklets/__tests__/dwgsFilter.realWasm.test.ts',
+  // The "DWGS distortion" (#1663) on the real dwgs_osc.wasm: the biased diode curve, even harmonics the Padé clip cannot make, DC blocker, any-oscillator stage, block handling, processor and offline == live.
+  'src/audio-worklets/__tests__/dwgsDistortion.realWasm.test.ts',
   // The wasm filter stages in a bounce (#1663): the offline kernel == each live filter processor, bit for bit, on the real binaries.
   'src/audio/offline/__tests__/offlineFilterStage.realWasm.test.ts',
 ] as const;

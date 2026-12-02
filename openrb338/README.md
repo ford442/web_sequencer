@@ -10,7 +10,9 @@ module carries ReBirth's PCF low-pass for the patch bay's openrb low-pass mode
 
 **Licence: GPL-3.0-only** ([LICENSE](LICENSE); what that means for shipping Hyphon: [openrb338-licensing.md](../docs/audio-engine/openrb338-licensing.md)). The build is opt-in, and its output stays in
 `openrb338/pkg/` (gitignored). Nothing copies it into `public/`, and `build:native` does not
-build it.
+build it. Only a Hyphon build made with `HYPHON_OPENRB338=1` (`pnpm run build:release:openrb338`)
+bundles it, together with this licence and [THIRD_PARTY_NOTICE.md](THIRD_PARTY_NOTICE.md)
+(scripts/openrb338-flavour.mjs).
 
 ## Provenance
 

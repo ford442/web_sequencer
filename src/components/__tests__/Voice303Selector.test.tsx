@@ -1,5 +1,6 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { reportOpenrb338Playing, reportOpenrb338Unavailable, resetOpenrb338Status } from '../../engines/openrb338Status';
 import { Voice303Selector } from '../Voice303Selector';
 import { getAvailableTB303Models } from '../../engines/TB303Models';
 import { engineDegradationStore } from '../../stores/engineDegradationStore';
@@ -72,6 +73,33 @@ describe('Voice303Selector', () => {
         expect(screen.getByText(/openrb-338 module not bundled/)).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Select openrb-338 2.0 voice' }));
         expect(onChange).toHaveBeenCalledWith('openrb338-2.0');
+    });
+
+    describe('in a build that bundles openrb338.wasm (HYPHON_OPENRB338=1, #1730)', () => {
+        beforeEach(() => {
+            vi.stubGlobal('__HYPHON_OPENRB338__', true);
+            resetOpenrb338Status();
+        });
+        afterEach(() => {
+            vi.unstubAllGlobals();
+            resetOpenrb338Status();
+        });
+
+        it('shows a plain GPL pill and no stub status line', () => {
+            render(<Voice303Selector model="openrb338-2.0" onChange={vi.fn()} />);
+            expect(screen.getAllByText('GPL')).toHaveLength(2);
+            expect(screen.queryByText('GPL · stub')).toBeNull();
+            expect(screen.queryByText(/plays Stock Open303/)).toBeNull();
+        });
+
+        it('falls back to the stub state, with the real reason, when the module fails to load', () => {
+            render(<Voice303Selector model="openrb338-2.0" onChange={vi.fn()} />);
+            act(() => reportOpenrb338Unavailable('openrb338.wasm could not be fetched (HTTP 404)'));
+            expect(screen.getAllByText('GPL · stub')).toHaveLength(2);
+            expect(screen.getByText(/openrb-338 module failed to load/)).toHaveTextContent('HTTP 404');
+            act(() => reportOpenrb338Playing());
+            expect(screen.queryByText('GPL · stub')).toBeNull();
+        });
     });
 
     it('shows the JC303 family badge when a jc303-family voice is active', () => {

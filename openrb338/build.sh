@@ -5,9 +5,9 @@
 #   bash openrb338/build.sh --verify   # also check it bit for bit against upstream openrb-338,
 #                                      # and that its audio-thread exports cannot grow memory
 #
-# The output stays in openrb338/pkg/ (gitignored): nothing here copies it into public/, so no
-# published build bundles it until the licence decision says so
-# (docs/audio-engine/openrb338-voice.md).
+# The output stays in openrb338/pkg/ (gitignored): nothing here copies it into public/. Only a
+# Hyphon build made with HYPHON_OPENRB338=1 bundles it (scripts/openrb338-flavour.mjs), and no
+# published build may until the licence decision says so (docs/audio-engine/openrb338-licensing.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 

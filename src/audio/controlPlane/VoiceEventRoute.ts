@@ -118,9 +118,12 @@ export class VoiceEventRoute {
     return this.bus.commit(this.route);
   }
 
-  /** NOTE_ON for MIDI `note` on the frame of `audioTime`. */
-  noteOn(note: number, velocity: number, audioTime?: number): boolean {
-    return this.note(EventType.NoteOn, note, velocity, audioTime);
+  /**
+   * NOTE_ON for MIDI `note` on the frame of `audioTime`. `a0` is the engine's
+   * own (NOTE_ON args are engine-defined); the 303 worklet reads 1 as a slide.
+   */
+  noteOn(note: number, velocity: number, audioTime?: number, a0 = 0): boolean {
+    return this.note(EventType.NoteOn, note, velocity, audioTime, a0);
   }
 
   /** NOTE_OFF for MIDI `note` on the frame of `audioTime`. */
@@ -128,12 +131,13 @@ export class VoiceEventRoute {
     return this.note(EventType.NoteOff, note, 0, audioTime);
   }
 
-  private note(type: number, note: number, velocity: number, audioTime: number | undefined): boolean {
+  private note(type: number, note: number, velocity: number, audioTime: number | undefined, a0 = 0): boolean {
     const s = this.bus.stage;
     s[EventField.frame] = this.frameAt(audioTime);
     s[EventField.type] = type;
     s[EventField.target] = note;
     s[EventField.value] = velocity;
+    s[EventField.a0] = a0;
     return this.bus.commit(this.route);
   }
 

@@ -12,7 +12,7 @@
 export const WAM_FILTER_PROCESSOR = 'wam-filter-processor';
 
 /** Must equal `ABI_VERSION` in assembly/wamFilter.ts. */
-export const WAM_FILTER_ABI_VERSION = 1;
+export const WAM_FILTER_ABI_VERSION = 2;
 
 /** Restated, not imported from `src/types/synth.ts` (DOM-typed graph; see rustOsc.ts). */
 export type WamFilterType = 'lp' | 'bp' | 'hp';

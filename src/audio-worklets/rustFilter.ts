@@ -22,7 +22,7 @@ export { clampFilterTypeId, filterSettingsChanged };
 export const RUST_FILTER_PROCESSOR = 'rust-filter-processor';
 
 /** The module's ABI version: the filter shares `rust_osc.wasm` with the oscillator (tools/check_rust_osc_module.mjs). */
-export const RUST_FILTER_ABI_VERSION = 3;
+export const RUST_FILTER_ABI_VERSION = 4;
 
 /** Restated, not imported from `src/types/synth.ts` (DOM-typed graph; see rustOsc.ts). */
 export type RustFilterType = 'lp' | 'bp' | 'hp';

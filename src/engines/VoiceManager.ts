@@ -26,6 +26,7 @@ import {
 import { gpuFilterRefusal, gpuFilterSpec } from './backends/gpuFilter';
 import { pyodideFilterRefusal } from './backends/pyodideFilter';
 import type { WamFilterNode } from './WamFilter';
+import { VoiceDistortion } from './VoiceDistortion';
 import { getFilterStage, getGpuFilter, getPyodideFilter, type StagedFilterSource } from './filterStages';
 import type { FilterSource, FilterType } from '../types/synth';
 import { VoicePool, type PoolableVoice } from './base/VoicePool';
@@ -58,6 +59,8 @@ export class Voice implements PoolableVoice {
     /** Which wasm filter `stage` came from. */
     private stageSource: StagedFilterSource | null = null;
     private filterRoute: FilterSource = 'native';
+    private distBus: GainNode; // every filter's output joins here (#1663), then `gain` directly or via `distortion`
+    private distortion: VoiceDistortion;
     private gain: GainNode;
     private dryGain: GainNode;
     private wetGain: GainNode;
@@ -102,6 +105,7 @@ export class Voice implements PoolableVoice {
         // Create permanent nodes
         this.filterBus = context.createGain();
         this.filter = context.createBiquadFilter();
+        this.distBus = context.createGain();
         this.gain = context.createGain();
         this.dryGain = context.createGain();
         this.wetGain = context.createGain();
@@ -111,7 +115,8 @@ export class Voice implements PoolableVoice {
 
         // Connect permanent graph
         this.filterBus.connect(this.filter);
-        this.filter.connect(this.gain);
+        this.filter.connect(this.distBus);
+        this.distortion = new VoiceDistortion(context, this.distBus, this.gain);
         this.gain.connect(this.dryGain);
         this.gain.connect(this.delay);
         this.delay.connect(this.delayGain);
@@ -266,6 +271,7 @@ export class Voice implements PoolableVoice {
 
             // Filter settings
             this.applyFilter(plan, params, parsed, now);
+            this.distortion.apply(params, now); // post-filter, chosen apart from the oscillator and filter (#1663)
 
             // ADSR Attack + Decay
             const attackEnd = now + params.attack;
@@ -546,7 +552,7 @@ export class Voice implements PoolableVoice {
             if (from === 'native') {
                 if (want !== 'native') this.filterBus.disconnect(this.filter);
             } else if (isTableFilterSource(from)) {
-                this.filterBus.disconnect(this.gain);
+                this.filterBus.disconnect(this.distBus);
             } else if (stage) {
                 this.filterBus.disconnect(stage.input);
             }
@@ -554,10 +560,10 @@ export class Voice implements PoolableVoice {
             if (want === 'native') {
                 if (from !== 'native') this.filterBus.connect(this.filter);
             } else if (isTableFilterSource(want)) {
-                this.filterBus.connect(this.gain);
+                this.filterBus.connect(this.distBus);
             } else if (stage) {
                 this.filterBus.connect(stage.input);
-                stage.output.connect(this.gain);
+                stage.output.connect(this.distBus);
             }
             // …and a node it does not use goes back to the pool (this disconnects its output too).
             if (stage && !wantsStage) {

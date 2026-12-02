@@ -12,290 +12,20 @@
  */
 
 import { describe, expect, it, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { mixBusWasmFixture, type MixBusFixtureVariant } from '../test/helpers/mixBusWasmFixture';
-import { rustOscWasmFixture, type RustOscFixtureVariant } from '../test/helpers/rustOscWasmFixture';
-import { cppOscWasmFixture, type CppOscFixtureBuild, type CppOscFixtureVariant } from '../test/helpers/cppOscWasmFixture';
-import { dwgsOscWasmFixture, type DwgsOscFixtureVariant } from '../test/helpers/dwgsOscWasmFixture';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+    MANIFEST,
+    NATIVE_BUDGET,
+    ROOT,
+    WORKLETS,
+    cleanupDistFixtures,
+    makeDist,
+    runCheck,
+    workletChunkName,
+} from '../test/helpers/releaseDistFixture';
 
-const ROOT = resolve(__dirname, '../..');
-const SCRIPT = join(ROOT, 'scripts', 'check-release-dist.mjs');
-
-const MANIFEST = JSON.parse(
-    execFileSync('node', ['-p', "JSON.stringify(require('./emscripten/wasm_export_manifest.json'))"], {
-        cwd: ROOT,
-        encoding: 'utf8',
-    }),
-) as { required: string[] };
-
-/** The real native rows, so the over-budget fixture tracks the budget. */
-const NATIVE_BUDGET = (JSON.parse(readFileSync(join(ROOT, 'dist-budget.json'), 'utf8')) as {
-    native: Record<string, number>;
-}).native;
-
-/** Worklet processor names check-release-dist.mjs requires in the dist JS. */
-const WORKLETS = [
-    'clock-processor',
-    'open303-processor',
-    'prophecy-processor',
-    'macro-processor',
-    'rust-osc-processor',
-    'cpp-osc-processor',
-    'dwgs-osc-processor',
-    'wam-filter-processor',
-    'rust-filter-processor',
-    'cpp-filter-processor',
-    'dwgs-filter-processor',
-    'drumkit-processor',
-    'sustain-processor',
-    'RubberBandProcessor',
-    'master-loudness-processor',
-    'pcf-processor',
-    'openrb-lowpass-processor',
-];
-
-/**
- * The chunk stem Vite emits for each worklet entry (`<module>-<hash>.js`). The gate
- * classifies chunks by this name, so the fixture must use the real one: the
- * registered processor name is `RubberBandProcessor`, the module is rubberband-processor.
- */
-const WORKLET_CHUNK_STEM: Record<string, string> = {
-    'clock-processor': 'clock-processor',
-    'open303-processor': 'open303-processor',
-    'prophecy-processor': 'prophecy-processor',
-    'macro-processor': 'macro-processor',
-    'rust-osc-processor': 'rust-osc-processor',
-    'cpp-osc-processor': 'cpp-osc-processor',
-    'dwgs-osc-processor': 'dwgs-osc-processor',
-    'wam-filter-processor': 'wam-filter-processor',
-    'rust-filter-processor': 'rust-filter-processor',
-    'cpp-filter-processor': 'cpp-filter-processor',
-    'dwgs-filter-processor': 'dwgs-filter-processor',
-    'drumkit-processor': 'drumkit-processor',
-    'sustain-processor': 'sustain-processor',
-    RubberBandProcessor: 'rubberband-processor',
-    'master-loudness-processor': 'master-loudness-processor',
-    'pcf-processor': 'pcf-processor',
-    'openrb-lowpass-processor': 'openrb-lowpass-processor',
-};
-const workletChunkName = (processor: string, hash = 'AbCd1234') => `${WORKLET_CHUNK_STEM[processor]}-${hash}.js`;
-
-function uleb(value: number): number[] {
-    const out: number[] = [];
-    let n = value;
-    do {
-        let byte = n & 0x7f;
-        n >>>= 7;
-        if (n !== 0) byte |= 0x80;
-        out.push(byte);
-    } while (n !== 0);
-    return out;
-}
-
-function section(id: number, payload: number[]): number[] {
-    return [id, ...uleb(payload.length), ...payload];
-}
-
-function name(text: string): number[] {
-    const bytes = [...Buffer.from(text, 'utf8')];
-    return [...uleb(bytes.length), ...bytes];
-}
-
-/**
- * A minimal valid module exporting `names` as no-op `() -> ()` functions,
- * optionally importing `env.memory` (plain, or shared like a pthread build).
- */
-function wasmExporting(names: readonly string[], memory: 'none' | 'plain' | 'shared' = 'none'): Buffer {
-    const n = names.length;
-    const types = section(1, [...uleb(1), 0x60, ...uleb(0), ...uleb(0)]);
-    const limits = memory === 'shared' ? [0x03, ...uleb(1), ...uleb(2)] : [0x00, ...uleb(1)];
-    const imports = memory === 'none'
-        ? []
-        : section(2, [...uleb(1), ...name('env'), ...name('memory'), 0x02, ...limits]);
-    const funcs = section(3, [...uleb(n), ...names.map(() => 0)]);
-    const exports = section(7, [
-        ...uleb(n),
-        ...names.flatMap((name, i) => {
-            const bytes = [...Buffer.from(name, 'utf8')];
-            return [...uleb(bytes.length), ...bytes, 0x00, ...uleb(i)];
-        }),
-    ]);
-    const body = [...uleb(0), 0x0b]; // no locals, `end`
-    const code = section(10, [...uleb(n), ...names.flatMap(() => [...uleb(body.length), ...body])]);
-    return Buffer.from([
-        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
-        ...types, ...imports, ...funcs, ...exports, ...code,
-    ]);
-}
-
-const FIXTURES: string[] = [];
-
-interface DistOptions {
-    /** Exports the fixture binary actually carries. Defaults to every required one. */
-    wasmExports?: readonly string[];
-    /** Export map written to the bundle. Defaults to an identity map. */
-    exportMap?: Record<string, string>;
-    /** Memory import of hyphon_native.st.wasm. A pthread-style shared one must fail. */
-    stMemory?: 'plain' | 'shared';
-    /** dist/mix_bus.wasm (#1341); `null` leaves it out. */
-    mixBus?: MixBusFixtureVariant | null;
-    /** dist/rust_osc.wasm (#1664); `null` leaves it out. */
-    rustOsc?: RustOscFixtureVariant | null;
-    /** dist/cpp_osc.wasm (#1665), the SIMD build; `null` leaves it out. */
-    cppOsc?: CppOscFixtureVariant | null;
-    /** Which build the dist/cpp_osc.wasm fixture is (default `simd`, as shipped). */
-    cppOscBuild?: CppOscFixtureBuild;
-    /** dist/cpp_osc_scalar.wasm (#1667), the scalar twin; `null` leaves it out. */
-    cppOscScalar?: CppOscFixtureVariant | null;
-    /** Which build the dist/cpp_osc_scalar.wasm fixture is (default `scalar`, as shipped). */
-    cppOscScalarBuild?: CppOscFixtureBuild;
-    /** dist/dwgs_osc.wasm (#1666); `null` leaves it out. */
-    dwgsOsc?: DwgsOscFixtureVariant | null;
-    /** Bytes appended to hyphon_native.wasm as a custom section (still a valid module). */
-    pthreadPadding?: number;
-    /** A string the pthread binary must not contain (libomp / embind / run_script). */
-    pthreadMarker?: string;
-    /** Ship dist/THIRD_PARTY_NOTICES.md (the macro engine's MIT notice). */
-    notices?: boolean;
-    /** Extra files under dist/assets/, name -> text. */
-    extraAssets?: Record<string, string>;
-    /** Text appended to a worklet chunk, keyed by processor name. */
-    workletSuffix?: Record<string, string>;
-    /** Processors whose chunk is left out, as if inlined into a shared chunk. */
-    omitWorklets?: readonly string[];
-    /** Extra files at the dist/ root (relative path -> bytes), e.g. a stale public/ copy. */
-    extraRootFiles?: Record<string, string>;
-    /** Ship dist/pyodide/pyodide.js (default true). */
-    pyodide?: boolean;
-}
-
-/** Custom section (id 0): ignored by engines, so the module stays valid. */
-function customSection(sectionName: string, payload: Buffer): Buffer {
-    return Buffer.from(section(0, [...name(sectionName), ...payload]));
-}
-
-function makeDist({
-    wasmExports,
-    exportMap,
-    stMemory = 'plain',
-    mixBus = 'valid',
-    rustOsc = 'valid',
-    cppOsc = 'valid',
-    cppOscBuild = 'simd',
-    cppOscScalar = 'valid',
-    cppOscScalarBuild = 'scalar',
-    dwgsOsc = 'valid',
-    pthreadPadding = 0,
-    pthreadMarker,
-    notices = true,
-    extraAssets = {},
-    workletSuffix = {},
-    omitWorklets = [],
-    extraRootFiles = {},
-    pyodide = true,
-}: DistOptions = {}): string {
-    const dir = mkdtempSync(join(tmpdir(), 'hyphon-dist-'));
-    FIXTURES.push(dir);
-
-    const map = exportMap ?? Object.fromEntries(MANIFEST.required.map((n) => [n, n]));
-    const binaryExports = wasmExports ?? MANIFEST.required;
-
-    mkdirSync(join(dir, 'assets'), { recursive: true });
-    writeFileSync(join(dir, 'native-artifacts.json'), '{}\n');
-    // One self-contained chunk per worklet, as `worker: { format: 'es' }` emits
-    // in production. check-release-dist.mjs asserts that shape (a worklet scope
-    // has no module loader), so the fixture has to have it too.
-    for (const worklet of WORKLETS) {
-        if (omitWorklets.includes(worklet)) continue;
-        writeFileSync(
-            join(dir, 'assets', workletChunkName(worklet)),
-            `registerProcessor(${JSON.stringify(worklet)}, class {});\n${workletSuffix[worklet] ?? ''}`,
-        );
-    }
-    // A chunk that merely names a processor must still be present for a bundle that omits one.
-    for (const worklet of omitWorklets) {
-        writeFileSync(join(dir, 'assets', 'shared-ZxCvBnM1.js'), `const n = ${JSON.stringify(worklet)};\n`, { flag: 'a' });
-    }
-    for (const [file, text] of Object.entries(extraAssets)) writeFileSync(join(dir, 'assets', file), text);
-    writeFileSync(join(dir, 'assets', 'index.js'), 'const app = 1;\n');
-    // Minimal PWA shell fixture — unrelated to the WASM export gate this file
-    // tests, but check-release-dist.mjs now requires it unconditionally.
-    writeFileSync(join(dir, 'manifest.webmanifest'), JSON.stringify({ name: 'Hyphon', start_url: './' }));
-    writeFileSync(
-        join(dir, 'precache-manifest.json'),
-        JSON.stringify({ version: 'test', generatedAt: Date.now(), shell: ['./', './manifest.webmanifest', './assets/index.js'] }),
-    );
-    writeFileSync(join(dir, 'sw.js'), "const BUILD_ID = 'test-build-id';\n");
-    // The vendored runtime (pnpm run vendor:pyodide); the gate only needs its entry file.
-    if (pyodide) {
-        mkdirSync(join(dir, 'pyodide'), { recursive: true });
-        writeFileSync(join(dir, 'pyodide', 'pyodide.js'), '// fixture\n');
-    }
-    if (notices) writeFileSync(join(dir, 'THIRD_PARTY_NOTICES.md'), readFileSync(join(ROOT, 'THIRD_PARTY_NOTICES.md'), 'utf8'));
-    // Glue that declares the same names the map does, so only the binary differs.
-    // The single-threaded glue quotes with `'`, as Emscripten emits it.
-    const glue = (q: string) =>
-        Object.entries(map)
-            .map(([bare, minified]) => `Module[${q}_${bare}${q}] = wasmExports[${q}${minified}${q}];`)
-            .join('\n');
-    writeFileSync(join(dir, 'hyphon_wasm_export_map.json'), JSON.stringify(map, null, 2));
-    writeFileSync(join(dir, 'hyphon_native.js'), glue('"'));
-    writeFileSync(
-        join(dir, 'hyphon_native.wasm'),
-        Buffer.concat([
-            wasmExporting(binaryExports, 'shared'),
-            ...(pthreadPadding ? [customSection('pad', Buffer.alloc(pthreadPadding))] : []),
-            ...(pthreadMarker ? [customSection(pthreadMarker, Buffer.alloc(0))] : []),
-        ]),
-    );
-    // The single-threaded profile carries the full contract, the same map, plain memory.
-    const required = MANIFEST.required;
-    const stMap = Object.fromEntries(required.map((n) => [n, n]));
-    writeFileSync(join(dir, 'hyphon_wasm_export_map.st.json'), JSON.stringify(stMap, null, 2));
-    writeFileSync(
-        join(dir, 'hyphon_native.st.js'),
-        required.map((n) => `Module['_${n}'] = wasmExports['${n}'];`).join('\n'),
-    );
-    writeFileSync(join(dir, 'hyphon_native.st.wasm'), wasmExporting(required, stMemory));
-    if (mixBus !== null) writeFileSync(join(dir, 'mix_bus.wasm'), mixBusWasmFixture(mixBus));
-    if (rustOsc !== null) writeFileSync(join(dir, 'rust_osc.wasm'), rustOscWasmFixture(rustOsc));
-    if (cppOsc !== null) writeFileSync(join(dir, 'cpp_osc.wasm'), cppOscWasmFixture(cppOsc, cppOscBuild));
-    if (cppOscScalar !== null) {
-        writeFileSync(join(dir, 'cpp_osc_scalar.wasm'), cppOscWasmFixture(cppOscScalar, cppOscScalarBuild));
-    }
-    if (dwgsOsc !== null) writeFileSync(join(dir, 'dwgs_osc.wasm'), dwgsOscWasmFixture(dwgsOsc));
-    for (const [rel, text] of Object.entries(extraRootFiles)) {
-        mkdirSync(dirname(join(dir, rel)), { recursive: true });
-        writeFileSync(join(dir, rel), text);
-    }
-    return dir;
-}
-
-function runCheck(distDir: string): { status: number; output: string } {
-    try {
-        const output = execFileSync('node', [SCRIPT], {
-            cwd: ROOT,
-            encoding: 'utf8',
-            env: { ...process.env, HYPHON_DIST_DIR: distDir },
-        });
-        return { status: 0, output };
-    } catch (error) {
-        const failure = error as { status?: number; stdout?: string; stderr?: string };
-        return {
-            status: failure.status ?? 1,
-            output: `${failure.stdout ?? ''}${failure.stderr ?? ''}`,
-        };
-    }
-}
-
-afterEach(() => {
-    while (FIXTURES.length) {
-        rmSync(FIXTURES.pop()!, { recursive: true, force: true });
-    }
-});
+afterEach(cleanupDistFixtures);
 
 describe('check-release-dist WASM export gate', () => {
     it('passes a bundle whose binary carries every required export', () => {
@@ -411,7 +141,7 @@ describe('check-release-dist WASM export gate', () => {
 
     it.each([
         ['growable-memory', 'memory can grow'],
-        ['scalar-only', 'v128 render / filter path was not compiled in'],
+        ['scalar-only', 'v128 render / filter / distortion path was not compiled in'],
     ] as const)('rejects a rust_osc.wasm with %s', (variant, message) => {
         const result = runCheck(makeDist({ rustOsc: variant }));
 
@@ -465,11 +195,13 @@ describe('check-release-dist WASM export gate', () => {
     it.each([
         ['growable-memory', 'memory can grow'],
         ['simd', 'module uses v128'],
-        ['wrong-abi', 'ABI version 1'],
+        ['wrong-abi', 'ABI version 2'],
         ['wrong-wave-count', 'dwgs_wave_count() is 16'],
         ['missing-render', 'missing exports: dwgs_render'],
         // The DWGS filter (#1674) ships in the same module: a build without it fails the release.
         ['missing-filter', 'missing exports: dflt_process'],
+        // So does the DWGS distortion (#1663).
+        ['missing-distortion', 'missing exports: ddst_process'],
         ['silent', 'wave 0 rendered silence'],
     ] as const)('rejects a dwgs_osc.wasm with %s', (variant, message) => {
         const result = runCheck(makeDist({ dwgsOsc: variant }));

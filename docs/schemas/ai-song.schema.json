@@ -229,6 +229,18 @@
               "$ref": "#/$defs/FilterSource",
               "description": "Which filter implementation runs it. Absent means `native`."
             },
+            "distortionSource": {
+              "$ref": "#/$defs/DistortionSource",
+              "description": "Post-filter waveshaper. Absent means `none`."
+            },
+            "distortionDrive": {
+              "type": "number",
+              "description": "Distortion drive 0-1. Absent means `DEFAULT_DISTORTION_DRIVE`."
+            },
+            "distortionMix": {
+              "type": "number",
+              "description": "Distortion dry / shaped mix 0-1. Absent means `DEFAULT_DISTORTION_MIX`."
+            },
             "filterMode": {
               "type": "number"
             },
@@ -573,6 +585,16 @@
         "pyodide"
       ],
       "description": "Whose filter shapes a voice:   - `native` — the voice's own `BiquadFilterNode` (the default, and what every     song saved before this field existed uses);   - `wam`    — the \"WASM OSC\" filter: the AssemblyScript kernel's resonant     biquad (`assembly/biquad.ts`), run as a worklet stage after *any*     oscillator engine;   - `rust`   — the \"Rust\" filter (#1672): the Rust kernel's RBJ biquad     (`rust-audio/`), the same kind of stage, also after *any* oscillator     engine (including `rust-*`, which is not special-cased);   - `cpp`    — the \"C++\" filter (#1673): the C++ kernel's trapezoidal state     variable filter (`emscripten/cpp_osc.cpp`), the same kind of stage with     the same LP/BP/HP response, after *any* oscillator engine (incl. `cpp-*`);   - `dwgs`   — the \"DWGS\" filter (#1674): the DWGS kernel's 4-pole ladder     with saturated feedback (`dwgs-audio/`), modelled on the DW-6000 /     DW-8000's analog 24 dB/oct filter — a deliberately *different* sound     (steeper slopes, ladder resonance), the same kind of stage, after *any*     oscillator engine (incl. `dwgs-*`);   - `webgpu` — the \"WebGPU\" filter (#1675): the `wgsl-*` kernel with the RBJ     response folded into every harmonic of the shape it renders. A GPU cannot     run inside an AudioWorklet, so it is a *table* filter, not a stage: the     note plays the part's saw / square / triangle / sine as a GPU-rendered,     filtered, looped table — whichever oscillator engine the part names;   - `pyodide` — the \"Pyodide\" filter (#1676): NumPy/SciPy in the vendored     CPython. Python cannot run in an AudioWorklet either, so it is the same     kind of *table* filter: the note plays the part's saw / square / triangle     / sine as a looped table whose harmonics are scaled and phased by SciPy's     `freqz` of the RBJ biquad (the steady state of the native filter). If a source cannot run, the voice falls back to `native` and says so (never silently). The exceptions are a `webgpu` bank that is still being baked and a `pyodide` runtime that is still loading: those notes use the native filter (the same response) and are logged as a warm-up, not raised as a degradation."
+    },
+    "DistortionSource": {
+      "type": "string",
+      "enum": [
+        "none",
+        "wam",
+        "rust",
+        "dwgs"
+      ],
+      "description": "Whose waveshaper distorts a voice, AFTER its filter (#1663), independent of the oscillator and the filter source:   - `none` — no distortion (the default, and what every song saved before this     field existed uses);   - `wam`  — the \"WASM OSC\" distortion: the AssemblyScript kernel's soft-clip     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator     engine and *any* filter source;   - `rust` — the \"Rust\" distortion: the Rust kernel's `f32x4` soft-clip waveshaper     (`rust-audio/`, same curve and gain law), the same kind of stage;   - `dwgs` — the \"DWGS\" distortion: the DWGS kernel's biased diode-pair saturation     (`dwgs-audio/`, asymmetric, so it adds even harmonics; DC-blocked), the same     kind of stage. If it cannot run the note plays undistorted and says so (never silently)."
     },
     "Engine303": {
       "type": "string",
