@@ -3,13 +3,15 @@
  *
  * `Voice` owns the permanent graph: every filter's output joins `bus`, which feeds
  * the envelope gain (`out`) directly. This owns the one optional detour — `bus` →
- * the chosen source's waveshaper node (a wasm kernel's, or the GPU-baked table's)
+ * the chosen source's waveshaper node (a wasm kernel's, or a table's)
  * → `out` — so choosing a distortion is a couple of `connect`s here,
  * independent of the oscillator and of the filter source.
  *
- * When the distortion was asked for and cannot run, the note plays undistorted and
- * says so — once per cause, in the degradation store — and the report is resolved
- * when it runs again. No silent substitution.
+ * When the distortion was asked for and cannot run, the graph-native `native` ("JS")
+ * distortion plays instead — it needs nothing that can be missing — and says so, once
+ * per cause, in the degradation store; the report is resolved when the asked-for source
+ * runs again. Only if `native` cannot run either (no `WaveShaperNode`) is the note
+ * undistorted, said out loud the same way. No silent substitution.
  */
 
 import { engineDegradationStore } from '../stores/engineDegradationStore';
@@ -17,16 +19,18 @@ import { logDistortionSourceFallback, logDistortionSourceRecovered } from '../ut
 import type { SynthParams } from '../types';
 import {
     DISTORTION_SOURCE_LABELS,
+    FALLBACK_DISTORTION_SOURCE,
     distortionKnobs,
     distortionSourceIssueId,
     distortionFallbackCategory,
     resolveDistortionSource,
     type ActiveDistortionSource,
 } from './backends/distortionSource';
-import { getDistortionStage, getGpuDistortion, getPyodideDistortion, type DistortionNode, type DistortionStage } from './distortionStages';
+import { getDistortionStage, getGpuDistortion, getNativeDistortion, getPyodideDistortion, type DistortionNode, type DistortionStage } from './distortionStages';
 
-/** The stage a source's notes are made by: a table source's own slot (`webgpu`, `pyodide`), else the wasm stage. */
+/** The stage a source's notes are made by: the always-there native one, a table source's own slot (`webgpu`, `pyodide`), else the wasm stage. */
 function stageFor(source: ActiveDistortionSource): DistortionStage | null {
+    if (source === 'native') return getNativeDistortion();
     if (source === 'webgpu') return getGpuDistortion();
     if (source === 'pyodide') return getPyodideDistortion();
     return getDistortionStage(source);
@@ -52,34 +56,43 @@ export class VoiceDistortion {
         bus.connect(out); // the default path: no distortion
     }
 
-    /** Wire and set the distortion this note's params ask for (or take it out). */
+    /**
+     * Wire and set the distortion this note's params ask for (or take it out). A source
+     * that cannot run is reported and the `native` ("JS") distortion stands in, so the
+     * note is shaped rather than dry; only when `native` cannot run either is it undistorted.
+     */
     apply(params: SynthParams, now: number): void {
         const requested = resolveDistortionSource(params.distortionSource);
         if (requested === 'none') {
             this.route(false);
             return;
         }
-        // A part that switched source since the last note gives its old node back first.
-        if (this.node && this.nodeSource !== requested) this.route(false);
-        const stage = stageFor(requested);
-        const reason = stage ? stage.unavailableReason(this.context) : 'audio engine not initialized';
-        if (reason) {
-            this.route(false);
-            this.fallback(requested, reason);
+        const chain: ActiveDistortionSource[] = requested === FALLBACK_DISTORTION_SOURCE ? [requested] : [requested, FALLBACK_DISTORTION_SOURCE];
+        for (const source of chain) {
+            const substitute = chain[chain.indexOf(source) + 1] ?? null;
+            const stage = stageFor(source);
+            const reason = stage ? stage.unavailableReason(this.context) : 'audio engine not initialized';
+            if (reason) {
+                this.fallback(source, reason, substitute);
+                continue;
+            }
+            // A node is only reused for the source that made it: a part that switched source since
+            // the last note, or whose source came back (or just failed), gives its old node back first.
+            if (this.node && this.nodeSource !== source) this.route(false);
+            if (!this.node) {
+                this.node = stage!.acquire(this.context);
+                if (!this.node) {
+                    this.fallback(source, stage!.failure ?? 'could not create a distortion node', substitute);
+                    continue;
+                }
+                this.nodeSource = source;
+            }
+            this.works(source);
+            this.node.set(now, distortionKnobs(params));
+            this.route(true);
             return;
         }
-        if (!this.node) {
-            this.node = stage!.acquire(this.context);
-            if (!this.node) {
-                this.route(false);
-                this.fallback(requested, stage!.failure ?? 'could not create a distortion node');
-                return;
-            }
-            this.nodeSource = requested;
-        }
-        this.works(requested);
-        this.node.set(now, distortionKnobs(params));
-        this.route(true);
+        this.route(false);
     }
 
     /** An earlier fallback report for `source` is stale now that it works, and a later failure is news again. */
@@ -91,7 +104,8 @@ export class VoiceDistortion {
         logDistortionSourceRecovered(DISTORTION_SOURCE_LABELS[source]);
     }
 
-    private fallback(requested: ActiveDistortionSource, reason: string): void {
+    /** `substitute` is the source that plays instead (null: none does, the note is dry). */
+    private fallback(requested: ActiveDistortionSource, reason: string, substitute: ActiveDistortionSource | null): void {
         const key = `${requested}:${reason}`;
         if (VoiceDistortion.reported.has(key)) return;
         VoiceDistortion.reported.add(key);
@@ -100,6 +114,7 @@ export class VoiceDistortion {
             reason,
             distortionSourceIssueId(requested),
             distortionFallbackCategory(requested),
+            substitute ? DISTORTION_SOURCE_LABELS[substitute] : null,
         );
     }
 

@@ -2,7 +2,9 @@
  * Which waveshaper distorts a voice after its filter (#1663).
  *
  * A voice's distortion is chosen independently of its oscillator family and of its
- * filter source: `distortionSource` says whose DSP runs it (`none`; `wam` — the
+ * filter source: `distortionSource` says whose DSP runs it (`none`; `native` — the graph-native
+ * `WaveShaperNode` tanh soft clip, "JS", the terminal fallback every other source drops
+ * back to; `wam` — the
  * AssemblyScript kernel's soft clip, "WASM OSC" in the UI; `rust` — the Rust
  * kernel's `f32x4` soft clip, "Rust"; `dwgs` — the DWGS kernel's biased
  * diode-pair saturation, "DWGS"; or `webgpu` — a transfer-curve table baked on the
@@ -15,18 +17,26 @@
 
 import type { DistortionSource, SynthParams } from '../../types/synth';
 
-export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'wam', 'rust', 'dwgs', 'webgpu', 'pyodide'] as const;
+export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'native', 'wam', 'rust', 'dwgs', 'webgpu', 'pyodide'] as const;
 
 /**
  * The table distortions: neither a GPU nor CPython can run in an AudioWorklet, so `webgpu`
  * and `pyodide` are not stages but baked curves (`WebGpuDistortion`, `PyodideDistortion`),
- * as the WebGPU and Pyodide filters are baked tables. Both play through the same node.
+ * as the WebGPU and Pyodide filters are baked tables; `native` is the same kind of node
+ * with a `tanh` curve computed on the spot (`NativeDistortion`). All play through the same node.
  */
-export type TableDistortionSource = Extract<DistortionSource, 'webgpu' | 'pyodide'>;
+export type TableDistortionSource = Extract<DistortionSource, 'native' | 'webgpu' | 'pyodide'>;
 
 export function isTableDistortionSource(source: DistortionSource): source is TableDistortionSource {
-    return source === 'webgpu' || source === 'pyodide';
+    return source === 'native' || source === 'webgpu' || source === 'pyodide';
 }
+
+/**
+ * The terminal fallback: the graph-native distortion, which needs nothing else to be
+ * loaded. When any other source cannot run, the voice (and the bounce) use this one
+ * instead of going undistorted — and say so. The distortion twin of the `native` filter.
+ */
+export const FALLBACK_DISTORTION_SOURCE = 'native' as const satisfies DistortionSource;
 
 /** Every source that distorts (everything but `none`): a stage's or the table's. */
 export type ActiveDistortionSource = Exclude<DistortionSource, 'none'>;
@@ -36,6 +46,7 @@ export type StagedDistortionSource = Exclude<DistortionSource, 'none' | TableDis
 
 export const DISTORTION_SOURCE_LABELS: Record<DistortionSource, string> = {
     none: 'Off',
+    native: 'JS',
     wam: 'WASM OSC',
     rust: 'Rust',
     dwgs: 'DWGS',
@@ -45,6 +56,7 @@ export const DISTORTION_SOURCE_LABELS: Record<DistortionSource, string> = {
 
 export const DISTORTION_SOURCE_DESCRIPTIONS: Record<DistortionSource, string> = {
     none: 'No distortion',
+    native: 'The JS distortion: a graph-native Web Audio WaveShaperNode on a tanh soft-clip curve, applied after this part\'s oscillator and filter. Always available — the terminal fallback every other distortion source drops back to',
     wam: 'The AssemblyScript kernel\'s soft-clip waveshaper, applied after this part\'s oscillator and filter',
     rust: 'The Rust kernel\'s SIMD soft-clip waveshaper, applied after this part\'s oscillator and filter',
     dwgs: 'The DWGS kernel\'s diode-style saturation (asymmetric, so it adds even harmonics), applied after this part\'s oscillator and filter',

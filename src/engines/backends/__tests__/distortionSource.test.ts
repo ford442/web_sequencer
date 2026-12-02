@@ -5,6 +5,7 @@ import {
     DISTORTION_SOURCES,
     DISTORTION_SOURCE_DESCRIPTIONS,
     DISTORTION_SOURCE_LABELS,
+    FALLBACK_DISTORTION_SOURCE,
     distortionFallbackCategory,
     distortionKnobs,
     distortionSourceIssueId,
@@ -19,8 +20,9 @@ afterEach(() => {
 });
 
 describe('distortion source policy (#1663)', () => {
-    it('labels the kernels "WASM OSC", "Rust", "DWGS", "WebGPU" and "Pyodide", like the oscillators and the filters', () => {
-        expect(DISTORTION_SOURCES).toEqual(['none', 'wam', 'rust', 'dwgs', 'webgpu', 'pyodide']);
+    it('labels the native one "JS" and the kernels "WASM OSC", "Rust", "DWGS", "WebGPU" and "Pyodide", like the oscillators and the filters', () => {
+        expect(DISTORTION_SOURCES).toEqual(['none', 'native', 'wam', 'rust', 'dwgs', 'webgpu', 'pyodide']);
+        expect(DISTORTION_SOURCE_LABELS.native).toBe('JS');
         expect(DISTORTION_SOURCE_LABELS.webgpu).toBe('WebGPU');
         expect(DISTORTION_SOURCE_LABELS.pyodide).toBe('Pyodide');
         expect(DISTORTION_SOURCE_LABELS.wam).toBe('WASM OSC');
@@ -37,13 +39,19 @@ describe('distortion source policy (#1663)', () => {
         expect(distortionSourceIssueId('pyodide')).toBe('distortion-source:pyodide');
     });
 
-    it('the WebGPU and Pyodide sources are tables, not worklet stages', () => {
-        expect(DISTORTION_SOURCES.filter(isTableDistortionSource)).toEqual(['webgpu', 'pyodide']);
+    it('the JS, WebGPU and Pyodide sources are tables, not worklet stages', () => {
+        expect(DISTORTION_SOURCES.filter(isTableDistortionSource)).toEqual(['native', 'webgpu', 'pyodide']);
+    });
+
+    it('the JS distortion is the terminal fallback', () => {
+        expect(FALLBACK_DISTORTION_SOURCE).toBe('native');
+        expect(distortionSourceIssueId('native')).toBe('distortion-source:native');
+        expect(DISTORTION_SOURCE_DESCRIPTIONS.native).toMatch(/terminal fallback/);
     });
 
     it('files a failure under the subsystem it runs in: the GPU table\'s is the GPU\'s, the rest wasm (Python included)', () => {
         expect(distortionFallbackCategory('webgpu')).toBe('gpu');
-        for (const s of ['wam', 'rust', 'dwgs', 'pyodide'] as const) expect(distortionFallbackCategory(s)).toBe('wasm');
+        for (const s of ['native', 'wam', 'rust', 'dwgs', 'pyodide'] as const) expect(distortionFallbackCategory(s)).toBe('wasm');
     });
 
     it('an old song (no field) is undistorted, silently', () => {
@@ -59,6 +67,7 @@ describe('distortion source policy (#1663)', () => {
         expect(resolveDistortionSource('fuzz9000')).toBe('none');
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0][0]).toContain('fuzz9000');
+        expect(resolveDistortionSource('native')).toBe('native');
         expect(resolveDistortionSource('wam')).toBe('wam');
         expect(resolveDistortionSource('rust')).toBe('rust');
         expect(resolveDistortionSource('webgpu')).toBe('webgpu');

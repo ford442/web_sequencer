@@ -1,6 +1,7 @@
 // The bounce side of the "WASM OSC distortion" (#1663): a note whose part selects it
 // is shaped by the stage's own module on the bounce thread; when it cannot be, the
-// note renders undistorted and the reason is reported once — never silently.
+// note renders through the JS (graph-native tanh) distortion instead and the reason is
+// reported once — never silently.
 
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
@@ -22,6 +23,7 @@ import { gpuDistortionCurve, gpuDistortionShape, readDistortionTable } from '../
 import { makeFakeGpu, stubGpuGlobals } from '../../../test/helpers/gpuDistortionFixture';
 import { engineDegradationStore } from '../../../stores/engineDegradationStore';
 import { distortionSourceIssueId } from '../../../engines/backends/distortionSource';
+import { nativeDistortionCurve, nativeDistortionShape } from '../../../engines/backends/nativeDistortion';
 
 let warn: MockInstance<typeof console.warn>;
 
@@ -30,6 +32,7 @@ beforeEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
+    engineDegradationStore.clear(distortionSourceIssueId('native'));
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -48,7 +51,43 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+/** A kernel that shapes like the JS distortion: the `tanh` curve the live graph-native node plays. */
+function expectJsKernel(kernel: OfflineDistortionKernel | null): void {
+    expect(kernel).not.toBeNull();
+    const samples = Float32Array.from([-1, -0.5, -0.1, 0, 0.1, 0.5, 1]);
+    const out = distortNoteOffline({ kernel: kernel!, samples, params: { distortionDrive: 0.5, distortionMix: 1 } });
+    const table = nativeDistortionCurve(0.5);
+    expect(Array.from(out)).toEqual(Array.from(Float32Array.from(samples, (x) => readDistortionTable(table, x))));
+}
+
 const reports = () => warn.mock.calls.filter((c) => String(c[0]).includes('[DistortionSourceFallback]'));
+
+describe('the JS table, offline', () => {
+    it('is the tanh curve the live node plays, with nothing to load or wait for, and quiet', async () => {
+        // No stage was built: the JS distortion needs no engine.
+        const kernel = await acquireOfflineDistortionKernel({ distortionSource: 'native' });
+        expectJsKernel(kernel);
+        expect(reports()).toHaveLength(0);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('native'))).toBeUndefined();
+    });
+
+    it('mixes dry and wet as the live gains do, and keeps silence silent', async () => {
+        const kernel = (await acquireOfflineDistortionKernel({ distortionSource: 'native' }))!;
+        const samples = Float32Array.from([0, 0.3, -0.3]);
+        const out = distortNoteOffline({ kernel, samples, params: { distortionDrive: 1, distortionMix: 0.5 } });
+        expect(out[0]).toBe(0);
+        // The table is f32 and read with linear interpolation, so it is the f64 curve to table precision.
+        expect(out[1]).toBeCloseTo(0.5 * 0.3 + 0.5 * nativeDistortionShape(0.3, 1), 3);
+        expect(out[2]).toBeCloseTo(-out[1], 6);
+    });
+
+    it('is also what every other source falls back to, with the substitution reported', async () => {
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'rust' }));
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('rust'));
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', requestedBackend: 'Rust' });
+        expect(issue?.message).toContain('using the JS distortion');
+    });
+});
 
 describe('acquireOfflineDistortionKernel', () => {
     it('is null, and quiet, when the part has no distortion', async () => {
@@ -57,9 +96,9 @@ describe('acquireOfflineDistortionKernel', () => {
         expect(reports()).toHaveLength(0);
     });
 
-    it('is null and reported once, with "(offline render)", when the engine was never initialised', async () => {
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
+    it('falls back to the JS kernel and reports once, with "(offline render)", when the engine was never initialised', async () => {
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'wam' }));
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'wam' }));
         expect(reports()).toHaveLength(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('wam'));
         expect(issue?.reason).toContain('audio engine not initialized (offline render)');
@@ -69,7 +108,7 @@ describe('acquireOfflineDistortionKernel', () => {
         setWamDistortion({
             loadOfflineModule: () => Promise.resolve({ module: null, bytes: 0, reason: 'wamFilter.wasm fetch HTTP 404 (x)', unsupported: false }),
         } as unknown as WamDistortion);
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'wam' }));
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.reason).toContain('HTTP 404');
     });
 
@@ -78,7 +117,7 @@ describe('acquireOfflineDistortionKernel', () => {
         setWamDistortion({
             loadOfflineModule: () => Promise.resolve({ module: empty, bytes: 8, reason: null, unsupported: false }),
         } as unknown as WamDistortion);
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'wam' }));
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.reason).toContain('missing its distortion exports');
     });
 
@@ -87,7 +126,7 @@ describe('acquireOfflineDistortionKernel', () => {
         setWamDistortion({ loadOfflineModule: () => Promise.reject(new Error('the WAM stage must not be asked')), spec: { moduleName: 'wamFilter.wasm' } } as unknown as WamDistortion);
         setRustDistortion({ loadOfflineModule: load, spec: { moduleName: 'rust_osc.wasm' } } as unknown as Parameters<typeof setRustDistortion>[0]);
 
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'rust' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'rust' }));
         expect(load).toHaveBeenCalledTimes(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('rust'));
         expect(issue).toMatchObject({ requestedBackend: 'Rust' });
@@ -99,7 +138,7 @@ describe('acquireOfflineDistortionKernel', () => {
         const load = vi.fn(() => Promise.resolve({ module: null, bytes: 0, reason: 'dwgs_osc.wasm fetch HTTP 500', unsupported: false }));
         setDwgsDistortion({ loadOfflineModule: load, spec: { moduleName: 'dwgs_osc.wasm' } } as unknown as Parameters<typeof setDwgsDistortion>[0]);
 
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'dwgs' }, 44100)).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'dwgs' }, 44100));
         expect(load).toHaveBeenCalledTimes(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'));
         expect(issue).toMatchObject({ requestedBackend: 'DWGS' });
@@ -107,9 +146,9 @@ describe('acquireOfflineDistortionKernel', () => {
     });
 
     it('says once per source and cause: the same reason for both sources is two reports', async () => {
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'rust' })).toBeNull();
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'rust' })).toBeNull();
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'rust' }));
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'rust' }));
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'wam' }));
         expect(reports()).toHaveLength(2);
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))?.reason).toContain('audio engine not initialized');
     });
@@ -118,7 +157,7 @@ describe('acquireOfflineDistortionKernel', () => {
         setWamDistortion({
             loadOfflineModule: () => Promise.reject(new Error('network down')),
         } as unknown as WamDistortion);
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'wam' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'wam' }));
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.reason).toContain('module load threw: network down');
     });
 });
@@ -185,9 +224,9 @@ describe('the WebGPU table, offline', () => {
         expect(stage.isReady).toBe(true);
     });
 
-    it('is null and reported once, as a GPU degradation, when the engine was never initialised', async () => {
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'webgpu' })).toBeNull();
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'webgpu' })).toBeNull();
+    it('falls back to the JS kernel and reports once, as a GPU degradation, when the engine was never initialised', async () => {
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'webgpu' }));
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'webgpu' }));
         expect(reports()).toHaveLength(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'));
         expect(issue).toMatchObject({ requestedBackend: 'WebGPU', category: 'gpu' });
@@ -198,14 +237,14 @@ describe('the WebGPU table, offline', () => {
     it('reports the GPU\'s own reason when it cannot bake', async () => {
         stubGpuGlobals();
         setGpuDistortion(new WebGpuDistortion({ isSupported: false, device: null }));
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'webgpu' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'webgpu' }));
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'))?.reason)
             .toContain('WebGPU is unavailable (no adapter, or the device was lost) (offline render)');
     });
 
     it('reports a bake that throws', async () => {
         setGpuDistortion({ whenReady: () => Promise.reject(new Error('device exploded')) } as unknown as WebGpuDistortion);
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'webgpu' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'webgpu' }));
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'))?.reason).toContain('the GPU bake threw: device exploded');
     });
 
@@ -282,9 +321,9 @@ describe('the Pyodide table, offline', () => {
         expect(rt.load).toHaveBeenCalledWith('pyodide-distortion-bounce');
     });
 
-    it('is null and reported once, filed under wasm, when the engine was never initialised', async () => {
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).toBeNull();
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).toBeNull();
+    it('falls back to the JS kernel and reports once, filed under wasm, when the engine was never initialised', async () => {
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' }));
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' }));
         expect(reports()).toHaveLength(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'));
         expect(issue).toMatchObject({ requestedBackend: 'Pyodide', category: 'wasm' });
@@ -295,14 +334,14 @@ describe('the Pyodide table, offline', () => {
     it('reports the runtime\'s own reason when Python failed to load', async () => {
         const rt = makeFakeRuntime({ status: 'failed', pyodide: null, reason: 'timed out' });
         setPyodideDistortion(new PyodideDistortion(rt.runtime, rt.load));
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' }));
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'))?.reason)
             .toContain('the Python runtime failed to load (timed out) (offline render)');
     });
 
     it('reports a bake that throws, naming Python and not the GPU', async () => {
         setPyodideDistortion({ whenReady: () => Promise.reject(new Error('interpreter exploded')) } as unknown as PyodideDistortion);
-        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).toBeNull();
+        expectJsKernel(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' }));
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'))?.reason).toContain('the Python bake threw: interpreter exploded');
     });
 

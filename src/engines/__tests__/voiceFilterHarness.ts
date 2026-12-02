@@ -85,6 +85,8 @@ export function makeContext() {
         }),
         createDelay: vi.fn(() => node('delay', { delayTime: { value: 0 } })),
         createStereoPanner: vi.fn(() => node('panner', { pan: param() })),
+        // The graph-native distortion (#1663) is a WaveShaperNode on a baked curve.
+        createWaveShaper: vi.fn(() => node('shaper', { curve: null, oversample: 'none' })),
     };
     const ctx = { sampleRate: RATE, currentTime: 0, ...mocks } as unknown as AudioContext;
     const find = (name: string) => nodes.find((n) => n.name === name)!;
