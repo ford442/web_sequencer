@@ -15,6 +15,7 @@ afterEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
+    engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
     vi.restoreAllMocks();
 });
 
@@ -70,6 +71,16 @@ describe('DistortionControls', () => {
         }
     });
 
+    it('selects WebGPU from every oscillator family, whatever its own filter is', () => {
+        const onChange = vi.fn();
+        for (const type of VOICE_FILTER_OSC_TYPES) {
+            const { unmount } = render(<DistortionControls type={type} onChange={onChange} />);
+            fireEvent.click(screen.getByRole('button', { name: 'WebGPU distortion source' }));
+            expect(onChange).toHaveBeenLastCalledWith({ distortionSource: 'webgpu' });
+            unmount();
+        }
+    });
+
     it('renders nothing for families that run outside the voice stage chain', () => {
         for (const type of ['open303', 'jc303', 'prophecy', 'macro'] as const) {
             const { container, unmount } = render(<DistortionControls type={type} onChange={() => {}} />);
@@ -120,6 +131,35 @@ describe('DistortionControls', () => {
         expect(panel.innerHTML).not.toMatch(/cyan|from-red/);
     });
 
+    it('is glowing neon cyan on black when WebGPU is the source: panel, selected button and knobs', () => {
+        render(<DistortionControls type="rust" distortionSource="webgpu" onChange={() => {}} />);
+        const panel = screen.getByTestId('distortion-controls');
+        expect(panel).toHaveAttribute('data-accent', 'neon');
+        expect(panel.className).toContain('bg-black');
+        expect(panel.className).toContain('border-cyan-300');
+        expect(panel.className).toContain('rgba(34,211,238'); // the glow
+        const on = screen.getByRole('button', { name: 'WebGPU distortion source' });
+        expect(on).toHaveAttribute('aria-pressed', 'true');
+        expect(on.className).toContain('from-cyan-300');
+        expect(on.className).toContain('shadow-[0_0_12px_rgba(34,211,238');
+        expect(screen.getByLabelText('Distortion drive').className).toContain('accent-cyan-300');
+        expect(screen.getByLabelText('Distortion mix').className).toContain('accent-cyan-300');
+        expect(panel.innerHTML).not.toMatch(/pink|red|blue|from-cyan-500/);
+        // the other cyan source keeps its own, quieter colour
+        expect(screen.getByRole('button', { name: 'WASM OSC distortion source' }).className).not.toContain('from-cyan-300');
+    });
+
+    it('says so, in its own name, when WebGPU was chosen but cannot run', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        render(<DistortionControls type="wam" distortionSource="webgpu" onChange={() => {}} />);
+        act(() => {
+            logDistortionSourceFallback('WebGPU', 'WebGPU is unavailable (no adapter, or the device was lost)', distortionSourceIssueId('webgpu'), 'gpu');
+        });
+        const note = screen.getByRole('status');
+        expect(note).toHaveTextContent(/WebGPU distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent('no adapter');
+    });
+
     it('says so, in its own name, when DWGS was chosen but cannot run', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         render(<DistortionControls type="wam" distortionSource="dwgs" onChange={() => {}} />);
@@ -138,6 +178,8 @@ describe('DistortionControls', () => {
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'red');
         rerender(<DistortionControls type="rust" distortionSource="dwgs" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'blue');
+        rerender(<DistortionControls type="rust" distortionSource="webgpu" onChange={() => {}} />);
+        expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'neon');
         rerender(<DistortionControls type="rust" distortionSource="none" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'cyan');
     });

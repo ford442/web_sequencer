@@ -11,6 +11,8 @@ import { DwgsDistortion, setDwgsDistortion } from '../../engines/DwgsDistortion'
 import { CppFilter, setCppFilter } from '../../engines/CppFilter';
 import { DwgsFilter, setDwgsFilter } from '../../engines/DwgsFilter';
 import { WebGpuFilter } from '../../engines/WebGpuFilter';
+import { WebGpuDistortion } from '../../engines/WebGpuDistortion';
+import { getGpuDistortion, setGpuDistortion } from '../../engines/distortionStages';
 import { getGpuFilter, getPyodideFilter, setGpuFilter, setPyodideFilter } from '../../engines/filterStages';
 import { PyodideFilter } from '../../engines/PyodideFilter';
 import { CppOscillator } from '../../engines/CppOscillator';
@@ -275,6 +277,13 @@ export async function initializeAudioContextAndEngines(
     // bank cache over the same device — a voice that selects it asks `getGpuFilter()` for a
     // filtered table, and plays its native filter, said out loud, when WebGPU is not usable.
     setGpuFilter(new WebGpuFilter(webGpuBackend.raw));
+    // The "WebGPU distortion" (#1663): the same kind of table source. The GPU bakes one
+    // waveshaper curve per drive step in a single dispatch, off the boot path (nothing
+    // here waits for it); a note plays the curve through a `WaveShaperNode`, and plays
+    // undistorted, said out loud, until it is baked or when WebGPU is not usable.
+    const gpuDistortion = new WebGpuDistortion(webGpuBackend.raw);
+    setGpuDistortion(gpuDistortion);
+    void gpuDistortion.init();
     // The "Pyodide filter" (#1676): the same kind of table filter over the Python runtime,
     // which loads on demand — so nothing here loads it or waits for it; a voice asks, and
     // plays its native filter until the runtime is there.
@@ -610,6 +619,11 @@ export async function teardownAudioEngine(
     safely('gpuFilter', () => {
         getGpuFilter()?.dispose();
         setGpuFilter(null);
+    });
+    // The distortion bank is baked through the old engine's device; the next init bakes its own.
+    safely('gpuDistortion', () => {
+        getGpuDistortion()?.dispose();
+        setGpuDistortion(null);
     });
     safely('pyodideFilter', () => {
         getPyodideFilter()?.dispose();

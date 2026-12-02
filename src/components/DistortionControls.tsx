@@ -22,14 +22,15 @@ interface DistortionControlsProps {
   onChange: (patch: DistortionControlsPatch) => void;
 }
 
-type DistortionAccent = 'cyan' | 'red' | 'blue';
+type DistortionAccent = 'cyan' | 'red' | 'blue' | 'neon';
 
 /**
  * One source's colours, spelled out in full so Tailwind sees every class. Cyan /
  * electric blue is the WASM OSC source's; rust red / burnt orange is the Rust
  * source's; matte black with white type and a blue waveform accent is the DWGS
- * source's (the DWGS oscillator panel's colours). `none` keeps the panel's default
- * (cyan) rather than another colour.
+ * source's (the DWGS oscillator panel's colours); glowing neon cyan on near-black is
+ * the WebGPU source's (the WebGPU panel's colour, lit up). `none` keeps the panel's
+ * default (cyan) rather than another colour.
  */
 const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: string; border: string; ring: string; slider: string }> = {
   cyan: {
@@ -57,6 +58,15 @@ const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: 
     ring: 'focus-visible:ring-blue-500',
     slider: 'accent-blue-500',
   },
+  neon: {
+    // Near-black, so the glow reads; the cyan is brighter than the WASM OSC one and lit.
+    panel: 'bg-black/90 shadow-[0_0_14px_rgba(34,211,238,0.28),inset_0_0_10px_rgba(34,211,238,0.08)]',
+    active: 'bg-gradient-to-b from-cyan-300 to-cyan-500 text-black border-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.9)]',
+    label: 'text-cyan-300 [text-shadow:0_0_6px_rgba(34,211,238,0.9)]',
+    border: 'border-cyan-300/60',
+    ring: 'focus-visible:ring-cyan-300',
+    slider: 'accent-cyan-300',
+  },
 };
 
 const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
@@ -64,13 +74,15 @@ const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
   wam: 'cyan',
   rust: 'red',
   dwgs: 'blue',
+  webgpu: 'neon',
 };
 
 /**
- * Post-filter distortion panel (#1663): a source (Off / WASM OSC / Rust / DWGS) and
- * its DRIVE / MIX knobs. It applies after any oscillator family and any filter source,
+ * Post-filter distortion panel (#1663): a source (Off / WASM OSC / Rust / DWGS / WebGPU)
+ * and its DRIVE / MIX knobs. It applies after any oscillator family and any filter source,
  * so it is chosen here, apart from both. Each source has one accent — cyan for WASM
- * OSC, rust red for Rust, black / white with a blue accent for DWGS — on whichever
+ * OSC, rust red for Rust, black / white with a blue accent for DWGS, glowing neon cyan
+ * for WebGPU — on whichever
  * synth it sits, so a source reads the same
  * wherever it is selected, and the panel takes the colour of the one chosen. When
  * the stage cannot run the note plays undistorted and the notice below says so.

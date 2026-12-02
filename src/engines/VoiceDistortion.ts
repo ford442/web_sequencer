@@ -3,8 +3,8 @@
  *
  * `Voice` owns the permanent graph: every filter's output joins `bus`, which feeds
  * the envelope gain (`out`) directly. This owns the one optional detour — `bus` →
- * the chosen source's waveshaper node (the AssemblyScript kernel's or the Rust
- * kernel's) → `out` — so choosing a distortion is a couple of `connect`s here,
+ * the chosen source's waveshaper node (a wasm kernel's, or the GPU-baked table's)
+ * → `out` — so choosing a distortion is a couple of `connect`s here,
  * independent of the oscillator and of the filter source.
  *
  * When the distortion was asked for and cannot run, the note plays undistorted and
@@ -19,11 +19,16 @@ import {
     DISTORTION_SOURCE_LABELS,
     distortionKnobs,
     distortionSourceIssueId,
+    isTableDistortionSource,
     resolveDistortionSource,
-    type StagedDistortionSource,
+    type ActiveDistortionSource,
 } from './backends/distortionSource';
-import type { WamDistortionNode } from './WamDistortion';
-import { getDistortionStage } from './distortionStages';
+import { getDistortionStage, getGpuDistortion, type DistortionNode, type DistortionStage } from './distortionStages';
+
+/** The stage a source's notes are made by: the table's own slot for `webgpu`, else the wasm stage. */
+function stageFor(source: ActiveDistortionSource): DistortionStage | null {
+    return isTableDistortionSource(source) ? getGpuDistortion() : getDistortionStage(source);
+}
 
 export class VoiceDistortion {
     /** Fallbacks already reported, by source and reason: once per cause, not per note. */
@@ -33,9 +38,9 @@ export class VoiceDistortion {
     private readonly bus: AudioNode;
     private readonly out: AudioNode;
     /** The node this voice holds (one at a time), wired only while `routed`. */
-    private node: WamDistortionNode | null = null;
+    private node: DistortionNode | null = null;
     /** Whose stage `node` came from: a node is only reused for the source that made it. */
-    private nodeSource: StagedDistortionSource | null = null;
+    private nodeSource: ActiveDistortionSource | null = null;
     private routed = false;
 
     constructor(context: BaseAudioContext, bus: AudioNode, out: AudioNode) {
@@ -54,7 +59,7 @@ export class VoiceDistortion {
         }
         // A part that switched source since the last note gives its old node back first.
         if (this.node && this.nodeSource !== requested) this.route(false);
-        const stage = getDistortionStage(requested);
+        const stage = stageFor(requested);
         const reason = stage ? stage.unavailableReason(this.context) : 'audio engine not initialized';
         if (reason) {
             this.route(false);
@@ -76,7 +81,7 @@ export class VoiceDistortion {
     }
 
     /** An earlier fallback report for `source` is stale now that it works, and a later failure is news again. */
-    private works(source: StagedDistortionSource): void {
+    private works(source: ActiveDistortionSource): void {
         const stale = [...VoiceDistortion.reported].filter((key) => key.startsWith(`${source}:`));
         if (stale.length === 0) return;
         for (const key of stale) VoiceDistortion.reported.delete(key);
@@ -84,11 +89,16 @@ export class VoiceDistortion {
         logDistortionSourceRecovered(DISTORTION_SOURCE_LABELS[source]);
     }
 
-    private fallback(requested: StagedDistortionSource, reason: string): void {
+    private fallback(requested: ActiveDistortionSource, reason: string): void {
         const key = `${requested}:${reason}`;
         if (VoiceDistortion.reported.has(key)) return;
         VoiceDistortion.reported.add(key);
-        logDistortionSourceFallback(DISTORTION_SOURCE_LABELS[requested], reason, distortionSourceIssueId(requested));
+        logDistortionSourceFallback(
+            DISTORTION_SOURCE_LABELS[requested],
+            reason,
+            distortionSourceIssueId(requested),
+            isTableDistortionSource(requested) ? 'gpu' : 'wasm',
+        );
     }
 
     /**

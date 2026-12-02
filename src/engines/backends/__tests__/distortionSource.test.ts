@@ -7,6 +7,7 @@ import {
     DISTORTION_SOURCE_LABELS,
     distortionKnobs,
     distortionSourceIssueId,
+    isTableDistortionSource,
     resetDistortionSourceWarningsForTests,
     resolveDistortionSource,
 } from '../distortionSource';
@@ -17,8 +18,9 @@ afterEach(() => {
 });
 
 describe('distortion source policy (#1663)', () => {
-    it('labels the kernels "WASM OSC", "Rust" and "DWGS", like the oscillators and the filters', () => {
-        expect(DISTORTION_SOURCES).toEqual(['none', 'wam', 'rust', 'dwgs']);
+    it('labels the kernels "WASM OSC", "Rust", "DWGS" and "WebGPU", like the oscillators and the filters', () => {
+        expect(DISTORTION_SOURCES).toEqual(['none', 'wam', 'rust', 'dwgs', 'webgpu']);
+        expect(DISTORTION_SOURCE_LABELS.webgpu).toBe('WebGPU');
         expect(DISTORTION_SOURCE_LABELS.wam).toBe('WASM OSC');
         expect(DISTORTION_SOURCE_LABELS.rust).toBe('Rust');
         expect(DISTORTION_SOURCE_LABELS.dwgs).toBe('DWGS');
@@ -29,6 +31,11 @@ describe('distortion source policy (#1663)', () => {
         expect(distortionSourceIssueId('wam')).toBe('distortion-source:wam');
         expect(distortionSourceIssueId('rust')).toBe('distortion-source:rust');
         expect(distortionSourceIssueId('dwgs')).toBe('distortion-source:dwgs');
+        expect(distortionSourceIssueId('webgpu')).toBe('distortion-source:webgpu');
+    });
+
+    it('only the WebGPU source is a table, not a worklet stage', () => {
+        expect(DISTORTION_SOURCES.filter(isTableDistortionSource)).toEqual(['webgpu']);
     });
 
     it('an old song (no field) is undistorted, silently', () => {
@@ -46,6 +53,7 @@ describe('distortion source policy (#1663)', () => {
         expect(warn.mock.calls[0][0]).toContain('fuzz9000');
         expect(resolveDistortionSource('wam')).toBe('wam');
         expect(resolveDistortionSource('rust')).toBe('rust');
+        expect(resolveDistortionSource('webgpu')).toBe('webgpu');
     });
 
     it('knobs default, clamp to 0-1, and never pass a non-finite value to the kernel', () => {
