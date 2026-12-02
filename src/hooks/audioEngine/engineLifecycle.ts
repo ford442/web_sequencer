@@ -12,9 +12,10 @@ import { CppFilter, setCppFilter } from '../../engines/CppFilter';
 import { DwgsFilter, setDwgsFilter } from '../../engines/DwgsFilter';
 import { WebGpuFilter } from '../../engines/WebGpuFilter';
 import { WebGpuDistortion } from '../../engines/WebGpuDistortion';
-import { getGpuDistortion, setGpuDistortion } from '../../engines/distortionStages';
+import { getGpuDistortion, getPyodideDistortion, setGpuDistortion, setPyodideDistortion } from '../../engines/distortionStages';
 import { getGpuFilter, getPyodideFilter, setGpuFilter, setPyodideFilter } from '../../engines/filterStages';
 import { PyodideFilter } from '../../engines/PyodideFilter';
+import { PyodideDistortion } from '../../engines/PyodideDistortion';
 import { CppOscillator } from '../../engines/CppOscillator';
 import { DwgsOscillator } from '../../engines/DwgsOscillator';
 import { BackendRegistry, setOscillatorRegistry } from '../../engines/backends/BackendRegistry';
@@ -288,6 +289,11 @@ export async function initializeAudioContextAndEngines(
     // which loads on demand — so nothing here loads it or waits for it; a voice asks, and
     // plays its native filter until the runtime is there.
     setPyodideFilter(new PyodideFilter());
+    // The "Pyodide distortion" (#1663): a table source over the same runtime. SciPy renders one
+    // erf waveshaper curve per drive step in a single call, the first time a voice that selects
+    // it finds the runtime ready; nothing here loads Python or waits for it, and a note plays
+    // undistorted, said out loud, until then.
+    setPyodideDistortion(new PyodideDistortion());
 
     loadingProgressStore.startStep('wasmEngine');
     await wamBackend.init(context);
@@ -624,6 +630,10 @@ export async function teardownAudioEngine(
     safely('gpuDistortion', () => {
         getGpuDistortion()?.dispose();
         setGpuDistortion(null);
+    });
+    safely('pyodideDistortion', () => {
+        getPyodideDistortion()?.dispose();
+        setPyodideDistortion(null);
     });
     safely('pyodideFilter', () => {
         getPyodideFilter()?.dispose();

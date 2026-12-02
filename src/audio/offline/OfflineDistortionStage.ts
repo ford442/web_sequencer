@@ -1,4 +1,4 @@
-// The distortions, offline (#1663): the "WASM OSC", "Rust", "DWGS" and "WebGPU" sources.
+// The distortions, offline (#1663): the "WASM OSC", "Rust", "DWGS", "WebGPU" and "Pyodide" sources.
 //
 // Live, a note whose part selects `distortionSource: 'wam'`, `'rust'` or `'dwgs'` runs through
 // one AudioWorkletNode of that kernel, between the filter and the envelope
@@ -10,23 +10,26 @@
 // input) — for every source. (The DWGS kernel's DC blocker depends on the rate, so
 // its kernel is configured at the bounce's rate, as the live one is at the context's.)
 //
-// The "WebGPU" source has no module: its kernel is the GPU-baked table the live
-// `WaveShaperNode` plays, read with the interpolation that node uses. A bounce can
-// wait for the GPU (the realtime path never does), so it asks the bake to finish first.
+// The "WebGPU" and "Pyodide" sources have no module: their kernel is the baked table the
+// live `WaveShaperNode` plays, read with the interpolation that node uses. A bounce can
+// wait for the GPU bake or the Python runtime (the realtime path never does), so it asks
+// that to finish first.
 //
 // Anything it cannot do returns null with the reason reported once (console,
 // telemetry, degradation store): the note then renders undistorted, said out loud.
 
 import type { SynthParams } from '@/types/synth';
-import { getDistortionStage, getGpuDistortion } from '@/engines/distortionStages';
+import { getDistortionStage, getGpuDistortion, getPyodideDistortion } from '@/engines/distortionStages';
 import {
     DISTORTION_SOURCE_LABELS,
+    distortionFallbackCategory,
     distortionKnobs,
     distortionSourceIssueId,
     isTableDistortionSource,
     resolveDistortionSource,
     type ActiveDistortionSource,
     type StagedDistortionSource,
+    type TableDistortionSource,
 } from '@/engines/backends/distortionSource';
 import { mixDistortion, readDistortionTable } from '@/engines/backends/gpuDistortion';
 import { logDistortionSourceFallback } from '@/utils/engineTelemetry';
@@ -62,7 +65,7 @@ export function createDistortionKernel(
 }
 
 /**
- * The GPU-baked table as a kernel: `tableForDrive` picks the curve a drive selects,
+ * A baked table (the GPU's or Python's) as a kernel: `tableForDrive` picks the curve a drive selects,
  * and each sample is read the way a `WaveShaperNode` (oversample 'none') reads it, then
  * mixed with the dry sample as the live dry / wet gains do. No state, so no priming.
  */
@@ -158,7 +161,7 @@ function fallback(source: ActiveDistortionSource, reason: string): null {
             DISTORTION_SOURCE_LABELS[source],
             `${reason} (offline render)`,
             distortionSourceIssueId(source),
-            isTableDistortionSource(source) ? 'gpu' : 'wasm',
+            distortionFallbackCategory(source),
         );
     }
     return null;
@@ -197,18 +200,18 @@ export async function acquireOfflineDistortionKernel(
     }
 }
 
-/** The GPU table's kernel: waits for the bake, then reads its curves; null (reported once) when the GPU cannot provide them. */
-async function acquireTableKernel(source: ActiveDistortionSource): Promise<OfflineDistortionKernel | null> {
-    const gpu = getGpuDistortion();
-    if (!gpu) return fallback(source, 'audio engine not initialized');
+/** A table source's kernel: waits for the bake (the GPU's, or the Python runtime's), then reads its curves; null (reported once) when it cannot provide them. */
+async function acquireTableKernel(source: TableDistortionSource): Promise<OfflineDistortionKernel | null> {
+    const stage = source === 'pyodide' ? getPyodideDistortion() : getGpuDistortion();
+    if (!stage) return fallback(source, 'audio engine not initialized');
     let reason: string | null;
     try {
-        reason = await gpu.whenReady();
+        reason = await stage.whenReady();
     } catch (e) {
-        reason = `the GPU bake threw: ${e instanceof Error ? e.message : String(e)}`;
+        reason = `the ${source === 'pyodide' ? 'Python' : 'GPU'} bake threw: ${e instanceof Error ? e.message : String(e)}`;
     }
     if (reason) return fallback(source, reason);
-    return createTableDistortionKernel((drive) => gpu.tableForDrive(drive));
+    return createTableDistortionKernel((drive) => stage.tableForDrive(drive));
 }
 
 /** Shape one bounced note's post-filter samples through `kernel`, as the live stage would. */

@@ -1522,6 +1522,51 @@ tables ahead of time is what the GPU is for. So it is a **table source**, like t
   Chromium is not installed). Do not name a WGSL identifier a reserved word (`filter`, `target`, ...):
   a mock cannot see it, the real compile can.
 
+<a id="pyodide-distortion"></a>
+
+#### The Pyodide distortion: an `erf` curve rendered by SciPy (#1663)
+
+`distortionSource: 'pyodide'` is the other table source. CPython runs on the main thread (an
+`AudioWorkletGlobalScope` has none — same reason as the [Pyodide filter](#pyodide-filter)), but a
+waveshaper *is* a table, so Python renders the curves and the audio graph plays them. It has the
+[WebGPU distortion](#webgpu-distortion)'s bank shape and node, and a different curve.
+
+- **Curve.** `wet(x) = erf(k·g·x) / erf(k·g)` with `scipy.special.erf`, `g = 1 + drive·23` (the other
+  distortions' gain law) and `k = √π/2`, which makes `erf`'s slope at 0 equal to `g`. The Gaussian-CDF
+  saturator: its tails fall off like `exp(−x²)`, so it keeps its linear region longer and then folds
+  into the rails harder than `tanh` — a tighter, more gated knee than the WASM OSC / Rust soft clip.
+  Odd-symmetric (odd harmonics only, no DC, no blocker), monotonic, and normalised so a full-scale
+  input leaves at full scale at every drive. `generate_distortion_bank()` in `hyphon_engine.py`;
+  `engines/backends/pyodideDistortion.ts` is the f64 mirror (with its own ~1e-15 `erf`, so tests
+  can stand in for SciPy).
+- **Bank.** The same **101 curves × 4097 samples** as the GPU table (one per 0.01 of DRIVE; ~1.6 MB),
+  from one Python call, copied into JS memory by `PyodideDistortion` (`generate_distortion_bank(steps,
+  size, max_gain)`; the constants are the TS side's, so there is one definition). Exactly odd by
+  construction (`0.5·(w − w[::-1])`), so silence in is silence out. ~7 ms on CPython, ~30 ms in
+  Pyodide 0.26 (measured under Node, including the `toJs` copy), once.
+- **When.** The runtime loads on demand (`requestPythonEngine`) and can take seconds, so nothing at
+  boot waits for it. Selecting the source asks for it (`useRequestPythonForWaveforms`, a third
+  argument; and the stage asks too if a note finds it `not-requested`), and the bank is baked by the
+  first note that finds the runtime `ready` — that note pays the ~30 ms once. The readback is checked
+  before it is played (finite, within ±1, every curve reaching ∓1), exactly as the GPU bank is.
+- **Play / bounce.** `TableDistortionNode` (shared with the WebGPU source: `WaveShaperNode` on the
+  curve view + dry / wet gains, `oversample = 'none'`). `OfflineDistortionStage` reads the same
+  table; a bounce, unlike a note, may wait for the runtime (`whenReady()` requests it and awaits it;
+  the request has its own 180 s timeout).
+- **Never silent.** While the runtime loads, or when it failed, the bake threw or the bank was
+  refused, the note plays undistorted and is reported once per cause under
+  `distortion-source:pyodide` (category `wasm`, like the Python engine's own report), resolved when
+  it works again. A failed bake retries at most every 2 s.
+- **UI.** `DistortionControls` gains a **Pyodide** source; chosen, the panel is dark with Python's
+  yellow frame and green type / knobs / selected button (the Pyodide panel's yellow).
+- **Tests.** `pyodideDistortion.test.ts` (the mirror and its `erf`); `src/pyodide/__tests__/distortionEngine.test.ts`
+  (the Python on real NumPy / SciPy against `math.erf` and the mirror — skipped where python3 /
+  scipy are missing); `PyodideDistortion.test.ts` (the bridge against a fake runtime);
+  `Voice.distortion.test.ts`, `OfflineDistortionStage.test.ts`, `DistortionControls.test.tsx`,
+  `usePyodideEngine.test.ts`. To check the Python inside the real runtime: `pnpm run vendor:pyodide`,
+  then load `hyphon_engine.py` the way `src/pyodide/bootstrap.ts` does and call
+  `generate_distortion_bank(100, 4097, 24.0)`.
+
 <a id="filter-matrix"></a>
 
 ### Any oscillator × any filter: the cross-product contract (#1678)

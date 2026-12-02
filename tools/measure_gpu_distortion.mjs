@@ -10,7 +10,7 @@
  *
  *   exactness  every one of the bank's 101 curves against its f64 mirror
  *              (`gpuDistortion.ts`)
- *   vs live    a note played through a real `GpuDistortionNode` (a browser
+ *   vs live    a note played through a real `TableDistortionNode` (a browser
  *              `WaveShaperNode` on the baked curve + the dry / wet gains) in an
  *              `OfflineAudioContext`, against the bounce's table kernel
  *              (`createTableDistortionKernel`) over the same samples — live == bounce

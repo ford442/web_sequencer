@@ -13,8 +13,11 @@ import {
 import { setWamDistortion, type WamDistortion } from '../../../engines/WamDistortion';
 import { setRustDistortion } from '../../../engines/RustDistortion';
 import { setDwgsDistortion } from '../../../engines/DwgsDistortion';
-import { setGpuDistortion } from '../../../engines/distortionStages';
+import { setGpuDistortion, setPyodideDistortion } from '../../../engines/distortionStages';
 import { WebGpuDistortion } from '../../../engines/WebGpuDistortion';
+import { PyodideDistortion } from '../../../engines/PyodideDistortion';
+import { pyodideDistortionCurve, pyodideDistortionShape } from '../../../engines/backends/pyodideDistortion';
+import { makeFakePyodide, makeFakeRuntime } from '../../../test/helpers/pyodideDistortionFixture';
 import { gpuDistortionCurve, gpuDistortionShape, readDistortionTable } from '../../../engines/backends/gpuDistortion';
 import { makeFakeGpu, stubGpuGlobals } from '../../../test/helpers/gpuDistortionFixture';
 import { engineDegradationStore } from '../../../stores/engineDegradationStore';
@@ -35,10 +38,12 @@ afterEach(() => {
     setRustDistortion(null);
     setDwgsDistortion(null);
     setGpuDistortion(null);
+    setPyodideDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
     engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
+    engineDegradationStore.clear(distortionSourceIssueId('pyodide'));
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
 });
@@ -241,6 +246,93 @@ describe('the WebGPU table, offline', () => {
         expect(lo).toBeGreaterThan(rms(samples) * 2);
         expect(hi).toBeGreaterThan(lo);
         expect(hi).toBeGreaterThan(0.9);
+    });
+});
+
+describe('the Pyodide table, offline', () => {
+    const sine = (n: number, amp = 0.9) => Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * i * 5) / n));
+
+    function readyStage() {
+        const py = makeFakePyodide();
+        const rt = makeFakeRuntime({ status: 'ready', pyodide: py.pyodide });
+        const stage = new PyodideDistortion(rt.runtime, rt.load);
+        setPyodideDistortion(stage);
+        return { stage, ...py, ...rt };
+    }
+
+    it('is a kernel over the baked table once the runtime is ready: no module, no worklet', async () => {
+        const { stage, generate } = readyStage();
+        const kernel = await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' });
+        expect(kernel).not.toBeNull();
+        expect(stage.isReady).toBe(true);
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(reports()).toHaveLength(0);
+    });
+
+    it('asks for the runtime and waits for it (a bounce can wait for Python; a note cannot)', async () => {
+        const py = makeFakePyodide();
+        const rt = makeFakeRuntime({ status: 'not-requested', pyodide: null });
+        rt.load.mockImplementation(() => {
+            rt.view.status = 'ready';
+            rt.view.pyodide = py.pyodide;
+            return Promise.resolve(py.pyodide);
+        });
+        setPyodideDistortion(new PyodideDistortion(rt.runtime, rt.load));
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).not.toBeNull();
+        expect(rt.load).toHaveBeenCalledWith('pyodide-distortion-bounce');
+    });
+
+    it('is null and reported once, filed under wasm, when the engine was never initialised', async () => {
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).toBeNull();
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).toBeNull();
+        expect(reports()).toHaveLength(1);
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'));
+        expect(issue).toMatchObject({ requestedBackend: 'Pyodide', category: 'wasm' });
+        expect(issue?.reason).toContain('audio engine not initialized (offline render)');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'))).toBeUndefined();
+    });
+
+    it('reports the runtime\'s own reason when Python failed to load', async () => {
+        const rt = makeFakeRuntime({ status: 'failed', pyodide: null, reason: 'timed out' });
+        setPyodideDistortion(new PyodideDistortion(rt.runtime, rt.load));
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).toBeNull();
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'))?.reason)
+            .toContain('the Python runtime failed to load (timed out) (offline render)');
+    });
+
+    it('reports a bake that throws, naming Python and not the GPU', async () => {
+        setPyodideDistortion({ whenReady: () => Promise.reject(new Error('interpreter exploded')) } as unknown as PyodideDistortion);
+        expect(await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' })).toBeNull();
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'))?.reason).toContain('the Python bake threw: interpreter exploded');
+    });
+
+    it('plays the baked curve for the part\'s drive: the note comes out as the table says, within ±1', async () => {
+        readyStage();
+        const kernel = (await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' }))!;
+        const samples = sine(2048);
+        const out = distortNoteOffline({ kernel, samples, params: { distortionDrive: 0.8, distortionMix: 1 } });
+        const curve = pyodideDistortionCurve(0.8);
+        for (let i = 0; i < samples.length; i++) {
+            expect(out[i]).toBeCloseTo(readDistortionTable(curve, samples[i]), 6);
+            expect(Math.abs(out[i])).toBeLessThanOrEqual(1);
+        }
+        const x = samples[300];
+        expect(out[300]).toBeCloseTo(pyodideDistortionShape(x, 0.8), 3);
+        // and it is not the GPU table's curve: somewhere short of the rails the two differ by a lot
+        // (near full scale both saturate to exactly 1, so look at the whole note, not one sample)
+        let widest = 0;
+        for (let i = 0; i < samples.length; i++) widest = Math.max(widest, Math.abs(out[i] - gpuDistortionShape(samples[i], 0.8)));
+        expect(widest).toBeGreaterThan(0.01);
+    });
+
+    it('MIX 0 is the dry note exactly, and MIX moves between dry and the table', async () => {
+        readyStage();
+        const kernel = (await acquireOfflineDistortionKernel({ distortionSource: 'pyodide' }))!;
+        const samples = sine(1024);
+        expect(Array.from(distortNoteOffline({ kernel, samples, params: { distortionDrive: 0.9, distortionMix: 0 } }))).toEqual(Array.from(samples));
+        const wet = distortNoteOffline({ kernel, samples, params: { distortionDrive: 0.9, distortionMix: 1 } });
+        const half = distortNoteOffline({ kernel, samples, params: { distortionDrive: 0.9, distortionMix: 0.5 } });
+        for (const i of [100, 300, 700]) expect(half[i]).toBeCloseTo((samples[i] + wet[i]) / 2, 6);
     });
 });
 

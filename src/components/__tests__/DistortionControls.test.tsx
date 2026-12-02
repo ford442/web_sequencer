@@ -1,6 +1,6 @@
 /**
- * The post-filter distortion panel (#1663): source (Off / WASM OSC / Rust / DWGS) + DRIVE / MIX,
- * each source in its own accent (cyan / rust red / black + blue) on whichever synth it sits, and the
+ * The post-filter distortion panel (#1663): source (Off / WASM OSC / Rust / DWGS / WebGPU / Pyodide) + DRIVE / MIX,
+ * each source in its own accent (cyan / rust red / black + blue / neon cyan / dark Python green + yellow) on whichever synth it sits, and the
  * fallback made visible.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ afterEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
     engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
+    engineDegradationStore.clear(distortionSourceIssueId('pyodide'));
     vi.restoreAllMocks();
 });
 
@@ -77,6 +78,16 @@ describe('DistortionControls', () => {
             const { unmount } = render(<DistortionControls type={type} onChange={onChange} />);
             fireEvent.click(screen.getByRole('button', { name: 'WebGPU distortion source' }));
             expect(onChange).toHaveBeenLastCalledWith({ distortionSource: 'webgpu' });
+            unmount();
+        }
+    });
+
+    it('selects Pyodide from every oscillator family, whatever its own filter is', () => {
+        const onChange = vi.fn();
+        for (const type of VOICE_FILTER_OSC_TYPES) {
+            const { unmount } = render(<DistortionControls type={type} onChange={onChange} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Pyodide distortion source' }));
+            expect(onChange).toHaveBeenLastCalledWith({ distortionSource: 'pyodide' });
             unmount();
         }
     });
@@ -149,6 +160,35 @@ describe('DistortionControls', () => {
         expect(screen.getByRole('button', { name: 'WASM OSC distortion source' }).className).not.toContain('from-cyan-300');
     });
 
+    it('is dark with Python green and yellow when Pyodide is the source: panel, selected button, labels and knobs', () => {
+        render(<DistortionControls type="rust" distortionSource="pyodide" onChange={() => {}} />);
+        const panel = screen.getByTestId('distortion-controls');
+        expect(panel).toHaveAttribute('data-accent', 'python');
+        expect(panel.className).toContain('bg-neutral-950');
+        expect(panel.className).toContain('border-yellow-400');
+        const on = screen.getByRole('button', { name: 'Pyodide distortion source' });
+        expect(on).toHaveAttribute('aria-pressed', 'true');
+        expect(on.className).toContain('from-green-500');
+        expect(on.className).toContain('to-yellow-400');
+        expect(screen.getByLabelText('Distortion drive').className).toContain('accent-green');
+        expect(screen.getByLabelText('Distortion mix').className).toContain('accent-green');
+        expect(screen.getByText('Distort').className).toContain('text-green-400');
+        // only Python's two colours, on dark: none of the other sources' accents
+        expect(panel.innerHTML).not.toMatch(/cyan|pink|red|blue|orange/);
+        expect(screen.getByRole('button', { name: 'WebGPU distortion source' }).className).not.toContain('from-green');
+    });
+
+    it('says so, in its own name, when Pyodide was chosen but cannot run', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        render(<DistortionControls type="wam" distortionSource="pyodide" onChange={() => {}} />);
+        act(() => {
+            logDistortionSourceFallback('Pyodide', 'the Python runtime failed to load (timed out)', distortionSourceIssueId('pyodide'));
+        });
+        const note = screen.getByRole('status');
+        expect(note).toHaveTextContent(/Pyodide distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent('timed out');
+    });
+
     it('says so, in its own name, when WebGPU was chosen but cannot run', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         render(<DistortionControls type="wam" distortionSource="webgpu" onChange={() => {}} />);
@@ -180,6 +220,8 @@ describe('DistortionControls', () => {
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'blue');
         rerender(<DistortionControls type="rust" distortionSource="webgpu" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'neon');
+        rerender(<DistortionControls type="rust" distortionSource="pyodide" onChange={() => {}} />);
+        expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'python');
         rerender(<DistortionControls type="rust" distortionSource="none" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'cyan');
     });

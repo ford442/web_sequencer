@@ -19,15 +19,17 @@ import {
     DISTORTION_SOURCE_LABELS,
     distortionKnobs,
     distortionSourceIssueId,
-    isTableDistortionSource,
+    distortionFallbackCategory,
     resolveDistortionSource,
     type ActiveDistortionSource,
 } from './backends/distortionSource';
-import { getDistortionStage, getGpuDistortion, type DistortionNode, type DistortionStage } from './distortionStages';
+import { getDistortionStage, getGpuDistortion, getPyodideDistortion, type DistortionNode, type DistortionStage } from './distortionStages';
 
-/** The stage a source's notes are made by: the table's own slot for `webgpu`, else the wasm stage. */
+/** The stage a source's notes are made by: a table source's own slot (`webgpu`, `pyodide`), else the wasm stage. */
 function stageFor(source: ActiveDistortionSource): DistortionStage | null {
-    return isTableDistortionSource(source) ? getGpuDistortion() : getDistortionStage(source);
+    if (source === 'webgpu') return getGpuDistortion();
+    if (source === 'pyodide') return getPyodideDistortion();
+    return getDistortionStage(source);
 }
 
 export class VoiceDistortion {
@@ -97,7 +99,7 @@ export class VoiceDistortion {
             DISTORTION_SOURCE_LABELS[requested],
             reason,
             distortionSourceIssueId(requested),
-            isTableDistortionSource(requested) ? 'gpu' : 'wasm',
+            distortionFallbackCategory(requested),
         );
     }
 
