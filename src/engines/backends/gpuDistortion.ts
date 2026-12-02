@@ -110,23 +110,24 @@ export function mixDistortion(dry: number, wet: number, mix: number): number {
  * Why a freshly read-back bank must not be played, or null. A device that lost its
  * shader or returned zeros would otherwise loop silence (or NaN) into the speakers:
  * every sample is finite and within ±1 (a hair of f32 slack), and each curve's ends
- * sit at ∓1 — the normalisation's whole point.
+ * sit at ∓1 — the normalisation's whole point. `who` names what baked it in the
+ * reason ("GPU", or "Python" for the Pyodide table source, which shares the bank's shape).
  */
-export function gpuDistortionBankProblem(bank: Float32Array): string | null {
+export function gpuDistortionBankProblem(bank: Float32Array, who = 'GPU'): string | null {
     const size = GPU_DISTORTION_TABLE_SIZE;
     if (bank.length !== GPU_DISTORTION_CURVE_COUNT * size) {
-        return `the GPU bank has ${bank.length} samples, expected ${GPU_DISTORTION_CURVE_COUNT * size}`;
+        return `the ${who} bank has ${bank.length} samples, expected ${GPU_DISTORTION_CURVE_COUNT * size}`;
     }
     for (let i = 0; i < bank.length; i++) {
         const v = bank[i];
-        if (!Number.isFinite(v)) return 'the GPU bank came back with non-finite samples';
-        if (Math.abs(v) > 1.001) return `the GPU bank has a sample outside ±1 (${v})`;
+        if (!Number.isFinite(v)) return `the ${who} bank came back with non-finite samples`;
+        if (Math.abs(v) > 1.001) return `the ${who} bank has a sample outside ±1 (${v})`;
     }
     for (let c = 0; c < GPU_DISTORTION_CURVE_COUNT; c++) {
         const lo = bank[c * size];
         const hi = bank[c * size + size - 1];
         if (Math.abs(lo + 1) > 0.01 || Math.abs(hi - 1) > 0.01) {
-            return `the GPU bank's curve ${c} does not reach full scale at its ends (${lo}, ${hi})`;
+            return `the ${who} bank's curve ${c} does not reach full scale at its ends (${lo}, ${hi})`;
         }
     }
     return null;

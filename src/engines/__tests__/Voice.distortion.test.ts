@@ -14,7 +14,7 @@ import { distortionSourceIssueId, DEFAULT_DISTORTION_DRIVE } from '../backends/d
 import { setWamDistortion, type WamDistortion, type WamDistortionNode } from '../WamDistortion';
 import { setRustDistortion } from '../RustDistortion';
 import { setDwgsDistortion } from '../DwgsDistortion';
-import { setGpuDistortion } from '../distortionStages';
+import { setGpuDistortion, setPyodideDistortion } from '../distortionStages';
 import type { ActiveDistortionSource } from '../backends/distortionSource';
 import { engineDegradationStore } from '../../stores/engineDegradationStore';
 import type { SynthParams } from '../../types';
@@ -37,10 +37,12 @@ afterEach(() => {
     setRustDistortion(null);
     setDwgsDistortion(null);
     setGpuDistortion(null);
+    setPyodideDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
     engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
+    engineDegradationStore.clear(distortionSourceIssueId('pyodide'));
 });
 
 function makeDistortion(
@@ -65,6 +67,7 @@ function makeDistortion(
     if (source === 'rust') setRustDistortion(stage as unknown as Parameters<typeof setRustDistortion>[0]);
     else if (source === 'dwgs') setDwgsDistortion(stage as unknown as Parameters<typeof setDwgsDistortion>[0]);
     else if (source === 'webgpu') setGpuDistortion(stage as unknown as Parameters<typeof setGpuDistortion>[0]);
+    else if (source === 'pyodide') setPyodideDistortion(stage as unknown as Parameters<typeof setPyodideDistortion>[0]);
     else setWamDistortion(stage as unknown as WamDistortion);
     return { stage, made, node };
 }
@@ -364,6 +367,73 @@ describe('distortionSource: webgpu', () => {
         const { v } = voice();
         v.startNote(note({ distortionSource: 'webgpu' }), 'C4', 0);
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'))?.reason).toContain('audio engine not initialized');
+    });
+});
+
+describe('distortionSource: pyodide', () => {
+    it('routes bus → Python table distortion → envelope gain with the same knobs, and asks neither a wasm stage nor the GPU table', () => {
+        const wam = makeDistortion({}, 'wam');
+        const gpu = makeDistortion({}, 'webgpu');
+        const py = makeDistortion({}, 'pyodide');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'pyodide', distortionDrive: 0.6, distortionMix: 0.5 }), 'C4', 2);
+
+        expect(py.stage.acquire).toHaveBeenCalledTimes(1);
+        for (const other of [wam, gpu]) expect(other.stage.acquire).not.toHaveBeenCalled();
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain());
+        expect(g.distBus().connect).toHaveBeenCalledWith(py.node);
+        expect(py.node.connect).toHaveBeenCalledWith(g.envGain());
+        expect(py.made[0].set).toHaveBeenCalledWith(2, { drive: 0.6, mix: 0.5 });
+    });
+
+    it('is selectable after any host and any filter source, the Pyodide and WebGPU filters included', () => {
+        for (const waveform of ['wam-saw', 'rust-saw', 'wgsl-saw', 'pyodide-saw', 'sawtooth'] as const) {
+            for (const filterSource of ['native', 'wam', 'webgpu', 'pyodide'] as const) {
+                if (filterSource === 'wam') makeWamFilter();
+                const py = makeDistortion({}, 'pyodide');
+                const { g, v } = voice();
+                v.startNote(note({ waveform, filterSource, distortionSource: 'pyodide' }), 'C4', 0);
+                expect(py.node.connect, `${waveform} / ${filterSource}`).toHaveBeenCalledWith(g.envGain());
+            }
+        }
+    });
+
+    it('a part that switches between the two table sources swaps nodes', () => {
+        const gpu = makeDistortion({}, 'webgpu');
+        const py = makeDistortion({}, 'pyodide');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'webgpu' }), 'C4', 0);
+        v.startNote(note({ distortionSource: 'pyodide' }), 'D4', 1);
+        expect(gpu.made[0].release).toHaveBeenCalledTimes(1);
+        expect(g.distBus().connect).toHaveBeenLastCalledWith(py.node);
+        v.startNote(note({ distortionSource: 'none' }), 'E4', 2);
+        expect(py.made[0].release).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports under its own issue id and label, filed under wasm, while the runtime loads — and clears it when it plays', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const py = makeDistortion({ unavailable: 'the Python runtime is still loading' }, 'pyodide');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'pyodide' }), 'C4', 0);
+
+        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // plays undistorted
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'));
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'Pyodide', subsystem: 'distortion', category: 'wasm' });
+        expect(issue!.reason).toContain('the Python runtime is still loading');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'))).toBeUndefined();
+
+        py.stage.unavailableReason.mockReturnValue(null); // the runtime came up
+        v.startNote(note({ distortionSource: 'pyodide' }), 'D4', 1);
+        expect(py.stage.acquire).toHaveBeenCalledTimes(1);
+        expect(g.distBus().connect).toHaveBeenCalledWith(py.node);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'))?.status).not.toBe('active');
+    });
+
+    it('says so when the engine was never initialised', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { v } = voice();
+        v.startNote(note({ distortionSource: 'pyodide' }), 'C4', 0);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'))?.reason).toContain('audio engine not initialized');
     });
 });
 

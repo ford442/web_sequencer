@@ -152,10 +152,14 @@ export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu'
  *   - `webgpu` — the "WebGPU" distortion: a waveshaper *table* baked on the GPU, one
  *     curve per drive step, played through a native `WaveShaperNode` (a GPU cannot run
  *     inside the audio thread, so it renders the table ahead of time, as the WebGPU
- *     filter does).
+ *     filter does);
+ *   - `pyodide` — the "Pyodide" distortion: a waveshaper *table* rendered by SciPy
+ *     (`scipy.special.erf`, a Gaussian-CDF saturator), one curve per drive step, played
+ *     through a native `WaveShaperNode` (CPython cannot run inside the audio thread
+ *     either; it loads on demand, like the Pyodide filter).
  * If it cannot run the note plays undistorted and says so (never silently).
  */
-export type DistortionSource = 'none' | 'wam' | 'rust' | 'dwgs' | 'webgpu';
+export type DistortionSource = 'none' | 'wam' | 'rust' | 'dwgs' | 'webgpu' | 'pyodide';
 
 export interface SynthParams {
   waveform: Waveform;

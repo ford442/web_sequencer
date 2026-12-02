@@ -23,7 +23,6 @@
 
 import { engineTelemetry } from '../utils/engineTelemetry';
 import { log } from '../utils/log';
-import { distortionKnobs, type DistortionKnobs } from './backends/distortionSource';
 import {
     GPU_DISTORTION_BANK_BYTES,
     GPU_DISTORTION_CURVE_COUNT,
@@ -33,16 +32,14 @@ import {
     gpuDistortionCurveIndex,
 } from './backends/gpuDistortion';
 import { distortionShader } from './WebGpuDistortionShader';
-import type { DistortionNode, DistortionStage } from './distortionStages';
+import type { DistortionStage } from './distortionStages';
+import { TableDistortionNode, type DistortionCurve as Curve } from './TableDistortionNode';
 
 /** What a bake needs from the GPU: the shared device, or nothing (the oscillator owns its lifecycle). */
 export interface DistortionGpu {
     isSupported: boolean;
     device: GPUDevice | null;
 }
-
-/** A curve, as `WaveShaperNode.curve` takes it (never a view of a SharedArrayBuffer). */
-type Curve = Float32Array<ArrayBuffer>;
 
 const WORKGROUP_SIZE = 64;
 const UNIFORM_BYTES = 16;
@@ -51,67 +48,6 @@ const UNIFORM_BYTES = 16;
 export const GPU_DISTORTION_BAKE_TIMEOUT_MS = 10_000;
 
 const UNAVAILABLE = 'WebGPU is unavailable (no adapter, or the device was lost)';
-
-/** One voice's table distortion: a shaper on the baked curve, in parallel with the dry signal. */
-export class GpuDistortionNode implements DistortionNode {
-    readonly input: GainNode;
-    readonly output: GainNode;
-    private readonly shaper: WaveShaperNode;
-    private readonly dry: GainNode;
-    private readonly wet: GainNode;
-    private readonly owner: WebGpuDistortion;
-    private curveIndex = -1;
-    private disposed = false;
-
-    constructor(owner: WebGpuDistortion, context: BaseAudioContext) {
-        this.owner = owner;
-        this.input = context.createGain();
-        this.output = context.createGain();
-        this.shaper = context.createWaveShaper();
-        this.dry = context.createGain();
-        this.wet = context.createGain();
-        // 'none': no oversampling latency to put the wet path out of step with the dry one,
-        // and the lookup is the one a bounce reproduces. (The wasm distortions do not oversample either.)
-        this.shaper.oversample = 'none';
-        this.input.connect(this.shaper);
-        this.shaper.connect(this.wet);
-        this.wet.connect(this.output);
-        this.input.connect(this.dry);
-        this.dry.connect(this.output);
-    }
-
-    get alive(): boolean {
-        return !this.disposed;
-    }
-
-    /** The baked curve for the drive (only when it changed), and the two mix gains at `when`. */
-    set(when: number, knobs: DistortionKnobs): void {
-        const { drive, mix } = distortionKnobs({ distortionDrive: knobs.drive, distortionMix: knobs.mix });
-        const index = gpuDistortionCurveIndex(drive);
-        if (index !== this.curveIndex) {
-            const table = this.owner.curveAt(index);
-            if (table) {
-                this.shaper.curve = table;
-                this.curveIndex = index;
-            }
-        }
-        this.dry.gain.setValueAtTime(1 - mix, when);
-        this.wet.gain.setValueAtTime(mix, when);
-    }
-
-    /** Take the voice out of the graph; a node is cheap, so there is no pool to hand it back to. */
-    release(): void {
-        if (this.disposed) return;
-        this.disposed = true;
-        for (const node of [this.input, this.shaper, this.dry, this.wet, this.output]) {
-            try {
-                node.disconnect();
-            } catch {
-                /* not connected */
-            }
-        }
-    }
-}
 
 export class WebGpuDistortion implements DistortionStage {
     /** After a failed bake, how long before it is tried again. */
@@ -207,10 +143,10 @@ export class WebGpuDistortion implements DistortionStage {
     }
 
     /** A node on `context` for one voice, or null while unavailable. */
-    acquire(context: BaseAudioContext): GpuDistortionNode | null {
+    acquire(context: BaseAudioContext): TableDistortionNode | null {
         if (this.unavailableReason(context)) return null;
         try {
-            return new GpuDistortionNode(this, context);
+            return new TableDistortionNode(this, context);
         } catch (e) {
             this.failure = `WaveShaperNode creation failed: ${e instanceof Error ? e.message : String(e)}`;
             return null;

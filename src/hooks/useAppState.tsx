@@ -116,10 +116,11 @@ export function useAppState() {
     const session = useSessionState()
     const inst = useInstrumentState(drumKitEngineRef)
     const { synthA, synthB, bass2, synthARef, synthBRef, bass2Ref, kickRef, snareRef, closedHatRef, openHatRef, samplerRef } = inst
-    // Python loads only for a part that actually selects a pyodide-* waveform or the Pyodide filter.
+    // Python loads only for a part that actually selects a pyodide-* waveform, the Pyodide filter or the Pyodide distortion.
     useRequestPythonForWaveforms(
         [synthA.waveform, synthB.waveform],
         [synthA.filterSource, synthB.filterSource],
+        [synthA.distortionSource, synthB.distortionSource],
     )
 
     const automationSchedulerRef = useEngineParamSync({

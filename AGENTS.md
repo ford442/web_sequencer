@@ -401,6 +401,16 @@ Their exports are declared once, in `emscripten/wasm_export_manifest.json`.
   The WGSL carries its own `sin` (the built-in is allowed 2⁻¹¹ error); run
   `node tools/measure_gpu_distortion.mjs` (real adapter) after touching the shader.
   See `docs/wasm/BUILD_NOTES.md#webgpu-distortion`.
+- **Pyodide distortion (#1663)**: `distortionSource: 'pyodide'` is the other table source (CPython
+  cannot run in a worklet either). SciPy renders the same 101 × 4097 bank with a Gaussian-CDF curve,
+  `erf(k·g·x)/erf(k·g)` (`generate_distortion_bank` in `src/pyodide/hyphon_engine.py`;
+  `backends/pyodideDistortion.ts` is the f64 mirror, `src/engines/PyodideDistortion.ts` the bridge)
+  and a voice plays it through the `WaveShaperNode` it shares with the WebGPU source
+  (`TableDistortionNode`). Slot `getPyodideDistortion`, not a `getDistortionStage` entry. The runtime
+  loads on demand: selecting the source requests it (`useRequestPythonForWaveforms`), and until it is
+  ready — or if it failed — the note plays undistorted and says so (`distortion-source:pyodide`).
+  Keep the constants in TS (the bank's size / steps / max gain are passed into Python).
+  See `docs/wasm/BUILD_NOTES.md#pyodide-distortion`.
 - **WebGPU filter (#1675)**: `filterSource: 'webgpu'` is NOT a worklet stage (a GPU cannot run in
   the audio thread) — it folds the RBJ response into every harmonic of the `wgsl-*` additive
   kernel (`WebGpuOscillator`, two passes; `gpuFilter.ts` is the f64 mirror) and the voice loops

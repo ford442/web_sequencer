@@ -1,5 +1,5 @@
 import numpy as np
-from scipy import signal
+from scipy import signal, special
 import json
 
 SAMPLE_RATE = 44100
@@ -489,6 +489,44 @@ def generate_filtered_note(note_freq, duration_sec, osc_type, filter_type, cutof
     i0 = phase.astype(np.int64)
     frac = phase - i0
     return (table[i0] * (1.0 - frac) + table[(i0 + 1) % length] * frac).astype(np.float32)
+
+# --- 5c. THE "PYODIDE DISTORTION": A SELECTABLE WAVESHAPER FOR ANY OSCILLATOR (#1663) ---
+#
+# Same reason as 5b: Python cannot sit after an oscillator, so it is a *table* source.
+# A waveshaper is its transfer curve, so Python renders the curves ahead of time and the
+# audio graph plays them through a WaveShaperNode (a table lookup). The characteristic:
+# the Gaussian-CDF saturator, wet(x) = erf(k*g*x) / erf(k*g) with scipy.special.erf.
+# Its tails fall off like exp(-x^2), so it keeps its linear region longer and then folds
+# into the rails harder than tanh does -- a tighter, more "gated" knee than the WASM OSC
+# / Rust soft clip. Odd-symmetric (no DC), monotonic, full scale in -> full scale out.
+
+def generate_distortion_bank(steps, size, max_gain):
+    """
+    One transfer curve per DRIVE step, drive = k / steps for k = 0..steps, each `size`
+    samples spanning input -1..+1 (size is odd, so the middle sample is exactly 0).
+    Curve-major, flattened, float32: `(steps + 1) * size` samples.
+
+    The small-signal gain is g = 1 + drive * (max_gain - 1) (the other distortions'
+    law); k = sqrt(pi) / 2 makes erf's slope at 0 equal to g. Raises on a shape it does
+    not serve (the caller reports it and plays undistorted).
+    """
+    steps, size, max_gain = int(steps), int(size), float(max_gain)
+    if steps < 1:
+        raise ValueError("a bank needs at least one drive step")
+    if size < 3 or size % 2 == 0:
+        raise ValueError("a curve needs an odd length of at least 3, so x = 0 is a sample")
+    if not np.isfinite(max_gain) or max_gain < 1.0:
+        raise ValueError("max_gain must be a finite gain of at least 1")
+    drive = np.arange(steps + 1, dtype=np.float64) / steps
+    gain = 1.0 + drive * (max_gain - 1.0)
+    x = np.linspace(-1.0, 1.0, size)
+    k = np.sqrt(np.pi) / 2.0
+    wet = special.erf(k * gain[:, None] * x[None, :]) / special.erf(k * gain)[:, None]
+    # Exactly odd-symmetric: silence in is silence out, and no DC from a lopsided table.
+    wet = 0.5 * (wet - wet[:, ::-1])
+    if not np.all(np.isfinite(wet)):
+        raise ValueError("non-finite distortion curve")
+    return np.clip(wet, -1.0, 1.0).reshape(-1).astype(np.float32)
 
 def generate_loop_buffer(note_freq, duration_sec, osc_type, cutoff_hz, resonance):
     """

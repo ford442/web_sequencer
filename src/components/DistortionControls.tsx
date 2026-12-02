@@ -22,14 +22,15 @@ interface DistortionControlsProps {
   onChange: (patch: DistortionControlsPatch) => void;
 }
 
-type DistortionAccent = 'cyan' | 'red' | 'blue' | 'neon';
+type DistortionAccent = 'cyan' | 'red' | 'blue' | 'neon' | 'python';
 
 /**
  * One source's colours, spelled out in full so Tailwind sees every class. Cyan /
  * electric blue is the WASM OSC source's; rust red / burnt orange is the Rust
  * source's; matte black with white type and a blue waveform accent is the DWGS
  * source's (the DWGS oscillator panel's colours); glowing neon cyan on near-black is
- * the WebGPU source's (the WebGPU panel's colour, lit up). `none` keeps the panel's
+ * the WebGPU source's (the WebGPU panel's colour, lit up); dark with Python green and
+ * yellow is the Pyodide source's (the Pyodide panel's yellow). `none` keeps the panel's
  * default (cyan) rather than another colour.
  */
 const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: string; border: string; ring: string; slider: string }> = {
@@ -67,6 +68,15 @@ const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: 
     ring: 'focus-visible:ring-cyan-300',
     slider: 'accent-cyan-300',
   },
+  python: {
+    // Dark, like the Pyodide panel, with Python's two colours: yellow for the frame, green for the type.
+    panel: 'bg-neutral-950/95',
+    active: 'bg-gradient-to-b from-green-500 to-yellow-400 text-black border-yellow-300 shadow-[0_0_8px_rgba(250,204,21,0.45)]',
+    label: 'text-green-400/80',
+    border: 'border-yellow-400/40',
+    ring: 'focus-visible:ring-yellow-400',
+    slider: 'accent-green-500',
+  },
 };
 
 const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
@@ -75,14 +85,15 @@ const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
   rust: 'red',
   dwgs: 'blue',
   webgpu: 'neon',
+  pyodide: 'python',
 };
 
 /**
- * Post-filter distortion panel (#1663): a source (Off / WASM OSC / Rust / DWGS / WebGPU)
+ * Post-filter distortion panel (#1663): a source (Off / WASM OSC / Rust / DWGS / WebGPU / Pyodide)
  * and its DRIVE / MIX knobs. It applies after any oscillator family and any filter source,
  * so it is chosen here, apart from both. Each source has one accent — cyan for WASM
  * OSC, rust red for Rust, black / white with a blue accent for DWGS, glowing neon cyan
- * for WebGPU — on whichever
+ * for WebGPU, dark with Python green / yellow for Pyodide — on whichever
  * synth it sits, so a source reads the same
  * wherever it is selected, and the panel takes the colour of the one chosen. When
  * the stage cannot run the note plays undistorted and the notice below says so.

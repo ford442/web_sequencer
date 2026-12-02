@@ -6,7 +6,8 @@
  * AssemblyScript kernel's soft clip, "WASM OSC" in the UI; `rust` — the Rust
  * kernel's `f32x4` soft clip, "Rust"; `dwgs` — the DWGS kernel's biased
  * diode-pair saturation, "DWGS"; or `webgpu` — a transfer-curve table baked on the
- * GPU and played through a `WaveShaperNode`, "WebGPU"), `distortionDrive` / `distortionMix` are its
+ * GPU and played through a `WaveShaperNode`, "WebGPU"; or `pyodide` — the same kind of table,
+ * rendered by SciPy's `erf` in the Python runtime, "Pyodide"), `distortionDrive` / `distortionMix` are its
  * two knobs. This module is the pure policy half (ids,
  * labels, validation, the one mapping the UI and the offline bounce share);
  * `Voice` owns the graph half.
@@ -14,16 +15,17 @@
 
 import type { DistortionSource, SynthParams } from '../../types/synth';
 
-export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'wam', 'rust', 'dwgs', 'webgpu'] as const;
+export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'wam', 'rust', 'dwgs', 'webgpu', 'pyodide'] as const;
 
 /**
- * The table distortion: a GPU cannot run in an AudioWorklet, so `webgpu` is not a
- * stage but a baked curve (`WebGpuDistortion`), like the WebGPU filter is a baked table.
+ * The table distortions: neither a GPU nor CPython can run in an AudioWorklet, so `webgpu`
+ * and `pyodide` are not stages but baked curves (`WebGpuDistortion`, `PyodideDistortion`),
+ * as the WebGPU and Pyodide filters are baked tables. Both play through the same node.
  */
-export type TableDistortionSource = Extract<DistortionSource, 'webgpu'>;
+export type TableDistortionSource = Extract<DistortionSource, 'webgpu' | 'pyodide'>;
 
 export function isTableDistortionSource(source: DistortionSource): source is TableDistortionSource {
-    return source === 'webgpu';
+    return source === 'webgpu' || source === 'pyodide';
 }
 
 /** Every source that distorts (everything but `none`): a stage's or the table's. */
@@ -38,6 +40,7 @@ export const DISTORTION_SOURCE_LABELS: Record<DistortionSource, string> = {
     rust: 'Rust',
     dwgs: 'DWGS',
     webgpu: 'WebGPU',
+    pyodide: 'Pyodide',
 };
 
 export const DISTORTION_SOURCE_DESCRIPTIONS: Record<DistortionSource, string> = {
@@ -46,11 +49,21 @@ export const DISTORTION_SOURCE_DESCRIPTIONS: Record<DistortionSource, string> = 
     rust: 'The Rust kernel\'s SIMD soft-clip waveshaper, applied after this part\'s oscillator and filter',
     dwgs: 'The DWGS kernel\'s diode-style saturation (asymmetric, so it adds even harmonics), applied after this part\'s oscillator and filter',
     webgpu: 'A waveshaper table baked on the GPU for this drive and played through the audio graph (a GPU cannot run inside the audio thread), applied after this part\'s oscillator and filter',
+    pyodide: 'A SciPy erf (Gaussian-CDF) waveshaper table baked in the Python runtime, which loads on demand, and played through the audio graph (CPython cannot run inside the audio thread), applied after this part\'s oscillator and filter',
 };
 
 export const DEFAULT_DISTORTION_SOURCE: DistortionSource = 'none';
 export const DEFAULT_DISTORTION_DRIVE = 0.4;
 export const DEFAULT_DISTORTION_MIX = 1;
+
+/**
+ * Which subsystem a source's failure is filed under: the GPU table's is the GPU's; every
+ * other source, the Python table included (the runtime is wasm, and the Python engine
+ * reports its own load failure under `wasm` too), runs in wasm.
+ */
+export function distortionFallbackCategory(source: ActiveDistortionSource): 'wasm' | 'gpu' {
+    return source === 'webgpu' ? 'gpu' : 'wasm';
+}
 
 /** Degradation-store id of "this distortion source could not run". */
 export function distortionSourceIssueId(source: DistortionSource): string {

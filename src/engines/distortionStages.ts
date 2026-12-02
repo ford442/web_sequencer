@@ -3,13 +3,15 @@
  * one slot per staged `DistortionSource`, so `Voice` can ask for the one a note
  * selected without a ref threaded through the engine (same pattern as
  * `filterStages.ts`). `none` has no stage: it is the voice's direct path. The wasm
- * sources are worklet stages (`WasmDistortionStage`); the table source (`webgpu`)
- * is a baked curve, so it has a slot of its own, like the WebGPU filter.
+ * sources are worklet stages (`WasmDistortionStage`); the table sources (`webgpu`,
+ * `pyodide`) are baked curves, so each has a slot of its own, like the WebGPU and
+ * Pyodide filters.
  */
 
 import type { DistortionKnobs, StagedDistortionSource } from './backends/distortionSource';
 import type { WasmDistortionStage } from './WamDistortion';
 import type { WebGpuDistortion } from './WebGpuDistortion';
+import type { PyodideDistortion } from './PyodideDistortion';
 
 /** One voice's distortion, whichever source made it: wired between the filter bus and the envelope. */
 export interface DistortionNode {
@@ -49,4 +51,14 @@ export function setGpuDistortion(distortion: WebGpuDistortion | null): void {
 
 export function getGpuDistortion(): WebGpuDistortion | null {
     return gpuDistortion;
+}
+
+let pyodideDistortion: PyodideDistortion | null = null;
+
+export function setPyodideDistortion(distortion: PyodideDistortion | null): void {
+    pyodideDistortion = distortion;
+}
+
+export function getPyodideDistortion(): PyodideDistortion | null {
+    return pyodideDistortion;
 }
