@@ -5,7 +5,7 @@
 // See engines directory for the actual performance-critical implementations.
 
 import type { SynthParams, KickParams, SnareParams, HatParams, DrumSound, DrumKitType } from '@/types';
-import { getTunedFrequency, type ScaleDefinition } from '@/utils/musicTheory';
+import { getTunedFrequency } from '@/utils/musicTheory';
 import type { PyodideLike } from '@/utils/pyodideBuffers';
 import { resolveExportSampleRate } from '@/utils/audioContextPolicy';
 import { createOfflineBuffer, createOfflineContext } from '@/audio/offline/createOfflineContext';

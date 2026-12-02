@@ -270,6 +270,8 @@ const REQUIRED_WORKLET_PROCESSORS = [
   'rust-distortion-processor',
   // The "C++ filter" stage (#1673), in the same module as the cpp-* oscillator.
   'cpp-filter-processor',
+  // The "C++ distortion" stage (#1663): a post-filter tanh waveshaper node in that same module.
+  'cpp-distortion-processor',
   // The "DWGS filter" stage (#1674), in the same module as the dwgs-* oscillator.
   'dwgs-filter-processor',
   // The "DWGS distortion" stage (#1663): a post-filter diode saturation node in that same module.

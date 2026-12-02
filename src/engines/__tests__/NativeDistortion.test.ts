@@ -53,7 +53,7 @@ describe('NativeDistortion', () => {
         expect(Array.from(shaper.curve as Float32Array)).toEqual(Array.from(nativeDistortionCurve(0.5)));
         expect(shaper.oversample).toBe('none');
         const gains = nodes.filter((n) => n.name === 'gain');
-        const set = gains.flatMap((n) => (n.gain!.setValueAtTime as ReturnType<typeof vi.fn>).mock.calls);
+        const set = gains.flatMap((n) => n.gain!.setValueAtTime.mock.calls);
         expect(set).toEqual(expect.arrayContaining([[0.75, 2], [0.25, 2]]));
     });
 

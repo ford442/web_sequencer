@@ -6,7 +6,8 @@
  * `WaveShaperNode` tanh soft clip, "JS", the terminal fallback every other source drops
  * back to; `wam` — the
  * AssemblyScript kernel's soft clip, "WASM OSC" in the UI; `rust` — the Rust
- * kernel's `f32x4` soft clip, "Rust"; `dwgs` — the DWGS kernel's biased
+ * kernel's `f32x4` soft clip, "Rust"; `cpp` — the C++ kernel's SIMD tanh soft clip,
+ * "C++"; `dwgs` — the DWGS kernel's biased
  * diode-pair saturation, "DWGS"; or `webgpu` — a transfer-curve table baked on the
  * GPU and played through a `WaveShaperNode`, "WebGPU"; or `pyodide` — the same kind of table,
  * rendered by SciPy's `erf` in the Python runtime, "Pyodide"), `distortionDrive` / `distortionMix` are its
@@ -17,7 +18,7 @@
 
 import type { DistortionSource, SynthParams } from '../../types/synth';
 
-export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'native', 'wam', 'rust', 'dwgs', 'webgpu', 'pyodide'] as const;
+export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'native', 'wam', 'rust', 'cpp', 'dwgs', 'webgpu', 'pyodide'] as const;
 
 /**
  * The table distortions: neither a GPU nor CPython can run in an AudioWorklet, so `webgpu`
@@ -49,6 +50,7 @@ export const DISTORTION_SOURCE_LABELS: Record<DistortionSource, string> = {
     native: 'JS',
     wam: 'WASM OSC',
     rust: 'Rust',
+    cpp: 'C++',
     dwgs: 'DWGS',
     webgpu: 'WebGPU',
     pyodide: 'Pyodide',
@@ -59,6 +61,7 @@ export const DISTORTION_SOURCE_DESCRIPTIONS: Record<DistortionSource, string> = 
     native: 'The JS distortion: a graph-native Web Audio WaveShaperNode on a tanh soft-clip curve, applied after this part\'s oscillator and filter. Always available — the terminal fallback every other distortion source drops back to',
     wam: 'The AssemblyScript kernel\'s soft-clip waveshaper, applied after this part\'s oscillator and filter',
     rust: 'The Rust kernel\'s SIMD soft-clip waveshaper, applied after this part\'s oscillator and filter',
+    cpp: 'The C++ kernel\'s SIMD tanh soft-clip waveshaper (a Padé [7/6] tanh with an exponential drive law, four samples at a time), applied after this part\'s oscillator and filter',
     dwgs: 'The DWGS kernel\'s diode-style saturation (asymmetric, so it adds even harmonics), applied after this part\'s oscillator and filter',
     webgpu: 'A waveshaper table baked on the GPU for this drive and played through the audio graph (a GPU cannot run inside the audio thread), applied after this part\'s oscillator and filter',
     pyodide: 'A SciPy erf (Gaussian-CDF) waveshaper table baked in the Python runtime, which loads on demand, and played through the audio graph (CPython cannot run inside the audio thread), applied after this part\'s oscillator and filter',

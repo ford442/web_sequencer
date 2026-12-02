@@ -20,13 +20,14 @@ afterEach(() => {
 });
 
 describe('distortion source policy (#1663)', () => {
-    it('labels the native one "JS" and the kernels "WASM OSC", "Rust", "DWGS", "WebGPU" and "Pyodide", like the oscillators and the filters', () => {
-        expect(DISTORTION_SOURCES).toEqual(['none', 'native', 'wam', 'rust', 'dwgs', 'webgpu', 'pyodide']);
+    it('labels the native one "JS" and the kernels "WASM OSC", "Rust", "C++", "DWGS", "WebGPU" and "Pyodide", like the oscillators and the filters', () => {
+        expect(DISTORTION_SOURCES).toEqual(['none', 'native', 'wam', 'rust', 'cpp', 'dwgs', 'webgpu', 'pyodide']);
         expect(DISTORTION_SOURCE_LABELS.native).toBe('JS');
         expect(DISTORTION_SOURCE_LABELS.webgpu).toBe('WebGPU');
         expect(DISTORTION_SOURCE_LABELS.pyodide).toBe('Pyodide');
         expect(DISTORTION_SOURCE_LABELS.wam).toBe('WASM OSC');
         expect(DISTORTION_SOURCE_LABELS.rust).toBe('Rust');
+        expect(DISTORTION_SOURCE_LABELS.cpp).toBe('C++');
         expect(DISTORTION_SOURCE_LABELS.dwgs).toBe('DWGS');
         for (const s of DISTORTION_SOURCES) expect(DISTORTION_SOURCE_DESCRIPTIONS[s]).toBeTruthy();
     });
@@ -34,6 +35,7 @@ describe('distortion source policy (#1663)', () => {
     it('one issue id per source, apart from the filter\'s and from each other', () => {
         expect(distortionSourceIssueId('wam')).toBe('distortion-source:wam');
         expect(distortionSourceIssueId('rust')).toBe('distortion-source:rust');
+        expect(distortionSourceIssueId('cpp')).toBe('distortion-source:cpp');
         expect(distortionSourceIssueId('dwgs')).toBe('distortion-source:dwgs');
         expect(distortionSourceIssueId('webgpu')).toBe('distortion-source:webgpu');
         expect(distortionSourceIssueId('pyodide')).toBe('distortion-source:pyodide');
@@ -51,7 +53,7 @@ describe('distortion source policy (#1663)', () => {
 
     it('files a failure under the subsystem it runs in: the GPU table\'s is the GPU\'s, the rest wasm (Python included)', () => {
         expect(distortionFallbackCategory('webgpu')).toBe('gpu');
-        for (const s of ['native', 'wam', 'rust', 'dwgs', 'pyodide'] as const) expect(distortionFallbackCategory(s)).toBe('wasm');
+        for (const s of ['native', 'wam', 'rust', 'cpp', 'dwgs', 'pyodide'] as const) expect(distortionFallbackCategory(s)).toBe('wasm');
     });
 
     it('an old song (no field) is undistorted, silently', () => {

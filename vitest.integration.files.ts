@@ -47,6 +47,8 @@ export const INTEGRATION_TEST_GLOBS = [
   'src/audio-worklets/__tests__/cppFilter.realWasm.test.ts',
   // The "DWGS filter" (#1674) on the real dwgs_osc.wasm: LP/BP/HP vs the analytic 4-pole ladder, NOT the RBJ response of the other kernels, saturation, filters any oscillator, processor block handling.
   'src/audio-worklets/__tests__/dwgsFilter.realWasm.test.ts',
+  // The "C++ distortion" (#1663) on the real cpp_osc.wasm and its scalar twin: the Padé [7/6] tanh against an f64 model and the real tanh, the exponential 24^drive law, odd harmonics only, SIMD == scalar to the bit, any-oscillator stage, block handling, processor and offline == live.
+  'src/audio-worklets/__tests__/cppDistortion.realWasm.test.ts',
   // The "DWGS distortion" (#1663) on the real dwgs_osc.wasm: the biased diode curve, even harmonics the Padé clip cannot make, DC blocker, any-oscillator stage, block handling, processor and offline == live.
   'src/audio-worklets/__tests__/dwgsDistortion.realWasm.test.ts',
   // The wasm filter stages in a bounce (#1663): the offline kernel == each live filter processor, bit for bit, on the real binaries.

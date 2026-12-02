@@ -15,6 +15,7 @@ import { nativeDistortionCurve } from '../backends/nativeDistortion';
 import { setWamDistortion, type WamDistortion, type WamDistortionNode } from '../WamDistortion';
 import { setRustDistortion } from '../RustDistortion';
 import { setDwgsDistortion } from '../DwgsDistortion';
+import { setCppDistortion } from '../CppDistortion';
 import { setGpuDistortion, setPyodideDistortion } from '../distortionStages';
 import type { ActiveDistortionSource } from '../backends/distortionSource';
 import { engineDegradationStore } from '../../stores/engineDegradationStore';
@@ -37,11 +38,13 @@ afterEach(() => {
     setWamDistortion(null);
     setRustDistortion(null);
     setDwgsDistortion(null);
+    setCppDistortion(null);
     setGpuDistortion(null);
     setPyodideDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
+    engineDegradationStore.clear(distortionSourceIssueId('cpp'));
     engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
     engineDegradationStore.clear(distortionSourceIssueId('pyodide'));
     engineDegradationStore.clear(distortionSourceIssueId('native'));
@@ -68,6 +71,7 @@ function makeDistortion(
     };
     if (source === 'rust') setRustDistortion(stage as unknown as Parameters<typeof setRustDistortion>[0]);
     else if (source === 'dwgs') setDwgsDistortion(stage as unknown as Parameters<typeof setDwgsDistortion>[0]);
+    else if (source === 'cpp') setCppDistortion(stage as unknown as Parameters<typeof setCppDistortion>[0]);
     else if (source === 'webgpu') setGpuDistortion(stage as unknown as Parameters<typeof setGpuDistortion>[0]);
     else if (source === 'pyodide') setPyodideDistortion(stage as unknown as Parameters<typeof setPyodideDistortion>[0]);
     else setWamDistortion(stage as unknown as WamDistortion);
@@ -308,6 +312,63 @@ describe('distortionSource: dwgs', () => {
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'));
         expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', requestedBackend: 'DWGS', subsystem: 'distortion' });
         expect(issue!.reason).toContain('dwgs_osc.wasm fetch HTTP 404');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))).toBeUndefined();
+    });
+});
+
+describe('distortionSource: cpp', () => {
+    it('routes bus → C++ distortion → envelope gain with the same knobs, and never asks another stage', () => {
+        const wam = makeDistortion({}, 'wam');
+        const rust = makeDistortion({}, 'rust');
+        const dwgs = makeDistortion({}, 'dwgs');
+        const cpp = makeDistortion({}, 'cpp');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'cpp', distortionDrive: 0.6, distortionMix: 0.8 }), 'C4', 2);
+
+        expect(cpp.stage.acquire).toHaveBeenCalledTimes(1);
+        for (const other of [wam, rust, dwgs]) expect(other.stage.acquire).not.toHaveBeenCalled();
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain());
+        expect(g.distBus().connect).toHaveBeenCalledWith(cpp.node);
+        expect(cpp.node.connect).toHaveBeenCalledWith(g.envGain());
+        expect(cpp.made[0].set).toHaveBeenCalledWith(2, { drive: 0.6, mix: 0.8 });
+    });
+
+    it('is selectable after any host and any filter source, the cpp-* host and the C++ filter included', () => {
+        for (const waveform of ['wam-saw', 'rust-saw', 'cpp-saw', 'dwgs-saw', 'sawtooth'] as const) {
+            for (const filterSource of ['native', 'wam', 'cpp'] as const) {
+                if (filterSource === 'wam') makeWamFilter();
+                if (filterSource === 'cpp') makeStageFilter('cpp');
+                const cpp = makeDistortion({}, 'cpp');
+                const { g, v } = voice();
+                v.startNote(note({ waveform, filterSource, distortionSource: 'cpp' }), 'C4', 0);
+                expect(cpp.node.connect, `${waveform} / ${filterSource}`).toHaveBeenCalledWith(g.envGain());
+            }
+        }
+    });
+
+    it('a part that switches to or from C++ swaps nodes between the stages', () => {
+        const rust = makeDistortion({}, 'rust');
+        const cpp = makeDistortion({}, 'cpp');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'rust' }), 'C4', 0);
+        v.startNote(note({ distortionSource: 'cpp' }), 'D4', 1);
+        expect(rust.made[0].release).toHaveBeenCalledTimes(1);
+        expect(g.distBus().connect).toHaveBeenLastCalledWith(cpp.node);
+        v.startNote(note({ distortionSource: 'none' }), 'E4', 2);
+        expect(cpp.made[0].release).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports under its own issue id and label', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        makeDistortion({ unavailable: 'cpp_osc.wasm fetch HTTP 404' }, 'cpp');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'cpp' }), 'C4', 0);
+
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain()); // the JS distortion plays instead
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('cpp'));
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', requestedBackend: 'C++', subsystem: 'distortion' });
+        expect(issue!.reason).toContain('cpp_osc.wasm fetch HTTP 404');
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))).toBeUndefined();
     });
 });
