@@ -403,8 +403,8 @@ export async function renderSynthToBuffer(
     }
 
     // The post-filter distortion (#1663), chosen apart from the oscillator and the filter.
-    // Null when none is selected, or when it cannot run (reported once: the note then
-    // renders undistorted, as live).
+    // Null when none is selected. When the one selected cannot run (reported once) it is the
+    // JS distortion's kernel, as live; null only if that cannot be made either.
     const distortionKernel = await acquireOfflineDistortionKernel(params, sampleRate);
 
     if (!stageKernel && !distortionKernel) {

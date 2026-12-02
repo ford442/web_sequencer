@@ -14,7 +14,8 @@
 // `ready` / `error` messages). `Voice` treats them alike (`engines/distortionStages.ts`).
 //
 // Anything it cannot do returns null / not-ready with a reason; `Voice` then plays the
-// note undistorted and reports it (`logDistortionSourceFallback`) — no silent path.
+// note through the JS distortion (`NativeDistortion`) and reports it
+// (`logDistortionSourceFallback`) — no silent path.
 
 import { engineTelemetry } from '@/utils/engineTelemetry';
 import { log } from '@/utils/log';

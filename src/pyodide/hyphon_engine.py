@@ -508,7 +508,7 @@ def generate_distortion_bank(steps, size, max_gain):
 
     The small-signal gain is g = 1 + drive * (max_gain - 1) (the other distortions'
     law); k = sqrt(pi) / 2 makes erf's slope at 0 equal to g. Raises on a shape it does
-    not serve (the caller reports it and plays undistorted).
+    not serve (the caller reports it and plays the JS distortion).
     """
     steps, size, max_gain = int(steps), int(size), float(max_gain)
     if steps < 1:

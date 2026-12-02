@@ -18,8 +18,9 @@
 //   bounce   `OfflineDistortionStage` reads the same table with the same interpolation.
 //
 // Until the bake lands (or when WebGPU is not usable) the stage is *unavailable* with
-// the reason, so `VoiceDistortion` plays the note undistorted and says so — the
-// shaper has no native equivalent to stand in, unlike the filter's biquad.
+// the reason, so `VoiceDistortion` plays the graph-native JS distortion (`NativeDistortion`,
+// a tanh `WaveShaperNode`, the terminal fallback) instead and says so — the same stand-in
+// as the filter's biquad, though not the same curve.
 
 import { engineTelemetry } from '../utils/engineTelemetry';
 import { log } from '../utils/log';

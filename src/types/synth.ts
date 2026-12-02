@@ -141,6 +141,10 @@ export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu'
  * oscillator and the filter source:
  *   - `none` — no distortion (the default, and what every song saved before this
  *     field existed uses);
+ *   - `native` — the "JS" distortion: a graph-native `WaveShaperNode` on a `tanh`
+ *     soft-clip curve (the distortion twin of the `native` filter). Nothing it needs can
+ *     be missing, so it is always available — the terminal fallback every other source
+ *     drops back to;
  *   - `wam`  — the "WASM OSC" distortion: the AssemblyScript kernel's soft-clip
  *     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator
  *     engine and *any* filter source;
@@ -157,9 +161,11 @@ export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu'
  *     (`scipy.special.erf`, a Gaussian-CDF saturator), one curve per drive step, played
  *     through a native `WaveShaperNode` (CPython cannot run inside the audio thread
  *     either; it loads on demand, like the Pyodide filter).
- * If it cannot run the note plays undistorted and says so (never silently).
+ * If a source other than `native` cannot run, the note uses the `native` distortion
+ * and says so (never silently); `native` itself only fails on a context with no
+ * `WaveShaperNode`, and then the note plays undistorted, said out loud.
  */
-export type DistortionSource = 'none' | 'wam' | 'rust' | 'dwgs' | 'webgpu' | 'pyodide';
+export type DistortionSource = 'none' | 'native' | 'wam' | 'rust' | 'dwgs' | 'webgpu' | 'pyodide';
 
 export interface SynthParams {
   waveform: Waveform;

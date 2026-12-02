@@ -280,8 +280,8 @@ export async function initializeAudioContextAndEngines(
     setGpuFilter(new WebGpuFilter(webGpuBackend.raw));
     // The "WebGPU distortion" (#1663): the same kind of table source. The GPU bakes one
     // waveshaper curve per drive step in a single dispatch, off the boot path (nothing
-    // here waits for it); a note plays the curve through a `WaveShaperNode`, and plays
-    // undistorted, said out loud, until it is baked or when WebGPU is not usable.
+    // here waits for it); a note plays the curve through a `WaveShaperNode`, and plays the
+    // JS distortion instead, said out loud, until it is baked or when WebGPU is not usable.
     const gpuDistortion = new WebGpuDistortion(webGpuBackend.raw);
     setGpuDistortion(gpuDistortion);
     void gpuDistortion.init();
@@ -292,7 +292,8 @@ export async function initializeAudioContextAndEngines(
     // The "Pyodide distortion" (#1663): a table source over the same runtime. SciPy renders one
     // erf waveshaper curve per drive step in a single call, the first time a voice that selects
     // it finds the runtime ready; nothing here loads Python or waits for it, and a note plays
-    // undistorted, said out loud, until then.
+    // the JS distortion instead, said out loud, until then. (The JS distortion itself is
+    // not built here: `getNativeDistortion()` is always there.)
     setPyodideDistortion(new PyodideDistortion());
 
     loadingProgressStore.startStep('wasmEngine');
@@ -311,7 +312,7 @@ export async function initializeAudioContextAndEngines(
     await wamFilter.init(context);
     // The "WASM OSC distortion" (#1663): a post-filter waveshaper stage in the same
     // module, independent of whether the filter above came up. A voice that selects it
-    // asks `getWamDistortion()`; if this init failed it plays undistorted and says so.
+    // asks `getWamDistortion()`; if this init failed it plays the JS distortion and says so.
     const wamDistortion = new WamDistortion(urls.wamDistortionProcessorUrl, urls.wamFilterWasmUrl);
     setWamDistortion(wamDistortion);
     await wamDistortion.init(context);
@@ -324,7 +325,7 @@ export async function initializeAudioContextAndEngines(
     // The "Rust distortion" (#1663): a post-filter waveshaper stage in the same Rust
     // module (compiled once and shared with the voices and filter above), independent
     // of whether either of them came up. A voice that selects it asks
-    // `getDistortionStage('rust')`; if this init failed it plays undistorted and says so.
+    // `getDistortionStage('rust')`; if this init failed it plays the JS distortion and says so.
     const rustDistortion = new RustDistortion(urls.rustDistortionProcessorUrl);
     setRustDistortion(rustDistortion);
     await rustDistortion.init(context);
@@ -342,7 +343,7 @@ export async function initializeAudioContextAndEngines(
     await dwgsFilter.init(context);
     // The "DWGS distortion" (#1663): a post-filter diode saturation in that same
     // module. A voice that selects it asks `getDistortionStage('dwgs')`; if this
-    // init failed it plays undistorted and says so.
+    // init failed it plays the JS distortion and says so.
     const dwgsDistortion = new DwgsDistortion(urls.dwgsDistortionProcessorUrl);
     setDwgsDistortion(dwgsDistortion);
     await dwgsDistortion.init(context);

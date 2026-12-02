@@ -16,8 +16,8 @@
 //
 // The runtime itself loads on demand and can take seconds (`requestPythonEngine`), so
 // until it is ready — and when it failed — the stage is *unavailable* with the reason:
-// `VoiceDistortion` plays the note undistorted and says so (no native shaper sounds
-// like an erf, so there is nothing honest to substitute). Selecting this source asks
+// `VoiceDistortion` plays the graph-native JS distortion (a tanh curve, not an erf one) in
+// its place and says so — never silently. Selecting this source asks
 // the runtime to load, so choosing it is what makes it available.
 
 import { engineTelemetry } from '../utils/engineTelemetry';

@@ -1,6 +1,6 @@
 /**
- * The post-filter distortion panel (#1663): source (Off / WASM OSC / Rust / DWGS / WebGPU / Pyodide) + DRIVE / MIX,
- * each source in its own accent (cyan / rust red / black + blue / neon cyan / dark Python green + yellow) on whichever synth it sits, and the
+ * The post-filter distortion panel (#1663): source (Off / JS / WASM OSC / Rust / DWGS / WebGPU / Pyodide) + DRIVE / MIX,
+ * each source in its own accent (distressed blue / cyan for JS, cyan / rust red / black + blue / neon cyan / dark Python green + yellow) on whichever synth it sits, and the
  * fallback made visible.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ afterEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
     engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
     engineDegradationStore.clear(distortionSourceIssueId('pyodide'));
+    engineDegradationStore.clear(distortionSourceIssueId('native'));
     vi.restoreAllMocks();
 });
 
@@ -182,10 +183,10 @@ describe('DistortionControls', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         render(<DistortionControls type="wam" distortionSource="pyodide" onChange={() => {}} />);
         act(() => {
-            logDistortionSourceFallback('Pyodide', 'the Python runtime failed to load (timed out)', distortionSourceIssueId('pyodide'));
+            logDistortionSourceFallback('Pyodide', 'the Python runtime failed to load (timed out)', distortionSourceIssueId('pyodide'), 'wasm', 'JS');
         });
         const note = screen.getByRole('status');
-        expect(note).toHaveTextContent(/Pyodide distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent(/Pyodide distortion unavailable — using the JS distortion/);
         expect(note).toHaveTextContent('timed out');
     });
 
@@ -193,10 +194,10 @@ describe('DistortionControls', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         render(<DistortionControls type="wam" distortionSource="webgpu" onChange={() => {}} />);
         act(() => {
-            logDistortionSourceFallback('WebGPU', 'WebGPU is unavailable (no adapter, or the device was lost)', distortionSourceIssueId('webgpu'), 'gpu');
+            logDistortionSourceFallback('WebGPU', 'WebGPU is unavailable (no adapter, or the device was lost)', distortionSourceIssueId('webgpu'), 'gpu', 'JS');
         });
         const note = screen.getByRole('status');
-        expect(note).toHaveTextContent(/WebGPU distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent(/WebGPU distortion unavailable — using the JS distortion/);
         expect(note).toHaveTextContent('no adapter');
     });
 
@@ -204,10 +205,10 @@ describe('DistortionControls', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         render(<DistortionControls type="wam" distortionSource="dwgs" onChange={() => {}} />);
         act(() => {
-            logDistortionSourceFallback('DWGS', 'dwgs_osc.wasm fetch HTTP 503', distortionSourceIssueId('dwgs'));
+            logDistortionSourceFallback('DWGS', 'dwgs_osc.wasm fetch HTTP 503', distortionSourceIssueId('dwgs'), 'wasm', 'JS');
         });
         const note = screen.getByRole('status');
-        expect(note).toHaveTextContent(/DWGS distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent(/DWGS distortion unavailable — using the JS distortion/);
         expect(note).toHaveTextContent('HTTP 503');
     });
 
@@ -222,6 +223,8 @@ describe('DistortionControls', () => {
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'neon');
         rerender(<DistortionControls type="rust" distortionSource="pyodide" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'python');
+        rerender(<DistortionControls type="rust" distortionSource="native" onChange={() => {}} />);
+        expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'distressed');
         rerender(<DistortionControls type="rust" distortionSource="none" onChange={() => {}} />);
         expect(screen.getByTestId('distortion-controls')).toHaveAttribute('data-accent', 'cyan');
     });
@@ -230,23 +233,58 @@ describe('DistortionControls', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         render(<DistortionControls type="wam" distortionSource="rust" onChange={() => {}} />);
         act(() => {
-            logDistortionSourceFallback('Rust', 'rust_osc.wasm fetch HTTP 500', distortionSourceIssueId('rust'));
+            logDistortionSourceFallback('Rust', 'rust_osc.wasm fetch HTTP 500', distortionSourceIssueId('rust'), 'wasm', 'JS');
         });
         const note = screen.getByRole('status');
-        expect(note).toHaveTextContent(/Rust distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent(/Rust distortion unavailable — using the JS distortion/);
         expect(note).toHaveTextContent('HTTP 500');
     });
 
-    it('says so when the distortion was chosen but cannot run', () => {
+    it('says so when the distortion was chosen but cannot run, and the JS distortion plays instead', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         render(<DistortionControls type="wam" distortionSource="wam" onChange={() => {}} />);
         expect(screen.queryByRole('status')).toBeNull();
         act(() => {
-            logDistortionSourceFallback('WASM OSC', 'wamFilter.wasm fetch HTTP 404', distortionSourceIssueId('wam'));
+            logDistortionSourceFallback('WASM OSC', 'wamFilter.wasm fetch HTTP 404', distortionSourceIssueId('wam'), 'wasm', 'JS');
         });
         const note = screen.getByRole('status');
-        expect(note).toHaveTextContent(/WASM OSC distortion unavailable — playing without distortion/);
+        expect(note).toHaveTextContent(/WASM OSC distortion unavailable — using the JS distortion/);
         expect(note).toHaveTextContent('HTTP 404');
+    });
+
+    it('says it plays without distortion only when nothing stands in, which the JS source itself can only hit without a WaveShaperNode', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        render(<DistortionControls type="wam" distortionSource="native" onChange={() => {}} />);
+        expect(screen.queryByRole('status')).toBeNull();
+        act(() => {
+            logDistortionSourceFallback('JS', 'WaveShaperNode is unavailable on this context', distortionSourceIssueId('native'));
+        });
+        const note = screen.getByRole('status');
+        expect(note).toHaveTextContent(/JS distortion unavailable — playing without distortion/);
+    });
+
+    it('JS is the second source, after Off: selectable from every oscillator family, in distressed blue / cyan', () => {
+        const onChange = vi.fn();
+        for (const type of VOICE_FILTER_OSC_TYPES) {
+            const { unmount } = render(<DistortionControls type={type} onChange={onChange} />);
+            fireEvent.click(screen.getByRole('button', { name: 'JS distortion source' }));
+            expect(onChange).toHaveBeenLastCalledWith({ distortionSource: 'native' });
+            unmount();
+        }
+        const { container } = render(<DistortionControls type="wam" distortionSource="native" onChange={() => {}} />);
+        const buttons = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+        expect(buttons.slice(0, 2)).toEqual(['Off distortion source', 'JS distortion source']);
+        const panel = screen.getByTestId('distortion-controls');
+        expect(panel).toHaveAttribute('data-accent', 'distressed');
+        const on = screen.getByRole('button', { name: 'JS distortion source' });
+        expect(on).toHaveAttribute('aria-pressed', 'true');
+        expect(on.className).toContain('from-sky-700');
+        expect(on.className).toContain('to-cyan-800');
+        expect(panel.className).toContain('border-dashed'); // the worn frame
+        expect(screen.getByLabelText('Distortion drive').className).toContain('accent-sky');
+        expect(screen.getByLabelText('Distortion drive')).toBeEnabled();
+        // blue / cyan only: none of the other sources' colours
+        expect(container.innerHTML).not.toMatch(/red|orange|yellow|green|pink/);
     });
 
     it('shows no notice for a source that is Off, even if an old report lingers', () => {

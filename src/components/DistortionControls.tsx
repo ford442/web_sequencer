@@ -22,7 +22,7 @@ interface DistortionControlsProps {
   onChange: (patch: DistortionControlsPatch) => void;
 }
 
-type DistortionAccent = 'cyan' | 'red' | 'blue' | 'neon' | 'python';
+type DistortionAccent = 'cyan' | 'red' | 'blue' | 'neon' | 'python' | 'distressed';
 
 /**
  * One source's colours, spelled out in full so Tailwind sees every class. Cyan /
@@ -30,7 +30,9 @@ type DistortionAccent = 'cyan' | 'red' | 'blue' | 'neon' | 'python';
  * source's; matte black with white type and a blue waveform accent is the DWGS
  * source's (the DWGS oscillator panel's colours); glowing neon cyan on near-black is
  * the WebGPU source's (the WebGPU panel's colour, lit up); dark with Python green and
- * yellow is the Pyodide source's (the Pyodide panel's yellow). `none` keeps the panel's
+ * yellow is the Pyodide source's (the Pyodide panel's yellow); worn, faded steel blue /
+ * cyan with a dashed frame is the JS source's (the JS / TS panel's colours, distressed).
+ * `none` keeps the panel's
  * default (cyan) rather than another colour.
  */
 const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: string; border: string; ring: string; slider: string }> = {
@@ -77,10 +79,20 @@ const ACCENTS: Record<DistortionAccent, { panel: string; active: string; label: 
     ring: 'focus-visible:ring-yellow-400',
     slider: 'accent-green-500',
   },
+  distressed: {
+    // Weathered: desaturated slate, a dashed frame and faded blue / cyan, like the JS / TS panel worn thin.
+    panel: 'bg-slate-900/70',
+    active: 'bg-gradient-to-b from-sky-700 to-cyan-800 text-cyan-100 border-sky-500/70 shadow-[inset_0_0_6px_rgba(8,47,73,0.85),0_0_5px_rgba(14,165,233,0.3)]',
+    label: 'text-sky-300/60',
+    border: 'border-dashed border-sky-600/40',
+    ring: 'focus-visible:ring-sky-500',
+    slider: 'accent-sky-600',
+  },
 };
 
 const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
   none: 'cyan',
+  native: 'distressed',
   wam: 'cyan',
   rust: 'red',
   dwgs: 'blue',
@@ -89,14 +101,15 @@ const SOURCE_ACCENT: Record<DistortionSource, DistortionAccent> = {
 };
 
 /**
- * Post-filter distortion panel (#1663): a source (Off / WASM OSC / Rust / DWGS / WebGPU / Pyodide)
+ * Post-filter distortion panel (#1663): a source (Off / JS / WASM OSC / Rust / DWGS / WebGPU / Pyodide)
  * and its DRIVE / MIX knobs. It applies after any oscillator family and any filter source,
- * so it is chosen here, apart from both. Each source has one accent — cyan for WASM
+ * so it is chosen here, apart from both. Each source has one accent — distressed blue /
+ * cyan for JS (the always-available graph-native one), cyan for WASM
  * OSC, rust red for Rust, black / white with a blue accent for DWGS, glowing neon cyan
  * for WebGPU, dark with Python green / yellow for Pyodide — on whichever
  * synth it sits, so a source reads the same
  * wherever it is selected, and the panel takes the colour of the one chosen. When
- * the stage cannot run the note plays undistorted and the notice below says so.
+ * a stage cannot run the JS distortion plays instead and the notice below says so.
  */
 export const DistortionControls: React.FC<DistortionControlsProps> = memo(({
   type,
@@ -177,7 +190,9 @@ export const DistortionControls: React.FC<DistortionControlsProps> = memo(({
       </label>
       {fallback && (
         <p role="status" className="text-[7px] leading-tight text-amber-400" title={fallback.reason}>
-          {DISTORTION_SOURCE_LABELS[source]} distortion unavailable — playing without distortion. {fallback.reason}
+          {DISTORTION_SOURCE_LABELS[source]} distortion unavailable — {fallback.activeBackend === 'native'
+            ? `using the ${DISTORTION_SOURCE_LABELS.native} distortion.`
+            : 'playing without distortion.'} {fallback.reason}
         </p>
       )}
     </div>

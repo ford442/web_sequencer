@@ -203,8 +203,9 @@ export function logFilterSourceRecovered(source: string): void {
 }
 
 /**
- * A distortion source could not run (#1663): the note plays undistorted. Unlike a
- * filter there is no equivalent to fall back to, so the report says what is lost.
+ * A distortion source could not run (#1663). `substitute` is the label of the source
+ * that plays instead (the `native` "JS" distortion, the terminal fallback); null when
+ * nothing does and the note plays undistorted, so the report says what is lost.
  */
 export function logDistortionSourceFallback(
   requestedSource: string,
@@ -212,20 +213,24 @@ export function logDistortionSourceFallback(
   issueId = 'distortion-source',
   /** The table source runs on the GPU; the others in wasm. */
   category: 'wasm' | 'gpu' = 'wasm',
+  substitute: string | null = null,
 ): void {
-  const detail = `distortion source "${requestedSource}" unavailable, playing without distortion (${reason})`;
+  const outcome = substitute ? `using the ${substitute} distortion` : 'playing without distortion';
+  const detail = `distortion source "${requestedSource}" unavailable, ${outcome} (${reason})`;
   console.warn(`[DistortionSourceFallback] ${detail}`);
   try {
-    engineTelemetry.registerResolution('distortion', 'none', detail);
+    engineTelemetry.registerResolution('distortion', substitute ? 'native' : 'none', detail);
     engineTelemetry.recordDegradation('distortion', true, detail);
     engineDegradationStore.report({
       id: issueId,
       subsystem: 'distortion',
       category,
-      message: `Distortion is off: the ${requestedSource} distortion is unavailable`,
+      message: substitute
+        ? `The ${requestedSource} distortion is unavailable: using the ${substitute} distortion`
+        : `Distortion is off: the ${requestedSource} distortion is unavailable`,
       reason: detail,
       status: 'active',
-      activeBackend: 'none',
+      activeBackend: substitute ? 'native' : 'none',
       requestedBackend: requestedSource,
       retryable: false,
     });

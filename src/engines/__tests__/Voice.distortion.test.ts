@@ -4,13 +4,14 @@
 //     output joins one bus, and that bus feeds the envelope gain directly (no distortion)
 //     or through the distortion node (the wasm kernel's waveshaper);
 //   - drive / mix reach the node, clamped;
-//   - if it cannot run, the note plays undistorted and says so — once per cause, in
-//     the degradation store — and recovers when it works again;
+//   - if it cannot run, the graph-native "JS" distortion plays instead and says so —
+//     once per cause, in the degradation store — and recovers when it works again;
 //   - nothing about it disturbs the filter routing.
 
 import { describe, expect, it, vi } from 'vitest';
 import { Voice } from '../VoiceManager';
 import { distortionSourceIssueId, DEFAULT_DISTORTION_DRIVE } from '../backends/distortionSource';
+import { nativeDistortionCurve } from '../backends/nativeDistortion';
 import { setWamDistortion, type WamDistortion, type WamDistortionNode } from '../WamDistortion';
 import { setRustDistortion } from '../RustDistortion';
 import { setDwgsDistortion } from '../DwgsDistortion';
@@ -43,6 +44,7 @@ afterEach(() => {
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
     engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
     engineDegradationStore.clear(distortionSourceIssueId('pyodide'));
+    engineDegradationStore.clear(distortionSourceIssueId('native'));
 });
 
 function makeDistortion(
@@ -236,9 +238,10 @@ describe('distortionSource: rust', () => {
         const { g, v } = voice();
         v.startNote(note({ distortionSource: 'rust' }), 'C4', 0);
 
-        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // plays undistorted
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain()); // the JS distortion plays instead
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('rust'));
-        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'Rust', subsystem: 'distortion' });
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', requestedBackend: 'Rust', subsystem: 'distortion' });
         expect(issue!.reason).toContain('rust_osc.wasm fetch HTTP 404');
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))).toBeUndefined();
     });
@@ -300,9 +303,10 @@ describe('distortionSource: dwgs', () => {
         const { g, v } = voice();
         v.startNote(note({ distortionSource: 'dwgs' }), 'C4', 0);
 
-        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // plays undistorted
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain()); // the JS distortion plays instead
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'));
-        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'DWGS', subsystem: 'distortion' });
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', requestedBackend: 'DWGS', subsystem: 'distortion' });
         expect(issue!.reason).toContain('dwgs_osc.wasm fetch HTTP 404');
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))).toBeUndefined();
     });
@@ -355,9 +359,10 @@ describe('distortionSource: webgpu', () => {
         const { g, v } = voice();
         v.startNote(note({ distortionSource: 'webgpu' }), 'C4', 0);
 
-        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // plays undistorted
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain()); // the JS distortion plays instead
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'));
-        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'WebGPU', subsystem: 'distortion', category: 'gpu' });
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', requestedBackend: 'WebGPU', subsystem: 'distortion', category: 'gpu' });
         expect(issue!.reason).toContain('still baking');
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'))).toBeUndefined();
     });
@@ -416,9 +421,10 @@ describe('distortionSource: pyodide', () => {
         const { g, v } = voice();
         v.startNote(note({ distortionSource: 'pyodide' }), 'C4', 0);
 
-        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // plays undistorted
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain()); // the JS distortion plays instead
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'));
-        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'Pyodide', subsystem: 'distortion', category: 'wasm' });
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', requestedBackend: 'Pyodide', subsystem: 'distortion', category: 'wasm' });
         expect(issue!.reason).toContain('the Python runtime is still loading');
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'))).toBeUndefined();
 
@@ -438,19 +444,20 @@ describe('distortionSource: pyodide', () => {
 });
 
 describe('when the distortion cannot run: said out loud, never silent', () => {
-    it('plays undistorted and reports why, once per cause', () => {
+    it('plays the JS distortion instead and reports why, once per cause', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         makeDistortion({ unavailable: 'wamFilter.wasm fetch HTTP 404' });
         const { g, v } = voice();
         v.startNote(note({ distortionSource: 'wam' }), 'C4', 0);
         v.startNote(note({ distortionSource: 'wam' }), 'D4', 1);
 
-        // Still a working path to the envelope gain.
-        expect(g.distBus().disconnect).not.toHaveBeenCalled();
+        // A working path to the envelope gain, through the JS distortion: one node, kept for the second note.
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain());
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls.filter((c) => String(c[0]).includes('[DistortionSourceFallback]'))).toHaveLength(1);
         expect(String(warn.mock.calls.find((c) => String(c[0]).includes('[DistortionSourceFallback]'))![0])).toContain('wamFilter.wasm fetch HTTP 404');
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('wam'));
-        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'WASM OSC', subsystem: 'distortion' });
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', requestedBackend: 'WASM OSC', subsystem: 'distortion' });
         expect(issue!.reason).toContain('HTTP 404');
     });
 
@@ -468,9 +475,10 @@ describe('when the distortion cannot run: said out loud, never silent', () => {
         makeDistortion({ acquireFails: true });
         const { g, v } = voice();
         v.startNote(note({ distortionSource: 'wam' }), 'C4', 0);
-        expect(g.distBus().disconnect).not.toHaveBeenCalled();
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1); // the JS distortion stands in
         const issue = engineDegradationStore.getIssue(distortionSourceIssueId('wam'));
         expect(issue?.reason).toContain('AudioWorkletNode creation failed: boom');
+        expect(issue?.activeBackend).toBe('native');
     });
 
     it('resolves the degradation once the distortion works again', () => {
@@ -486,14 +494,134 @@ describe('when the distortion cannot run: said out loud, never silent', () => {
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))?.status).not.toBe('active');
     });
 
-    it('a previously distorted voice that loses the stage drops to the direct wire, node returned', () => {
+    it('a previously distorted voice that loses the stage hands its node back and takes the JS distortion', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const d = makeDistortion();
         const { g, v } = voice();
         v.startNote(note({ distortionSource: 'wam' }), 'C4', 0);
+        expect(g.mocks.createWaveShaper).not.toHaveBeenCalled();
         d.stage.unavailableReason.mockReturnValue('worklet died (test)');
         v.startNote(note({ distortionSource: 'wam' }), 'D4', 1);
         expect(d.made[0].release).toHaveBeenCalledTimes(1);
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
+        expect(g.distBus().connect).toHaveBeenLastCalledWith(g.find(JS_INPUT)); // the JS node's input
+    });
+});
+
+// The JS node is the shared table node: input → shaper → wet → output, and input → dry → output. Its
+// four gains are created when the first note finds the distortion, after the voice's own (gain0-gain5)
+// and the note's two.
+const JS_INPUT = 'gain6';
+const JS_OUTPUT = 'gain7';
+const JS_DRY = 'gain8';
+const JS_WET = 'gain9';
+
+describe('distortionSource: native (the JS distortion)', () => {
+    it('routes bus → WaveShaperNode on the tanh curve for the drive → envelope gain, with the mix as dry / wet gains', () => {
+        const { g, v } = voice(); // no stage was built: it needs no engine
+        v.startNote(note({ distortionSource: 'native', distortionDrive: 0.5, distortionMix: 0.25 }), 'C4', 1.5);
+
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain());
+        expect(g.distBus().connect).toHaveBeenCalledWith(g.find(JS_INPUT));
+        expect(g.find(JS_OUTPUT).connect).toHaveBeenCalledWith(g.envGain());
+        const shaper = g.find('shaper') as unknown as { curve: Float32Array; oversample: string };
+        expect(shaper.oversample).toBe('none');
+        expect(Array.from(shaper.curve)).toEqual(Array.from(nativeDistortionCurve(0.5)));
+        const gain = (name: string) => (g.find(name) as unknown as { gain: { setValueAtTime: ReturnType<typeof vi.fn> } }).gain.setValueAtTime;
+        expect(gain(JS_DRY)).toHaveBeenCalledWith(0.75, 1.5);
+        expect(gain(JS_WET)).toHaveBeenCalledWith(0.25, 1.5);
+    });
+
+    it('is always available: nothing is reported, and no other stage is asked', () => {
+        const wam = makeDistortion({}, 'wam');
+        const py = makeDistortion({}, 'pyodide');
+        const { v } = voice();
+        v.startNote(note({ distortionSource: 'native' }), 'C4', 0);
+        expect(wam.stage.acquire).not.toHaveBeenCalled();
+        expect(py.stage.acquire).not.toHaveBeenCalled();
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('native'))).toBeUndefined();
+    });
+
+    it('is selectable after any host and any filter source', () => {
+        makeWamFilter();
+        for (const waveform of ['wam-saw', 'rust-saw', 'wgsl-saw', 'pyodide-saw', 'sawtooth'] as const) {
+            for (const filterSource of ['native', 'wam'] as const) {
+                const { g, v } = voice();
+                v.startNote(note({ waveform, filterSource, distortionSource: 'native' }), 'C4', 0);
+                expect(g.find(JS_OUTPUT).connect, `${waveform} / ${filterSource}`).toHaveBeenCalledWith(g.envGain());
+            }
+        }
+    });
+
+    it('keeps one node across notes, follows the drive, and gives it back when switched off', () => {
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'native', distortionDrive: 0.2 }), 'C4', 0);
+        const shaper = g.find('shaper') as unknown as { curve: Float32Array };
+        const first = shaper.curve;
+        v.startNote(note({ distortionSource: 'native', distortionDrive: 0.9 }), 'D4', 1);
+        expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
+        expect(shaper.curve).not.toBe(first);
+        expect(Array.from(shaper.curve)).toEqual(Array.from(nativeDistortionCurve(0.9)));
+
+        v.startNote(note({ distortionSource: 'none' }), 'E4', 2);
+        expect(g.find(JS_OUTPUT).disconnect).toHaveBeenCalled();
         expect(g.distBus().connect).toHaveBeenLastCalledWith(g.envGain());
+    });
+});
+
+describe('the JS distortion is the terminal fallback', () => {
+    const sources = ['wam', 'rust', 'dwgs', 'webgpu', 'pyodide'] as const;
+
+    for (const source of sources) {
+        it(`${source}: unavailable → the JS distortion plays, reported once under ${source}'s id; the stage is not used`, () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const d = makeDistortion({ unavailable: `terminal-fallback-test: ${source} down` }, source);
+            const { g, v } = voice();
+            v.startNote(note({ distortionSource: source }), 'C4', 0);
+            v.startNote(note({ distortionSource: source }), 'D4', 1);
+
+            expect(d.stage.acquire).not.toHaveBeenCalled();
+            expect(g.mocks.createWaveShaper).toHaveBeenCalledTimes(1);
+            expect(g.find(JS_OUTPUT).connect).toHaveBeenCalledWith(g.envGain());
+            expect(warn.mock.calls.filter((c) => String(c[0]).includes('[DistortionSourceFallback]'))).toHaveLength(1);
+            expect(String(warn.mock.calls.find((c) => String(c[0]).includes('[DistortionSourceFallback]'))![0])).toContain('using the JS distortion');
+            const issue = engineDegradationStore.getIssue(distortionSourceIssueId(source));
+            expect(issue).toMatchObject({ status: 'active', activeBackend: 'native', subsystem: 'distortion' });
+            expect(issue!.message).toContain('using the JS distortion');
+            expect(engineDegradationStore.getIssue(distortionSourceIssueId('native'))).toBeUndefined();
+        });
+    }
+
+    it('hands the JS node back and takes the real source when it comes up, and says it recovered', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const d = makeDistortion({ unavailable: 'terminal-fallback-test: still loading' }, 'pyodide');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'pyodide' }), 'C4', 0);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'))?.status).toBe('active');
+
+        d.stage.unavailableReason.mockReturnValue(null);
+        v.startNote(note({ distortionSource: 'pyodide' }), 'D4', 1);
+        expect(g.find(JS_OUTPUT).disconnect).toHaveBeenCalled(); // the JS node is back in its pool
+        expect(d.stage.acquire).toHaveBeenCalledTimes(1);
+        expect(g.distBus().connect).toHaveBeenLastCalledWith(d.node);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('pyodide'))?.status).not.toBe('active');
+    });
+
+    it('is undistorted only when even the JS distortion cannot run (no WaveShaperNode), and says that', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        makeDistortion({ unavailable: 'terminal-fallback-test: wam down too' });
+        const { g, v } = voice();
+        (g.ctx as unknown as Record<string, unknown>).createWaveShaper = undefined;
+        v.startNote(note({ distortionSource: 'wam' }), 'C4', 0);
+
+        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // the direct wire
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('wam'))).toMatchObject({ status: 'active', activeBackend: 'native' });
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('native'))).toMatchObject({
+            status: 'active',
+            activeBackend: 'none',
+            requestedBackend: 'JS',
+        });
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('native'))!.reason).toContain('WaveShaperNode is unavailable');
     });
 });

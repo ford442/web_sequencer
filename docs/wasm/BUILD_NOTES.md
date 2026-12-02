@@ -1388,7 +1388,7 @@ through `renderSynthToBuffer`), the selector and the request hook.
 
 ### The post-filter distortion: a soft-clip waveshaper after the filter, selectable apart from both (#1663)
 
-`SynthParams.distortionSource` (`none` | `wam` | `rust` | `dwgs` | `webgpu`, with `distortionDrive` / `distortionMix`)
+`SynthParams.distortionSource` (`none` | `native` | `wam` | `rust` | `dwgs` | `webgpu` | `pyodide`, with `distortionDrive` / `distortionMix`)
 picks whose waveshaper distorts a voice **after** its filter. It is independent of the oscillator
 engine and of the filter source: every filter's output joins one bus in `Voice`
 (`VoiceDistortion`), and that bus feeds the envelope gain directly (`none`) or through the chosen
@@ -1423,13 +1423,50 @@ source's worklet node. The policy (ids, labels, validation) is `engines/backends
   non-finite knob is refused (`rdst_configure` returns 0, the last settings stay).
 - **Memory.** One more in-place 1024-frame buffer (4 KiB) in the Rust `Engine`: still 2 fixed pages.
 - **Degradation is per source.** A distortion that cannot run (engine not started, module missing,
-  no SIMD, worklet refused, lost mid-session) plays the note undistorted and is reported once per
-  cause under `distortion-source:<source>` (console, telemetry, degradation store); the panel shows
-  the notice. A voice whose part switches source hands the old stage its node back first.
+  no SIMD, worklet refused, lost mid-session) is replaced by the [JS distortion](#js-distortion) and
+  reported once per cause under `distortion-source:<source>` (console, telemetry, degradation store,
+  `activeBackend: 'native'`); the panel shows the notice. A voice whose part switches source hands
+  the old stage its node back first.
 - **Bounces** run the same compiled module over the note's post-filter samples on the bounce thread
   (`audio/offline/OfflineDistortionStage.ts`, the kernel chosen by source): offline == the live
   processor bit for bit, for every wasm source (the WebGPU table: the same table and interpolation,
   [below](#webgpu-distortion)).
+
+<a id="js-distortion"></a>
+
+#### The JS distortion: the terminal fallback (#1663)
+
+`distortionSource: 'native'` (label **JS**) is to the distortions what `filterSource: 'native'` is to
+the filters: the one implementation that is part of the graph itself. A voice's node is the
+`TableDistortionNode` the WebGPU and Pyodide sources share — `input → WaveShaperNode(curve) → wet gain →
+output` in parallel with a dry gain, `oversample = 'none'`, MIX the two gains — on a `tanh` curve:
+
+    wet(x) = tanh(g·x) / tanh(g)           g = 1 + 23·drive
+
+- **Nothing to be missing.** No worklet, wasm module, GPU or Python. `NativeDistortion` computes a
+  curve (4097 `tanh`s, a fraction of a millisecond) the first time a DRIVE step is used and keeps it;
+  the stage is a process-wide instance (`getNativeDistortion()`), not a slot the engine fills, so it
+  works before the audio engine has initialised and its `whenReady()` is already resolved. Its one
+  precondition is `createWaveShaper` on the context — the graph itself.
+- **Same sound as the soft clips.** It is the exact `tanh` the WASM OSC (Padé [3/2]) and Rust
+  kernels approximate, with the same gain law and full-scale normalisation, so a fallback to it is
+  the same character of distortion, not a different effect. Same bank shape as the other table
+  sources (101 steps × 4097), so the node, the bounce kernel (`createTableDistortionKernel`) and
+  `gpuDistortionCurveIndex` are shared.
+- **What falls back to it.** `VoiceDistortion.apply` walks `[requested, native]`: the first source
+  whose stage is available and yields a node wins, and a node is kept only for the source that made
+  it (so a source that comes back takes its own node back from the JS one). The offline
+  `acquireOfflineDistortionKernel` does the same and returns the JS kernel where it used to return
+  null. The substitution is reported once per cause under the *requested* source's id
+  (`distortion-source:<requested>`, `activeBackend: 'native'`, "using the JS distortion"), so the
+  HUD and the panel say what happened; it is resolved when the requested source runs again.
+- **The one case left undistorted:** a context with no `WaveShaperNode`, reported under
+  `distortion-source:native` (`activeBackend: 'none'`).
+- **UI:** the **JS** button follows Off; its accent is worn, desaturated slate with a dashed faded
+  blue / cyan frame (the JS / TS panel's colours, distressed).
+- **Tests:** `backends/__tests__/nativeDistortion.test.ts` (the curve), `engines/__tests__/NativeDistortion.test.ts`
+  (the stage), `Voice.distortion.test.ts` (routing, fallback for every source, recovery, no-WaveShaper),
+  `OfflineDistortionStage.test.ts` (the JS kernel and the offline fallback), `DistortionControls.test.tsx`.
 
 <a id="dwgs-distortion"></a>
 
@@ -1507,11 +1544,11 @@ tables ahead of time is what the GPU is for. So it is a **table source**, like t
   live note it can *wait* for the GPU, so a bounce asks `whenReady()` first (bounded: 10 s).
   `tools/measure_gpu_distortion.mjs` renders a real `WaveShaperNode` in an `OfflineAudioContext`
   against the bounce kernel: they agree to ~1e-6.
-- **Never silent.** There is no native shaper to fall back to that sounds like it, so unlike the
-  filter a cold start is *not* hidden: until the bake lands, or when WebGPU is unavailable (no
-  adapter, device lost, bank refused, shader invalid), the note plays undistorted and is reported
-  once per cause under `distortion-source:webgpu` (category `gpu`), resolved when it works again. A
-  failed bake is retried at most every 2 s.
+- **Never silent.** The native `tanh` shaper does not sound like it, so unlike the filter a cold
+  start is *not* hidden: until the bake lands, or when WebGPU is unavailable (no adapter, device
+  lost, bank refused, shader invalid), the note plays the [JS distortion](#js-distortion) and the
+  substitution is reported once per cause under `distortion-source:webgpu` (category `gpu`),
+  resolved when it works again. A failed bake is retried at most every 2 s.
 - **UI.** `DistortionControls` gains a **WebGPU** source; chosen, the panel goes near-black with a
   glowing neon-cyan border, label text and selected button (the WebGPU panel's cyan, lit).
 - **Tests.** `gpuDistortion.test.ts` (the curve, the grid, table reads, mix, bank validation);
@@ -1554,9 +1591,9 @@ waveshaper *is* a table, so Python renders the curves and the audio graph plays 
   table; a bounce, unlike a note, may wait for the runtime (`whenReady()` requests it and awaits it;
   the request has its own 180 s timeout).
 - **Never silent.** While the runtime loads, or when it failed, the bake threw or the bank was
-  refused, the note plays undistorted and is reported once per cause under
-  `distortion-source:pyodide` (category `wasm`, like the Python engine's own report), resolved when
-  it works again. A failed bake retries at most every 2 s.
+  refused, the note plays the [JS distortion](#js-distortion) and the substitution is reported once
+  per cause under `distortion-source:pyodide` (category `wasm`, like the Python engine's own
+  report), resolved when it works again. A failed bake retries at most every 2 s.
 - **UI.** `DistortionControls` gains a **Pyodide** source; chosen, the panel is dark with Python's
   yellow frame and green type / knobs / selected button (the Pyodide panel's yellow).
 - **Tests.** `pyodideDistortion.test.ts` (the mirror and its `erf`); `src/pyodide/__tests__/distortionEngine.test.ts`

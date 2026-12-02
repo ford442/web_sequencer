@@ -5,13 +5,15 @@
  * `filterStages.ts`). `none` has no stage: it is the voice's direct path. The wasm
  * sources are worklet stages (`WasmDistortionStage`); the table sources (`webgpu`,
  * `pyodide`) are baked curves, so each has a slot of its own, like the WebGPU and
- * Pyodide filters.
+ * Pyodide filters. The `native` ("JS") one is the exception: it needs nothing built at
+ * engine start, so it is one process-wide instance that is always there.
  */
 
 import type { DistortionKnobs, StagedDistortionSource } from './backends/distortionSource';
 import type { WasmDistortionStage } from './WamDistortion';
 import type { WebGpuDistortion } from './WebGpuDistortion';
 import type { PyodideDistortion } from './PyodideDistortion';
+import { NativeDistortion } from './NativeDistortion';
 
 /** One voice's distortion, whichever source made it: wired between the filter bus and the envelope. */
 export interface DistortionNode {
@@ -61,4 +63,11 @@ export function setPyodideDistortion(distortion: PyodideDistortion | null): void
 
 export function getPyodideDistortion(): PyodideDistortion | null {
     return pyodideDistortion;
+}
+
+const nativeDistortion = new NativeDistortion();
+
+/** The terminal distortion: always there (it needs no engine, module, GPU or runtime). */
+export function getNativeDistortion(): NativeDistortion {
+    return nativeDistortion;
 }

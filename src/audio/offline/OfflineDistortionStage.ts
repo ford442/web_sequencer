@@ -1,4 +1,4 @@
-// The distortions, offline (#1663): the "WASM OSC", "Rust", "DWGS", "WebGPU" and "Pyodide" sources.
+// The distortions, offline (#1663): the "JS", "WASM OSC", "Rust", "DWGS", "WebGPU" and "Pyodide" sources.
 //
 // Live, a note whose part selects `distortionSource: 'wam'`, `'rust'` or `'dwgs'` runs through
 // one AudioWorkletNode of that kernel, between the filter and the envelope
@@ -15,13 +15,17 @@
 // wait for the GPU bake or the Python runtime (the realtime path never does), so it asks
 // that to finish first.
 //
-// Anything it cannot do returns null with the reason reported once (console,
-// telemetry, degradation store): the note then renders undistorted, said out loud.
+// The "JS" source is the same kind of table (a `tanh` curve, computed on the spot), and
+// it is the terminal fallback: anything another source cannot do is reported once
+// (console, telemetry, degradation store) and the note renders through the JS curve
+// instead, as the live voice does. Only if even that cannot run does the note render
+// undistorted, said out loud.
 
 import type { SynthParams } from '@/types/synth';
-import { getDistortionStage, getGpuDistortion, getPyodideDistortion } from '@/engines/distortionStages';
+import { getDistortionStage, getGpuDistortion, getNativeDistortion, getPyodideDistortion } from '@/engines/distortionStages';
 import {
     DISTORTION_SOURCE_LABELS,
+    FALLBACK_DISTORTION_SOURCE,
     distortionFallbackCategory,
     distortionKnobs,
     distortionSourceIssueId,
@@ -153,7 +157,13 @@ function createWamDistortionKernel(module: WebAssembly.Module): OfflineDistortio
 /** Reasons already reported this session: a bounce renders per hit, so say each once. */
 const reported = new Set<string>();
 
-function fallback(source: ActiveDistortionSource, reason: string): null {
+/**
+ * Report that `source` could not run (once per reason), and give back what renders in
+ * its place: the JS distortion's kernel, or null when this *is* the JS distortion (or
+ * it cannot be made), so the note is undistorted.
+ */
+function fallback(source: ActiveDistortionSource, reason: string): OfflineDistortionKernel | null {
+    const substitute = source === FALLBACK_DISTORTION_SOURCE ? null : nativeKernel();
     const key = `${source}:${reason}`;
     if (!reported.has(key)) {
         reported.add(key);
@@ -162,9 +172,16 @@ function fallback(source: ActiveDistortionSource, reason: string): null {
             `${reason} (offline render)`,
             distortionSourceIssueId(source),
             distortionFallbackCategory(source),
+            substitute ? DISTORTION_SOURCE_LABELS[FALLBACK_DISTORTION_SOURCE] : null,
         );
     }
-    return null;
+    return substitute;
+}
+
+/** The JS distortion's kernel: the `tanh` curve the live node plays. It needs nothing loaded. */
+function nativeKernel(): OfflineDistortionKernel {
+    const stage = getNativeDistortion();
+    return createTableDistortionKernel((drive) => stage.tableForDrive(drive));
 }
 
 /** Test seam: forget which reasons were already reported. */
@@ -174,7 +191,8 @@ export function resetOfflineDistortionReportsForTests(): void {
 
 /**
  * A fresh kernel for one bounced note when its part selects a distortion, else
- * null — also null (reported once) when it was asked for and cannot run.
+ * null. When the source asked for cannot run (reported once) the JS distortion's
+ * kernel is returned instead; null then only if that cannot be made either.
  * `sampleRate` is the bounce's rate.
  */
 export async function acquireOfflineDistortionKernel(
@@ -183,6 +201,7 @@ export async function acquireOfflineDistortionKernel(
 ): Promise<OfflineDistortionKernel | null> {
     const source = resolveDistortionSource(params.distortionSource);
     if (source === 'none') return null;
+    if (source === FALLBACK_DISTORTION_SOURCE) return nativeKernel();
     if (isTableDistortionSource(source)) return acquireTableKernel(source);
     const stage = getDistortionStage(source);
     if (!stage) return fallback(source, 'audio engine not initialized');
@@ -200,8 +219,8 @@ export async function acquireOfflineDistortionKernel(
     }
 }
 
-/** A table source's kernel: waits for the bake (the GPU's, or the Python runtime's), then reads its curves; null (reported once) when it cannot provide them. */
-async function acquireTableKernel(source: TableDistortionSource): Promise<OfflineDistortionKernel | null> {
+/** A baked table source's kernel: waits for the bake (the GPU's, or the Python runtime's), then reads its curves; the JS kernel (the substitution reported once) when it cannot provide them. */
+async function acquireTableKernel(source: Exclude<TableDistortionSource, 'native'>): Promise<OfflineDistortionKernel | null> {
     const stage = source === 'pyodide' ? getPyodideDistortion() : getGpuDistortion();
     if (!stage) return fallback(source, 'audio engine not initialized');
     let reason: string | null;

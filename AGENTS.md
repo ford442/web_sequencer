@@ -392,12 +392,21 @@ Their exports are declared once, in `emscripten/wasm_export_manifest.json`.
   blocker). A change to the `ddst_*` surface needs the manifest, `src/audio-worklets/dwgsDistortion.ts`
   and the fixture updated together; `dwgsDistortion.realWasm.test.ts` is the integration test.
 - See `docs/wasm/BUILD_NOTES.md#dwgs-osc`, `#dwgs-filter` and `#dwgs-distortion`.
+- **JS distortion (#1663)**: `distortionSource: 'native'` is the terminal fallback — a graph-native
+  `WaveShaperNode` on `tanh(g·x)/tanh(g)` (`backends/nativeDistortion.ts` is the curve,
+  `src/engines/NativeDistortion.ts` the stage, played through the `TableDistortionNode` the other
+  table sources share). It needs no engine, module, GPU or runtime, so `getNativeDistortion()` is a
+  process-wide singleton, not a slot the engine fills. `VoiceDistortion.apply` and the offline
+  `acquireOfflineDistortionKernel` fall back to it when the requested source cannot run, reporting
+  under the *requested* source's id with `activeBackend: 'native'` (never silent); only a context
+  without `WaveShaperNode` is left undistorted (`distortion-source:native`). Do not add a source
+  that cannot fall back to it. See `docs/wasm/BUILD_NOTES.md#js-distortion`.
 - **WebGPU distortion (#1663)**: `distortionSource: 'webgpu'` is NOT a worklet stage either — the
   GPU bakes one `sin(π/2·tanh(g·x))` transfer curve per DRIVE step (101 × 4097, one dispatch,
   `src/engines/WebGpuDistortion.ts`; `backends/gpuDistortion.ts` is the f64 mirror) and a voice
   plays it through a native `WaveShaperNode` with dry / wet gains for MIX. It has its own slot
   (`getGpuDistortion`), not a `getDistortionStage` entry: `StagedDistortionSource` excludes it.
-  No native fallback exists, so a bake that is missing or failed plays undistorted and says so.
+  A bake that is missing or failed falls back to the JS distortion (below) and says so.
   The WGSL carries its own `sin` (the built-in is allowed 2⁻¹¹ error); run
   `node tools/measure_gpu_distortion.mjs` (real adapter) after touching the shader.
   See `docs/wasm/BUILD_NOTES.md#webgpu-distortion`.
@@ -408,7 +417,7 @@ Their exports are declared once, in `emscripten/wasm_export_manifest.json`.
   and a voice plays it through the `WaveShaperNode` it shares with the WebGPU source
   (`TableDistortionNode`). Slot `getPyodideDistortion`, not a `getDistortionStage` entry. The runtime
   loads on demand: selecting the source requests it (`useRequestPythonForWaveforms`), and until it is
-  ready — or if it failed — the note plays undistorted and says so (`distortion-source:pyodide`).
+  ready — or if it failed — the note plays the JS distortion and says so (`distortion-source:pyodide`).
   Keep the constants in TS (the bank's size / steps / max gain are passed into Python).
   See `docs/wasm/BUILD_NOTES.md#pyodide-distortion`.
 - **WebGPU filter (#1675)**: `filterSource: 'webgpu'` is NOT a worklet stage (a GPU cannot run in
