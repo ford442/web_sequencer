@@ -4,8 +4,9 @@
  * A voice's distortion is chosen independently of its oscillator family and of its
  * filter source: `distortionSource` says whose DSP runs it (`none`; `wam` — the
  * AssemblyScript kernel's soft clip, "WASM OSC" in the UI; `rust` — the Rust
- * kernel's `f32x4` soft clip, "Rust"; or `dwgs` — the DWGS kernel's biased
- * diode-pair saturation, "DWGS"), `distortionDrive` / `distortionMix` are its
+ * kernel's `f32x4` soft clip, "Rust"; `dwgs` — the DWGS kernel's biased
+ * diode-pair saturation, "DWGS"; or `webgpu` — a transfer-curve table baked on the
+ * GPU and played through a `WaveShaperNode`, "WebGPU"), `distortionDrive` / `distortionMix` are its
  * two knobs. This module is the pure policy half (ids,
  * labels, validation, the one mapping the UI and the offline bounce share);
  * `Voice` owns the graph half.
@@ -13,16 +14,30 @@
 
 import type { DistortionSource, SynthParams } from '../../types/synth';
 
-export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'wam', 'rust', 'dwgs'] as const;
+export const DISTORTION_SOURCES: readonly DistortionSource[] = ['none', 'wam', 'rust', 'dwgs', 'webgpu'] as const;
 
-/** Sources that run in a worklet stage (everything but `none`). */
-export type StagedDistortionSource = Exclude<DistortionSource, 'none'>;
+/**
+ * The table distortion: a GPU cannot run in an AudioWorklet, so `webgpu` is not a
+ * stage but a baked curve (`WebGpuDistortion`), like the WebGPU filter is a baked table.
+ */
+export type TableDistortionSource = Extract<DistortionSource, 'webgpu'>;
+
+export function isTableDistortionSource(source: DistortionSource): source is TableDistortionSource {
+    return source === 'webgpu';
+}
+
+/** Every source that distorts (everything but `none`): a stage's or the table's. */
+export type ActiveDistortionSource = Exclude<DistortionSource, 'none'>;
+
+/** Sources that run in a wasm worklet stage (everything but `none` and the table source). */
+export type StagedDistortionSource = Exclude<DistortionSource, 'none' | TableDistortionSource>;
 
 export const DISTORTION_SOURCE_LABELS: Record<DistortionSource, string> = {
     none: 'Off',
     wam: 'WASM OSC',
     rust: 'Rust',
     dwgs: 'DWGS',
+    webgpu: 'WebGPU',
 };
 
 export const DISTORTION_SOURCE_DESCRIPTIONS: Record<DistortionSource, string> = {
@@ -30,6 +45,7 @@ export const DISTORTION_SOURCE_DESCRIPTIONS: Record<DistortionSource, string> = 
     wam: 'The AssemblyScript kernel\'s soft-clip waveshaper, applied after this part\'s oscillator and filter',
     rust: 'The Rust kernel\'s SIMD soft-clip waveshaper, applied after this part\'s oscillator and filter',
     dwgs: 'The DWGS kernel\'s diode-style saturation (asymmetric, so it adds even harmonics), applied after this part\'s oscillator and filter',
+    webgpu: 'A waveshaper table baked on the GPU for this drive and played through the audio graph (a GPU cannot run inside the audio thread), applied after this part\'s oscillator and filter',
 };
 
 export const DEFAULT_DISTORTION_SOURCE: DistortionSource = 'none';
@@ -64,10 +80,16 @@ function unit(value: unknown, fallback: number): number {
     return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
 }
 
+/** What a distortion node is set to: both knobs clamped to 0-1. */
+export interface DistortionKnobs {
+    drive: number;
+    mix: number;
+}
+
 /** The drive / mix the kernel is given, clamped to 0-1 (a missing or non-finite knob is its default). */
 export function distortionKnobs(
     params: Pick<SynthParams, 'distortionDrive' | 'distortionMix'>,
-): { drive: number; mix: number } {
+): DistortionKnobs {
     return {
         drive: unit(params.distortionDrive, DEFAULT_DISTORTION_DRIVE),
         mix: unit(params.distortionMix, DEFAULT_DISTORTION_MIX),

@@ -210,6 +210,8 @@ export function logDistortionSourceFallback(
   requestedSource: string,
   reason: string,
   issueId = 'distortion-source',
+  /** The table source runs on the GPU; the others in wasm. */
+  category: 'wasm' | 'gpu' = 'wasm',
 ): void {
   const detail = `distortion source "${requestedSource}" unavailable, playing without distortion (${reason})`;
   console.warn(`[DistortionSourceFallback] ${detail}`);
@@ -219,7 +221,7 @@ export function logDistortionSourceFallback(
     engineDegradationStore.report({
       id: issueId,
       subsystem: 'distortion',
-      category: 'wasm',
+      category,
       message: `Distortion is off: the ${requestedSource} distortion is unavailable`,
       reason: detail,
       status: 'active',

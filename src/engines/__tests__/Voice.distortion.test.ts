@@ -14,7 +14,8 @@ import { distortionSourceIssueId, DEFAULT_DISTORTION_DRIVE } from '../backends/d
 import { setWamDistortion, type WamDistortion, type WamDistortionNode } from '../WamDistortion';
 import { setRustDistortion } from '../RustDistortion';
 import { setDwgsDistortion } from '../DwgsDistortion';
-import type { StagedDistortionSource } from '../backends/distortionSource';
+import { setGpuDistortion } from '../distortionStages';
+import type { ActiveDistortionSource } from '../backends/distortionSource';
 import { engineDegradationStore } from '../../stores/engineDegradationStore';
 import type { SynthParams } from '../../types';
 import {
@@ -35,14 +36,16 @@ afterEach(() => {
     setWamDistortion(null);
     setRustDistortion(null);
     setDwgsDistortion(null);
+    setGpuDistortion(null);
     engineDegradationStore.clear(distortionSourceIssueId('wam'));
     engineDegradationStore.clear(distortionSourceIssueId('rust'));
     engineDegradationStore.clear(distortionSourceIssueId('dwgs'));
+    engineDegradationStore.clear(distortionSourceIssueId('webgpu'));
 });
 
 function makeDistortion(
     opts: { unavailable?: string | null; acquireFails?: boolean } = {},
-    source: StagedDistortionSource = 'wam',
+    source: ActiveDistortionSource = 'wam',
 ) {
     const made: Array<{ input: MockNode; output: MockNode; set: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> }> = [];
     const node = { name: `${source}distortion`, connect: vi.fn(), disconnect: vi.fn() } as MockNode;
@@ -61,6 +64,7 @@ function makeDistortion(
     };
     if (source === 'rust') setRustDistortion(stage as unknown as Parameters<typeof setRustDistortion>[0]);
     else if (source === 'dwgs') setDwgsDistortion(stage as unknown as Parameters<typeof setDwgsDistortion>[0]);
+    else if (source === 'webgpu') setGpuDistortion(stage as unknown as Parameters<typeof setGpuDistortion>[0]);
     else setWamDistortion(stage as unknown as WamDistortion);
     return { stage, made, node };
 }
@@ -298,6 +302,68 @@ describe('distortionSource: dwgs', () => {
         expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'DWGS', subsystem: 'distortion' });
         expect(issue!.reason).toContain('dwgs_osc.wasm fetch HTTP 404');
         expect(engineDegradationStore.getIssue(distortionSourceIssueId('rust'))).toBeUndefined();
+    });
+});
+
+describe('distortionSource: webgpu', () => {
+    it('routes bus → GPU table distortion → envelope gain with the same knobs, and never asks a wasm stage', () => {
+        const wam = makeDistortion({}, 'wam');
+        const rust = makeDistortion({}, 'rust');
+        const dwgs = makeDistortion({}, 'dwgs');
+        const gpu = makeDistortion({}, 'webgpu');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'webgpu', distortionDrive: 0.35, distortionMix: 0.75 }), 'C4', 3);
+
+        expect(gpu.stage.acquire).toHaveBeenCalledTimes(1);
+        for (const other of [wam, rust, dwgs]) expect(other.stage.acquire).not.toHaveBeenCalled();
+        expect(g.distBus().disconnect).toHaveBeenCalledWith(g.envGain());
+        expect(g.distBus().connect).toHaveBeenCalledWith(gpu.node);
+        expect(gpu.node.connect).toHaveBeenCalledWith(g.envGain());
+        expect(gpu.made[0].set).toHaveBeenCalledWith(3, { drive: 0.35, mix: 0.75 });
+    });
+
+    it('is selectable after any host and any filter source, the WebGPU filter included', () => {
+        for (const waveform of ['wam-saw', 'rust-saw', 'wgsl-saw', 'sawtooth'] as const) {
+            for (const filterSource of ['native', 'wam', 'webgpu'] as const) {
+                if (filterSource === 'wam') makeWamFilter();
+                const gpu = makeDistortion({}, 'webgpu');
+                const { g, v } = voice();
+                v.startNote(note({ waveform, filterSource, distortionSource: 'webgpu' }), 'C4', 0);
+                expect(gpu.node.connect, `${waveform} / ${filterSource}`).toHaveBeenCalledWith(g.envGain());
+            }
+        }
+    });
+
+    it('a part that switches to or from the table source swaps nodes with the wasm stages', () => {
+        const dwgs = makeDistortion({}, 'dwgs');
+        const gpu = makeDistortion({}, 'webgpu');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'dwgs' }), 'C4', 0);
+        v.startNote(note({ distortionSource: 'webgpu' }), 'D4', 1);
+        expect(dwgs.made[0].release).toHaveBeenCalledTimes(1);
+        expect(g.distBus().connect).toHaveBeenLastCalledWith(gpu.node);
+        v.startNote(note({ distortionSource: 'none' }), 'E4', 2);
+        expect(gpu.made[0].release).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports under its own issue id and label, as a GPU degradation, while the bake is not there', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        makeDistortion({ unavailable: 'the GPU distortion table is still baking' }, 'webgpu');
+        const { g, v } = voice();
+        v.startNote(note({ distortionSource: 'webgpu' }), 'C4', 0);
+
+        expect(g.distBus().disconnect).not.toHaveBeenCalled(); // plays undistorted
+        const issue = engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'));
+        expect(issue).toMatchObject({ status: 'active', activeBackend: 'none', requestedBackend: 'WebGPU', subsystem: 'distortion', category: 'gpu' });
+        expect(issue!.reason).toContain('still baking');
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('dwgs'))).toBeUndefined();
+    });
+
+    it('says so when the engine was never initialised', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { v } = voice();
+        v.startNote(note({ distortionSource: 'webgpu' }), 'C4', 0);
+        expect(engineDegradationStore.getIssue(distortionSourceIssueId('webgpu'))?.reason).toContain('audio engine not initialized');
     });
 });
 

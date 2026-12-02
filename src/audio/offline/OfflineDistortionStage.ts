@@ -1,4 +1,4 @@
-// The wasm distortions, offline (#1663): the "WASM OSC", "Rust" and "DWGS" sources.
+// The distortions, offline (#1663): the "WASM OSC", "Rust", "DWGS" and "WebGPU" sources.
 //
 // Live, a note whose part selects `distortionSource: 'wam'`, `'rust'` or `'dwgs'` runs through
 // one AudioWorkletNode of that kernel, between the filter and the envelope
@@ -10,18 +10,25 @@
 // input) — for every source. (The DWGS kernel's DC blocker depends on the rate, so
 // its kernel is configured at the bounce's rate, as the live one is at the context's.)
 //
+// The "WebGPU" source has no module: its kernel is the GPU-baked table the live
+// `WaveShaperNode` plays, read with the interpolation that node uses. A bounce can
+// wait for the GPU (the realtime path never does), so it asks the bake to finish first.
+//
 // Anything it cannot do returns null with the reason reported once (console,
 // telemetry, degradation store): the note then renders undistorted, said out loud.
 
 import type { SynthParams } from '@/types/synth';
-import { getDistortionStage } from '@/engines/distortionStages';
+import { getDistortionStage, getGpuDistortion } from '@/engines/distortionStages';
 import {
     DISTORTION_SOURCE_LABELS,
     distortionKnobs,
     distortionSourceIssueId,
+    isTableDistortionSource,
     resolveDistortionSource,
+    type ActiveDistortionSource,
     type StagedDistortionSource,
 } from '@/engines/backends/distortionSource';
+import { mixDistortion, readDistortionTable } from '@/engines/backends/gpuDistortion';
 import { logDistortionSourceFallback } from '@/utils/engineTelemetry';
 import { WAM_FILTER_ABI_VERSION } from '@/audio-worklets/wamFilter';
 import { hasWamDistortionApi } from '@/audio-worklets/wamDistortion';
@@ -52,6 +59,35 @@ export function createDistortionKernel(
         case 'dwgs': return createDwgsDistortionKernel(module, sampleRate);
         default: return createWamDistortionKernel(module);
     }
+}
+
+/**
+ * The GPU-baked table as a kernel: `tableForDrive` picks the curve a drive selects,
+ * and each sample is read the way a `WaveShaperNode` (oversample 'none') reads it, then
+ * mixed with the dry sample as the live dry / wet gains do. No state, so no priming.
+ */
+export function createTableDistortionKernel(tableForDrive: (drive: number) => Float32Array | null): OfflineDistortionKernel {
+    let table: Float32Array | null = null;
+    let mix = 1;
+    return {
+        maxFrames: RENDER_QUANTUM,
+        configure(drive, nextMix) {
+            const next = tableForDrive(drive);
+            if (!next) return false;
+            table = next;
+            mix = nextMix;
+            return true;
+        },
+        process(input, output, offset, frames) {
+            const t = table;
+            for (let i = offset; i < offset + frames; i++) {
+                const x = input[i];
+                // A stray NaN must not poison the signal path (the wasm kernels zero it too).
+                const dry = Number.isFinite(x) ? x : 0;
+                output[i] = t ? mixDistortion(dry, readDistortionTable(t, dry), mix) : dry;
+            }
+        },
+    };
 }
 
 /** `dwgs-distortion-processor.ts`'s kernel setup: the `ddst_*` exports, shaped in place, configured at `sampleRate`. */
@@ -114,7 +150,7 @@ function createWamDistortionKernel(module: WebAssembly.Module): OfflineDistortio
 /** Reasons already reported this session: a bounce renders per hit, so say each once. */
 const reported = new Set<string>();
 
-function fallback(source: StagedDistortionSource, reason: string): null {
+function fallback(source: ActiveDistortionSource, reason: string): null {
     const key = `${source}:${reason}`;
     if (!reported.has(key)) {
         reported.add(key);
@@ -122,6 +158,7 @@ function fallback(source: StagedDistortionSource, reason: string): null {
             DISTORTION_SOURCE_LABELS[source],
             `${reason} (offline render)`,
             distortionSourceIssueId(source),
+            isTableDistortionSource(source) ? 'gpu' : 'wasm',
         );
     }
     return null;
@@ -143,6 +180,7 @@ export async function acquireOfflineDistortionKernel(
 ): Promise<OfflineDistortionKernel | null> {
     const source = resolveDistortionSource(params.distortionSource);
     if (source === 'none') return null;
+    if (isTableDistortionSource(source)) return acquireTableKernel(source);
     const stage = getDistortionStage(source);
     if (!stage) return fallback(source, 'audio engine not initialized');
     let loaded;
@@ -157,6 +195,20 @@ export async function acquireOfflineDistortionKernel(
     } catch (e) {
         return fallback(source, e instanceof Error ? e.message : String(e));
     }
+}
+
+/** The GPU table's kernel: waits for the bake, then reads its curves; null (reported once) when the GPU cannot provide them. */
+async function acquireTableKernel(source: ActiveDistortionSource): Promise<OfflineDistortionKernel | null> {
+    const gpu = getGpuDistortion();
+    if (!gpu) return fallback(source, 'audio engine not initialized');
+    let reason: string | null;
+    try {
+        reason = await gpu.whenReady();
+    } catch (e) {
+        reason = `the GPU bake threw: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    if (reason) return fallback(source, reason);
+    return createTableDistortionKernel((drive) => gpu.tableForDrive(drive));
 }
 
 /** Shape one bounced note's post-filter samples through `kernel`, as the live stage would. */

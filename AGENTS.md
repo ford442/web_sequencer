@@ -392,6 +392,15 @@ Their exports are declared once, in `emscripten/wasm_export_manifest.json`.
   blocker). A change to the `ddst_*` surface needs the manifest, `src/audio-worklets/dwgsDistortion.ts`
   and the fixture updated together; `dwgsDistortion.realWasm.test.ts` is the integration test.
 - See `docs/wasm/BUILD_NOTES.md#dwgs-osc`, `#dwgs-filter` and `#dwgs-distortion`.
+- **WebGPU distortion (#1663)**: `distortionSource: 'webgpu'` is NOT a worklet stage either — the
+  GPU bakes one `sin(π/2·tanh(g·x))` transfer curve per DRIVE step (101 × 4097, one dispatch,
+  `src/engines/WebGpuDistortion.ts`; `backends/gpuDistortion.ts` is the f64 mirror) and a voice
+  plays it through a native `WaveShaperNode` with dry / wet gains for MIX. It has its own slot
+  (`getGpuDistortion`), not a `getDistortionStage` entry: `StagedDistortionSource` excludes it.
+  No native fallback exists, so a bake that is missing or failed plays undistorted and says so.
+  The WGSL carries its own `sin` (the built-in is allowed 2⁻¹¹ error); run
+  `node tools/measure_gpu_distortion.mjs` (real adapter) after touching the shader.
+  See `docs/wasm/BUILD_NOTES.md#webgpu-distortion`.
 - **WebGPU filter (#1675)**: `filterSource: 'webgpu'` is NOT a worklet stage (a GPU cannot run in
   the audio thread) — it folds the RBJ response into every harmonic of the `wgsl-*` additive
   kernel (`WebGpuOscillator`, two passes; `gpuFilter.ts` is the f64 mirror) and the voice loops

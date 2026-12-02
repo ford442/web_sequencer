@@ -1388,7 +1388,7 @@ through `renderSynthToBuffer`), the selector and the request hook.
 
 ### The post-filter distortion: a soft-clip waveshaper after the filter, selectable apart from both (#1663)
 
-`SynthParams.distortionSource` (`none` | `wam` | `rust` | `dwgs`, with `distortionDrive` / `distortionMix`)
+`SynthParams.distortionSource` (`none` | `wam` | `rust` | `dwgs` | `webgpu`, with `distortionDrive` / `distortionMix`)
 picks whose waveshaper distorts a voice **after** its filter. It is independent of the oscillator
 engine and of the filter source: every filter's output joins one bus in `Voice`
 (`VoiceDistortion`), and that bus feeds the envelope gain directly (`none`) or through the chosen
@@ -1428,7 +1428,8 @@ source's worklet node. The policy (ids, labels, validation) is `engines/backends
   the notice. A voice whose part switches source hands the old stage its node back first.
 - **Bounces** run the same compiled module over the note's post-filter samples on the bounce thread
   (`audio/offline/OfflineDistortionStage.ts`, the kernel chosen by source): offline == the live
-  processor bit for bit, for every source.
+  processor bit for bit, for every wasm source (the WebGPU table: the same table and interpolation,
+  [below](#webgpu-distortion)).
 
 <a id="dwgs-distortion"></a>
 
@@ -1468,6 +1469,58 @@ pair sitting off-centre:
   Padé curve cannot make, the blocker, every DWGS wave in one instance, chopping, ramps, refusals,
   the processor and offline == live bit for bit); unit tests for the bridge, `Voice` routing, the
   panel, the offline stage and the hermetic fixture.
+
+<a id="webgpu-distortion"></a>
+
+#### The WebGPU distortion: a transfer curve baked on the GPU (#1663)
+
+`distortionSource: 'webgpu'` is the distortion that is not a worklet stage. A GPU cannot run in
+one (same reasons as [`#wgsl-gpu`](#wgsl-gpu): no `navigator.gpu` in a worklet scope, and a
+`mapAsync` readback is asynchronous and jittery), but a waveshaper *is* a table, and rendering
+tables ahead of time is what the GPU is for. So it is a **table source**, like the
+[WebGPU filter](#webgpu-filter): the GPU bakes the transfer curves, the audio graph plays them.
+
+- **Curve.** `wet(x) = sin(π/2 · tanh(g·x)) / sin(π/2 · tanh(g))`, `g = 1 + drive·23` (the WASM OSC /
+  Rust gain law). A soft clip whose shoulder goes flat (zero slope at ±1) instead of approaching
+  it, normalised so a full-scale input leaves at full scale at every drive. Odd-symmetric and
+  monotonic: odd harmonics, no DC, so nothing needs a blocker. `engines/backends/gpuDistortion.ts`
+  is the f64 mirror; `engines/WebGpuDistortionShader.ts` is the WGSL.
+- **Bake.** One compute dispatch writes **101 curves × 4097 samples** (one per 0.01 of DRIVE, the
+  knob's own step; ~1.6 MB), read back into CPU memory by `WebGpuDistortion`. It starts at engine
+  init without blocking boot (~20 ms on SwiftShader). The readback is checked before it is played
+  (finite, within ±1, every curve reaching ∓1 at its ends), so a device that returns zeros is
+  refused instead of looped. Because the bank lives in CPU memory, a lost device does not take it
+  away. The table has an odd length so its middle sample is x = 0 exactly.
+- **The shader carries its own `sin`.** WGSL allows the built-in `sin` an absolute error of 2⁻¹¹; on
+  SwiftShader it measured ~2e-4 against the f64 mirror (−74 dB — small, but a curve that depends on
+  which driver baked it). The angle is always in [0, π/2], where the odd Taylor series to `a¹³` is
+  good to ~6e-8, so the bake agrees with the mirror to ~3e-7 whatever the driver. (The built-in
+  `tanh` was fine and is kept.)
+- **Play.** A voice's node is `input → WaveShaperNode(curve) → wet gain → output` in parallel with
+  `input → dry gain → output`: the baked table is the shaper's own `curve`, MIX is the two gains
+  (`1 − mix` / `mix`, so MIX 0 and 1 are exact), `oversample = 'none'` (no latency to put the wet
+  path out of step with the dry one, and the lookup is one a bounce can reproduce). No per-sample
+  work, no worklet, no pool: a node is cheap and is dropped on release. The curve is a *view*
+  into the bank and is only assigned when DRIVE crosses a step.
+- **Bounce.** `audio/offline/OfflineDistortionStage.ts` reads the same table with the interpolation a
+  `WaveShaperNode` uses (`readDistortionTable`) and the same `(1 − mix)·dry + mix·wet`; unlike the
+  live note it can *wait* for the GPU, so a bounce asks `whenReady()` first (bounded: 10 s).
+  `tools/measure_gpu_distortion.mjs` renders a real `WaveShaperNode` in an `OfflineAudioContext`
+  against the bounce kernel: they agree to ~1e-6.
+- **Never silent.** There is no native shaper to fall back to that sounds like it, so unlike the
+  filter a cold start is *not* hidden: until the bake lands, or when WebGPU is unavailable (no
+  adapter, device lost, bank refused, shader invalid), the note plays undistorted and is reported
+  once per cause under `distortion-source:webgpu` (category `gpu`), resolved when it works again. A
+  failed bake is retried at most every 2 s.
+- **UI.** `DistortionControls` gains a **WebGPU** source; chosen, the panel goes near-black with a
+  glowing neon-cyan border, label text and selected button (the WebGPU panel's cyan, lit).
+- **Tests.** `gpuDistortion.test.ts` (the curve, the grid, table reads, mix, bank validation);
+  `WebGpuDistortion.test.ts` (the bake against a fake device — geometry, validation scope, refusals,
+  retry, dispose — the node wiring, and the shader's reserved-word scan); `Voice.distortion.test.ts`,
+  `OfflineDistortionStage.test.ts`, `DistortionControls.test.tsx`. The kernel itself is checked on a
+  real adapter: `node tools/measure_gpu_distortion.mjs` (set `CHROMIUM_PATH` if Playwright's own
+  Chromium is not installed). Do not name a WGSL identifier a reserved word (`filter`, `target`, ...):
+  a mock cannot see it, the real compile can.
 
 <a id="filter-matrix"></a>
 
