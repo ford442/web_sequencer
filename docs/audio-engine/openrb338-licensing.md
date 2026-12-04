@@ -1,6 +1,6 @@
 # openrb-338: licence decision
 
-Status: **recommendation, awaiting owner sign-off.** Input for #1544, needed before any
+Status: **decision: GPL-3.0-or-later (option B). Owner signed off 2026-12-04.** Input for #1544, needed before any
 substantial openrb-338 porting work lands (the 303 module in
 [openrb338-voice.md](openrb338-voice.md), the PCF low-pass in
 [openrb-lowpass.md](openrb-lowpass.md), the drum engines in
@@ -16,8 +16,8 @@ anyone shipping a commercial build should get a lawyer's read first.*
 | openrb-338 | **GPL-3.0-only**: no "or later", no exception. "Copyright (C) 2026 the OpenRB-338 authors." Pinned at `88a1770c` (see [openrb338/README.md](../../openrb338/README.md)). |
 | What is in this repo | `openrb338/` is a standalone Rust crate with its own `LICENSE`. `tb303.rs`, `tables.rs`, `pcf_lp.rs` are upstream code with modification notices. `voice.rs`, `lowpass.rs`, `ffi.rs`, `resample.rs` are Hyphon's adapter written against that code, so they are a derived work and GPL-3.0-only too. |
 | What is not | The built `openrb338.wasm` is gitignored, not in `public/`, and not part of `build:native`. Only a `HYPHON_OPENRB338=1` build bundles it (#1727). The TypeScript that loads and drives it (`src/audio-worklets/openrb338.ts`, `open303/openrb338LiveVoice.ts`, the loaders) contains no openrb code, but in a flavour build it is part of the combined work. |
-| Hyphon itself | No `LICENSE` file; `package.json` is `"private": true` with no `license` field. Nothing grants outsiders rights to the app today. |
-| Existing copyleft | **Rubber Band** (GPL-2.0-or-later, `rubberband/COPYING`) is built by `build:native` into `public/rubberband.wasm` and loaded by the rubberband / sustain worklets. Its README also says distribution under non-GPL terms, including through the Apple App Store, needs a commercial licence. |
+| Hyphon itself | **GPL-3.0-or-later** (root `LICENSE` + `package.json` `"license"` field). Compatible with Rubber Band and openrb-338. |
+| Existing copyleft | **Rubber Band** (GPL-2.0-or-later, `rubberband/COPYING`) is built by `build:native` into `public/rubberband.wasm` and loaded by the rubberband / sustain worklets. Its README also says distribution under non-GPL terms, including through the Apple App Store, needs a commercial licence. No commercial licence is held. |
 | Permissive code | Open303 / jc303 (MIT), Plaits / stmlib (MIT, listed in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)). All are GPL-3.0-compatible. |
 | Web delivery | Hyphon runs client-side. Serving JS and WASM to a browser **is distribution** of that code. Running it as a hosted service does not avoid the GPL, because the code is copied to every visitor. (Only the AGPL has a network clause; this is not about that.) |
 | Provenance | `tables.rs` and `tb303.rs` follow ReBirth.dll "instruction by instruction" (upstream's own wording). Upstream's GPL covers upstream's authorship. It says nothing about Propellerhead / Reason Studios' rights in the original. Upstream's drum samples are expressly proprietary (see the drums spike). |
@@ -61,8 +61,8 @@ containing the module is a GPL-3.0 work as a whole.
 | Option | Licence effect | Verdict |
 |--------|----------------|---------|
 | **A. Separate optional module, not shipped (today)** | Default build stays free of GPL-3.0-only code. The voices fall back to Stock Open303. | **Keep as the default.** |
-| **B. Separate module, shipped only in a GPL-3.0 build flavour** | The `openrb` flavour (app + module) is GPL-3.0 with source. The default flavour omits the module and is unaffected. | **Recommended for shipping**, once the owner picks a project licence. |
-| **C. Bring-your-own module** | The user builds or downloads `openrb338.wasm` and loads it. Hyphon ships none of it. The loader needs no GPL code. | Lowest-risk way to keep a non-GPL app. The legal line (an app built around a GPL plugin ABI) is less settled than B, so treat it as "probably fine", not "safe". Needs a loader UI. |
+| **B. Separate module, shipped only in a GPL-3.0 build flavour** | The `openrb` flavour (app + module) is GPL-3.0 with source. The default flavour omits the module and is unaffected. | **Chosen.** Ships under the project GPL-3.0-or-later. |
+| **C. Bring-your-own module** | The user builds or downloads `openrb338.wasm` and loads it. Hyphon ships none of it. The loader needs no GPL code. | Not selected. |
 | **D. Merge into `hyphon_native.wasm`** | Whole native binary becomes GPL-3.0-only. | **No.** |
 | **E. Clean-room reimplementation** | Free of the GPL, but cannot be bit-exact by copying, and must be written from hardware behaviour and listening, with nobody who read the openrb source. It would also have to re-prove the numbers against reference renders. | Fallback only, if GPL shipping is ruled out. Not the same as the existing `rebirth-*` coefficient profiles. |
 | **F. Ask upstream for a licence exception / dual licence** | Possible if every contributor agrees. | Worth asking in parallel. It does nothing about the ReBirth provenance question. |
@@ -93,8 +93,8 @@ containing the module is a GPL-3.0 work as a whole.
 
 ## Decision checklist (owner)
 
-- [ ] Hyphon is released under GPL-3.0(-or-later) / keeps another licence (decides B vs C)
-- [ ] A commercial Rubber Band licence is / is not held
+- [x] Hyphon is released under GPL-3.0-or-later (decides option B)
+- [x] A commercial Rubber Band licence is not held
 - [ ] Upstream contacted about the exception and the table provenance
 - [x] `HYPHON_OPENRB338` build flag implemented, with the notices from item 4 (#1727):
       `scripts/openrb338-flavour.mjs` bundles the module and writes `licenses/openrb338-GPL-3.0.txt`
