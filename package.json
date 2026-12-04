@@ -5,6 +5,7 @@
   ],
   "version": "1.0.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "description": "Sequencer-driven Web Audio workstation inspired by the Korg Electribe EA-1 ER-1.",
   "type": "module",
   "scripts": {
