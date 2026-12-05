@@ -8,22 +8,22 @@
 //
 // Port path (chosen): the Rust `Tb303` + its tables are isolated into a small
 // crate and compiled with `cargo build --target wasm32-unknown-unknown` to a
-// **separate, optional** `openrb338.wasm` module. It is NOT linked into
-// hyphon_native.wasm, so the GPL code stays in its own module (see
-// docs/audio-engine/openrb338-voice.md for the license decision).
+// **separate** `openrb338.wasm` module. It is NOT linked into hyphon_native.wasm,
+// so the GPL code stays in its own module.
 //
-// The module is built by `pnpm run build:wasm:openrb338` (openrb338/, opt-in,
-// output gitignored) and verified bit-exact against openrb-338 by
-// `pnpm run verify:openrb338`.
+// The module is built by `pnpm run build:wasm:openrb338` (openrb338/, output
+// gitignored) and verified bit-exact against openrb-338 by
+// `pnpm run verify:openrb338`. Because the project is GPL-3.0-or-later it is
+// bundled into the default dist by the Vite plugin in scripts/openrb338-flavour.mjs.
+// An opt-out remains available via HYPHON_OPENRB338=0.
 //
 // This file is the contract that module must satisfy plus the build-time
-// detection. Only a `HYPHON_OPENRB338=1` build bundles the module
-// (`isOpenrb338ModuleBundled()`); the main thread fetches it on the first
-// openrb voice and posts it to the 303 worklet (`init-openrb338`), which plays
-// it through open303/openrb338LiveVoice.ts. Without it the worklet plays Stock
-// Open303 for these voices and says why (`openrb338-unavailable`). The
-// persisted voice id is kept either way, so a song plays bit-exact in a build
-// that has the module — no migration.
+// detection. `isOpenrb338ModuleBundled()` is true when the module is present.
+// The main thread fetches it on the first openrb voice and posts it to the 303
+// worklet (`init-openrb338`), which plays it through open303/openrb338LiveVoice.ts.
+// Without it the worklet plays Stock Open303 for these voices and says why
+// (`openrb338-unavailable`). The persisted voice id is kept either way, so a
+// song plays bit-exact in a build that has the module — no migration.
 //
 // Worklet-safe: no DOM, no fetch (see src/audio-worklets/tsconfig.json).
 
@@ -53,11 +53,9 @@ export const OPENRB338_SLIDE_ARG = 1;
 export const OPENRB338_ABI_VERSION = 1;
 
 /**
- * Whether this build can load `openrb338.wasm`: a `HYPHON_OPENRB338=1` build
- * (the GPL flavour, which bundles it) or a private build that names it with
- * `VITE_OPENRB338_WASM_URL`. A build-time define (scripts/openrb338-flavour.mjs)
- * that reaches the main thread and every worklet bundle; absent (false) under
- * Vitest unless a test stubs it.
+ * Whether this build can load `openrb338.wasm`. A build-time define
+ * (scripts/openrb338-flavour.mjs) that reaches the main thread and every
+ * worklet bundle; absent (false) under Vitest unless a test stubs it.
  *
  * True only says the module can be fetched. Whether it actually plays is a
  * runtime answer: a fetch, compile or ABI failure still arrives as
@@ -154,6 +152,6 @@ export function supportsOpenrb338(exports: unknown): exports is Openrb338Exports
     }
 }
 
-/** Why the voice cannot play bit-exact: the default build's answer (no module). */
+/** Why the voice cannot play bit-exact when the module is absent. */
 export const OPENRB338_UNAVAILABLE_REASON =
-    'openrb-338 module (GPL-3.0-only, optional) is not bundled in this build — playing Stock Open303';
+    'openrb-338 module is not bundled in this build — playing Stock Open303';
