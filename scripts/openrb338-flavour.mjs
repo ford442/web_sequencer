@@ -1,21 +1,15 @@
 /**
- * The `HYPHON_OPENRB338` build flavour (#1727): the only way `openrb338.wasm`
- * (GPL-3.0-only) gets into a Hyphon bundle.
+ * openrb-338 module bundling.
  *
- *   HYPHON_OPENRB338=1 pnpm run build      # flavour: module + licence + notice in dist/
- *   pnpm run build                         # default: none of them, and check-release-dist enforces it
+ * The project is GPL-3.0-or-later, so the openrb-338 voices (GPL-3.0-only)
+ * ship in the default build. The module is built by `pnpm run build:wasm:openrb338`
+ * and bundled by the Vite plugin below. A private opt-out remains available via
+ * HYPHON_OPENRB338=0 for local experiments that want the stub fallback.
  *
- * Nothing sets the flag by default — not `build`, `build:release`, `deploy`
- * or any CI job — and deploy.py refuses a dist that carries the module.
- * Publishing a flavour build waits on the licence decision
- * (docs/audio-engine/openrb338-licensing.md).
- *
- * With the flag, the Vite plugin below:
- *   - fails the build up front when `openrb338/pkg/openrb338.wasm` is missing;
+ * The plugin:
  *   - resolves `virtual:hyphon-openrb338-wasm` to the module's hashed asset URL
- *     (default build: `null`, so the file is never emitted or fetched);
- *   - sets `__HYPHON_OPENRB338__` to true for the main thread and every worker
- *     and AudioWorklet bundle (`isOpenrb338ModuleBundled()` reads it);
+ *     when enabled;
+ *   - sets `__HYPHON_OPENRB338__` so `isOpenrb338ModuleBundled()` is true;
  *   - writes the GPL-3.0 text and the openrb-338 notice into dist/.
  *
  * Plain JS (types in openrb338-flavour.d.mts) so check-release-dist.mjs and
@@ -25,13 +19,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadEnv } from 'vite';
 
-/** The env var that turns the flavour on. Only the exact value `1` does. */
+/** The env var that can force the module off (`=0`) or on (`=1`). Default is on. */
 export const OPENRB338_FLAVOUR_ENV = 'HYPHON_OPENRB338';
 /** Where `pnpm run build:wasm:openrb338` writes the module (gitignored). */
 export const OPENRB338_PKG_WASM = 'openrb338/pkg/openrb338.wasm';
-/** The GPL-3.0 text in a flavour dist. */
+/** The GPL-3.0 text in a dist that includes the module. */
 export const OPENRB338_DIST_LICENSE = 'licenses/openrb338-GPL-3.0.txt';
-/** Section appended to dist/THIRD_PARTY_NOTICES.md in a flavour dist. */
+/** Section appended to dist/THIRD_PARTY_NOTICES.md when the module ships. */
 export const OPENRB338_NOTICE_SOURCE = 'openrb338/THIRD_PARTY_NOTICE.md';
 /** Heading that marks the openrb-338 notice (check-release-dist looks for it). */
 export const OPENRB338_NOTICE_HEADING = '## openrb-338 — TB-303 voice and PCF low-pass (GPL-3.0-only)';
@@ -40,31 +34,30 @@ export const OPENRB338_VIRTUAL_ID = 'virtual:hyphon-openrb338-wasm';
 /** The build-time define `isOpenrb338ModuleBundled()` reads. */
 export const OPENRB338_DEFINE = '__HYPHON_OPENRB338__';
 
-/** True when `env` asks for the flavour. */
+/** True unless the env explicitly disables the module. */
 export function isOpenrb338Flavour(env = process.env) {
-  return env[OPENRB338_FLAVOUR_ENV] === '1';
+  return env[OPENRB338_FLAVOUR_ENV] !== '0';
 }
 
 /**
- * The flavour this build is, with the module's absolute path when it is on.
- * Throws, with the command to run, when the flavour is on and the module was
- * never built.
+ * Resolve whether the module is included and its absolute path.
+ * Throws when enabled and the module was never built.
  */
 export function resolveOpenrb338Flavour({ env = process.env, root = process.cwd() } = {}) {
   if (!isOpenrb338Flavour(env)) return { enabled: false, wasmPath: null };
   const wasmPath = path.join(root, OPENRB338_PKG_WASM);
   if (!fs.existsSync(wasmPath)) {
     throw new Error(
-      `${OPENRB338_FLAVOUR_ENV}=1 but ${OPENRB338_PKG_WASM} is missing.\n` +
+      `openrb-338 module expected but ${OPENRB338_PKG_WASM} is missing.\n` +
         '  Build it first:  pnpm run build:wasm:openrb338\n' +
-        `  Or unset ${OPENRB338_FLAVOUR_ENV} for the default build (no openrb-338 module).`,
+        `  Or set ${OPENRB338_FLAVOUR_ENV}=0 to omit it.`,
     );
   }
   return { enabled: true, wasmPath };
 }
 
 /**
- * Write the flavour's licence text and notice into `outDir`. Call after
+ * Write the licence text and notice into `outDir`. Call after
  * THIRD_PARTY_NOTICES.md has been copied there.
  */
 export function writeOpenrb338Notices(root, outDir) {
@@ -78,13 +71,13 @@ export function writeOpenrb338Notices(root, outDir) {
 }
 
 /**
- * The Vite plugin. In the default build it only answers the virtual module
- * with `null` and defines the flag false; it never touches openrb338/.
- * Under Vitest the define is left out, so tests can stub the global.
+ * The Vite plugin. Always answers the virtual module; when the module is
+ * enabled it emits the hashed asset and defines the flag true. Under Vitest
+ * the define is left out so tests can stub the global.
  *
  * A private development build that names the module with
- * `VITE_OPENRB338_WASM_URL` (docs/audio-engine/openrb-lowpass.md) also gets
- * the flag, so the voices load it; it bundles nothing and writes no notices.
+ * `VITE_OPENRB338_WASM_URL` also gets the flag, so the voices load it; it
+ * bundles nothing and writes no notices.
  */
 export function hyphonOpenrb338Plugin({ env = process.env, root } = {}) {
   let flavour = { enabled: false, wasmPath: null };
@@ -93,7 +86,7 @@ export function hyphonOpenrb338Plugin({ env = process.env, root } = {}) {
   let isBuild = false;
   const resolvedId = `\0${OPENRB338_VIRTUAL_ID}`;
   return {
-    name: 'hyphon-openrb338-flavour',
+    name: 'hyphon-openrb338',
     config(_config, { command, mode }) {
       isBuild = command === 'build';
       resolvedRoot = root ?? _config.root ?? process.cwd();
