@@ -7,6 +7,7 @@ import { defineConfig, mergeConfig } from 'vitest/config';
 import type { Plugin, ResolvedConfig } from 'vite';
 import unitTestConfig from './vitest.unit.config.ts';
 import { vitestSharedConfig } from './vitest.shared.ts';
+import { hyphonOpenrb338Plugin } from './scripts/openrb338-flavour.mjs';
 
 /**
  * Emits dist/precache-manifest.json — the list of hashed shell files
@@ -148,7 +149,12 @@ function hyphonBuildPrereqsPlugin(): Plugin {
 export default mergeConfig(
   vitestSharedConfig,
   defineConfig({
-    plugins: [hyphonBuildPrereqsPlugin(), hyphonPrecacheManifestPlugin(), hyphonThirdPartyNoticesPlugin()],
+    plugins: [
+      hyphonBuildPrereqsPlugin(),
+      hyphonOpenrb338Plugin(),
+      hyphonPrecacheManifestPlugin(),
+      hyphonThirdPartyNoticesPlugin(),
+    ],
     server: {
       headers: {
         'Cross-Origin-Opener-Policy': 'same-origin',
