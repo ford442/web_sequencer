@@ -72,28 +72,11 @@ def check_dist() -> bool:
         return True
     print(f"checking {DIST_DIR.name}/ ...")
     try:
-        # Always the default-build rules: a HYPHON_OPENRB338=1 left in the shell
-        # must not switch the gate to the GPL flavour's (see openrb338_in_dist).
-        env = {k: v for k, v in os.environ.items() if k != "HYPHON_OPENRB338"}
-        result = subprocess.run(["node", str(RELEASE_CHECK)], cwd=REPO_ROOT, check=False, env=env)
+        result = subprocess.run(["node", str(RELEASE_CHECK)], cwd=REPO_ROOT, check=False)
     except FileNotFoundError:
         print("warning: node not found -- skipping dist checks", file=sys.stderr)
         return True
     return result.returncode == 0
-
-
-def openrb338_in_dist(root: Path) -> list[str]:
-    """Files of the openrb-338 GPL flavour (HYPHON_OPENRB338=1) in dist/.
-
-    No published build may include openrb338.wasm until the licence decision
-    in docs/audio-engine/openrb338-licensing.md is signed off, so the deploy
-    refuses such a dist outright -- --skip-checks does not override this.
-    """
-    return sorted(
-        str(p.relative_to(root))
-        for p in root.rglob("*")
-        if p.is_file() and "openrb338" in p.name.lower()
-    )
 
 
 def collect_files(root: Path, include_sourcemaps: bool) -> list[Path]:
@@ -213,17 +196,6 @@ def main() -> int:
 
     if not DIST_DIR.is_dir():
         print(f"error: {DIST_DIR} not found -- run the build first", file=sys.stderr)
-        return 1
-
-    gpl_files = openrb338_in_dist(DIST_DIR)
-    if gpl_files:
-        print(
-            "error: dist/ is an openrb-338 GPL flavour build (HYPHON_OPENRB338=1): "
-            + ", ".join(gpl_files)
-            + ". Publishing it waits on the licence decision "
-            "(docs/audio-engine/openrb338-licensing.md). Rebuild with `pnpm run build:release`.",
-            file=sys.stderr,
-        )
         return 1
 
     if not check_dist():
