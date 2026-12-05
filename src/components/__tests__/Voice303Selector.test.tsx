@@ -65,7 +65,7 @@ describe('Voice303Selector', () => {
         expect(screen.getByLabelText('Open303 engine family active')).toBeInTheDocument();
     });
 
-    it('lists the openrb-338 voices with a GPL badge and a stock-fallback status (#1537)', () => {
+    it('lists the openrb-338 voices with a GPL badge and a stock-fallback status in a stub build (#1537)', () => {
         const onChange = vi.fn();
         render(<Voice303Selector model="openrb338-vintage" onChange={onChange} />);
         expect(screen.getByLabelText('openrb-338 engine family active')).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe('Voice303Selector', () => {
         expect(onChange).toHaveBeenCalledWith('openrb338-2.0');
     });
 
-    describe('in a build that bundles openrb338.wasm (HYPHON_OPENRB338=1, #1730)', () => {
+    describe('in a build that bundles openrb338.wasm (the default, #1730)', () => {
         beforeEach(() => {
             vi.stubGlobal('__HYPHON_OPENRB338__', true);
             resetOpenrb338Status();

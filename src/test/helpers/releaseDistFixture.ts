@@ -5,7 +5,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { mixBusWasmFixture, type MixBusFixtureVariant } from './mixBusWasmFixture';
@@ -171,6 +171,12 @@ interface DistOptions {
     extraRootFiles?: Record<string, string>;
     /** Ship dist/pyodide/pyodide.js (default true). */
     pyodide?: boolean;
+    /**
+     * Ship the openrb-338 module, its GPL-3.0 text and its notice section, as
+     * the default build does (default true). False is the HYPHON_OPENRB338=0
+     * stub dist.
+     */
+    openrb338?: boolean;
 }
 
 /** Custom section (id 0): ignored by engines, so the module stays valid. */
@@ -197,6 +203,7 @@ export function makeDist({
     omitWorklets = [],
     extraRootFiles = {},
     pyodide = true,
+    openrb338 = true,
 }: DistOptions = {}): string {
     const dir = mkdtempSync(join(tmpdir(), 'hyphon-dist-'));
     FIXTURES.push(dir);
@@ -236,6 +243,7 @@ export function makeDist({
         writeFileSync(join(dir, 'pyodide', 'pyodide.js'), '// fixture\n');
     }
     if (notices) writeFileSync(join(dir, 'THIRD_PARTY_NOTICES.md'), readFileSync(join(ROOT, 'THIRD_PARTY_NOTICES.md'), 'utf8'));
+    if (openrb338) addOpenrb338ToDist(dir, { notice: notices });
     // Glue that declares the same names the map does, so only the binary differs.
     // The single-threaded glue quotes with `'`, as Emscripten emits it.
     const glue = (q: string) =>
@@ -275,12 +283,29 @@ export function makeDist({
     return dir;
 }
 
+/** The parts of the openrb-338 module a dist carries (scripts/openrb338-flavour.mjs). */
+export function addOpenrb338ToDist(
+    dir: string,
+    { wasm = true, license = true, notice = true }: { wasm?: boolean; license?: boolean; notice?: boolean } = {},
+): void {
+    if (wasm) writeFileSync(join(dir, 'assets', 'openrb338-Qw3rTy12.wasm'), wasmExporting(['openrb303_abi_version', 'openrb303_create']));
+    if (license) {
+        mkdirSync(join(dir, 'licenses'), { recursive: true });
+        writeFileSync(join(dir, 'licenses', 'openrb338-GPL-3.0.txt'), readFileSync(join(ROOT, 'openrb338', 'LICENSE'), 'utf8'));
+    }
+    if (notice) {
+        const notices = join(dir, 'THIRD_PARTY_NOTICES.md');
+        const base = existsSync(notices) ? readFileSync(notices, 'utf8') : '# Third-party notices\n';
+        writeFileSync(notices, `${base}\n---\n\n${readFileSync(join(ROOT, 'openrb338', 'THIRD_PARTY_NOTICE.md'), 'utf8')}`);
+    }
+}
+
 export function runCheck(distDir: string, env: Record<string, string | undefined> = {}): { status: number; output: string } {
     try {
         const output = execFileSync('node', [SCRIPT], {
             cwd: ROOT,
             encoding: 'utf8',
-            // The default build unless a test asks for the openrb-338 flavour.
+            // The default build (openrb-338 bundled) unless a test opts out.
             env: { ...process.env, HYPHON_OPENRB338: undefined, ...env, HYPHON_DIST_DIR: distDir },
         });
         return { status: 0, output };

@@ -238,6 +238,8 @@ for sample. The result is the last line of `report.md` and `workletParity` in
 Recorded on the 5 committed fixtures (`test-fixtures/rbs/generated/*.rbs`,
 `--voices openrb338-vintage,openrb338-2.0,stock-open303 --backend ts`,
 44.1 kHz, base commit `635868d`): **10/10 renders bit-exact (max |diff| 0)**.
+Re-run with the module bundled by default (base commit `787f23e`, wasm rebuilt
+from `openrb338/`): **10/10 bit-exact, max |diff| 0**.
 The processor itself (routing, pending-before-ready, the message and record
 paths) is covered against the same reference in
 `src/audio-worklets/__tests__/open303Processor.openrb338.test.ts`.

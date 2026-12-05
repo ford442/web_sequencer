@@ -9,7 +9,7 @@
   "description": "Sequencer-driven Web Audio workstation inspired by the Korg Electribe EA-1 ER-1.",
   "type": "module",
   "scripts": {
-    "dev": "pnpm run build:native && vite",
+    "dev": "pnpm run build:native && pnpm run build:wasm:openrb338 && vite",
     "dev:fast": "pnpm run check:native && vite",
     "build:wasm": "pnpm run build:wasm:oscillators && pnpm run build:wasm:wamfilter && pnpm run build:wasm:freezer && pnpm run build:wasm:audioexport && pnpm run build:wasm:xmexport && pnpm run build:wasm:fft",
     "build:wasm:oscillators": "asc assembly/oscillators.ts -o src/wasm/oscillators.wasm --optimize --converge --optimizeLevel 3 --enable simd --enable bulk-memory --initialMemory 384 --exportRuntime --bindings esm",

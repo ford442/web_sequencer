@@ -239,7 +239,8 @@ jobs:
       - name: Release dist gate (bundle budgets + worklet invariants)
         # Same check build:release runs; without it here, dist regressions only
         # ever turned the Playwright E2E badge red.
-        run: pnpm run vendor:pyodide && pnpm run build:web && node scripts/write-native-manifest.mjs --out dist/native-artifacts.json && node scripts/check-release-dist.mjs
+        # openrb338.wasm is bundled by default (GPL-3.0-or-later); `vite build` fails without it.
+        run: pnpm run build:wasm:openrb338 && pnpm run vendor:pyodide && pnpm run build:web && node scripts/write-native-manifest.mjs --out dist/native-artifacts.json && node scripts/check-release-dist.mjs
 
       - name: Bundle report (budget headroom, report only)
         # Never fails the job - the gate is check-release-dist.mjs above. This

@@ -1,18 +1,22 @@
 # openrb-338 TB-303 voice (Vintage / 2.0)
 
-Status: **wired in; plays bit-exact in the `HYPHON_OPENRB338=1` build
-flavour, stub (Stock Open303) in the default build** (#1725). The two voices
-are in the 303 voice selector, persist in songs and can be set by RBS import.
+Status: **shipped: bundled in the default build, plays bit-exact live; the
+offline 303 render uses the same module** (#1725). The two voices are in the
+303 voice selector, persist in songs and can be set by RBS import.
 [`openrb338/`](../../openrb338/README.md) is a standalone GPL-3.0-only crate
 that builds a 45 KB `openrb338.wasm` with no imports, matching openrb-338 bit
-for bit at 44.1 kHz ([Verification](#verification)). A build made with
-`HYPHON_OPENRB338=1` bundles it; the main thread loads it on the first openrb
-voice and the 303 worklet plays it, live output equal to the reference render
-bit for bit at a 44.1 kHz context. The default build does not contain it, and
-the voices there play **Stock Open303**. **No published build may include the
-module** until the licence decision in
-[openrb338-licensing.md](openrb338-licensing.md) is signed off (#1726);
-`deploy.py` refuses a flavour dist.
+for bit at 44.1 kHz ([Verification](#verification)). Hyphon is
+GPL-3.0-or-later, so the default build bundles it
+([openrb338-licensing.md](openrb338-licensing.md), signed off 2026-12-04). The
+main thread loads it on the first openrb voice and the 303 worklet plays it,
+live output equal to the reference render bit for bit at a 44.1 kHz context.
+A stub build (`HYPHON_OPENRB338=0`) leaves it out, and the voices there play
+**Stock Open303**, as they do when the module fails to load at runtime.
+
+Open gaps: the stem / WAV export renders the 303 parts with the generic
+per-hit synth for **every** 303 voice (it ignores `model303`), so it matches
+neither openrb nor any other voice bit for bit; and the owner listening check
+below is still to do.
 
 openrb-338 is a bit-exact reimplementation
 of the ReBirth 2.01 TB-303, written in Rust, covering both of ReBirth's sound
@@ -33,7 +37,7 @@ voice.
 In `Voice303Selector`, the family uses a rose theme and an **OPENRB** badge.
 Each button carries a **GPL** pill, which reads **GPL · stub** while the
 module is missing. While one of these voices is active and the module is
-missing, the selector also shows a status line: in the default build
+missing, the selector also shows a status line: in a stub build
 *"openrb-338 module not bundled · plays Stock Open303 · song keeps this voice"*;
 in a build that has the module but failed to load it at runtime (fetch,
 compile, ABI), *"openrb-338 module failed to load · … (reason)"*. The runtime
@@ -75,16 +79,18 @@ How it plugs in:
    (`Openrb338Exports`: `openrb303_create(sampleRate, mode)`, `set_mode`,
    `set_param`, `note_on`, `note_off`, `all_notes_off`, `buffer`, `render`,
    and `abi_version` = `OPENRB338_ABI_VERSION`).
-2. **Build**: its own script, opt-in (e.g. `build:wasm:openrb338`). It is not
-   part of `build:native` until the licence decision says it ships. Its
+2. **Build**: its own script, `build:wasm:openrb338`, run by `build:release`,
+   `build:release:changed` and `dev` (not part of `build:native`). Its
    source stays in its own directory with its own `LICENSE` (GPL-3.0). This is
    a separate world under the "Four Worlds" rule (AGENTS.md), as `rust-audio/`
    (the `rust-*` voices, #1664) is.
-3. **Build flavour** (#1727): `HYPHON_OPENRB338=1` (scripts/openrb338-flavour.mjs)
+3. **Bundling** (#1727): the Vite plugin in scripts/openrb338-flavour.mjs
    emits `openrb338/pkg/openrb338.wasm` as a hashed asset, defines
    `__HYPHON_OPENRB338__` for the main thread and every worklet bundle, and
-   writes the GPL-3.0 text and the notice into `dist/`. Unset in every default
-   script. `pnpm run build:release:openrb338` builds the module and the flavour.
+   writes the GPL-3.0 text and the notice into `dist/`. On by default;
+   `HYPHON_OPENRB338=0` makes a stub build. `vite build` fails, with the
+   command to run, when the module was never built; the dev server warns and
+   runs the stub, and Vitest never needs it.
 4. **Load** (#1728): `Openrb338ModuleLink` (`src/engines/`) fetches and compiles
    the module once per page through `src/audio/openrb/openrbModule.ts` (shared
    with the low-pass), only when a part first selects an openrb voice, and
@@ -366,12 +372,12 @@ and is not allowed, the options, and the recommended strategy. In short:
   from it. A build that contains `openrb338.wasm` can only be conveyed under GPL-3.0 terms,
   with source. The separate `.wasm` file does not exempt the JS/TS that drives it.
 - Hyphon already ships Rubber Band (GPL-2.0-or-later), so a GPL-3.0 app licence is the
-  consistent choice. The owner decides it, and nothing publishes the module before then.
-- The module stays out of `hyphon_native.wasm` and out of `build:native`. Only the
-  `HYPHON_OPENRB338=1` flavour bundles it; the default build does not, and its voices play
-  Stock Open303. `check-release-dist.mjs` fails a default dist that contains the module,
-  its licence or its notice, and a flavour dist that lacks any of them.
-- The flavour ships the notice (`openrb338/THIRD_PARTY_NOTICE.md`, appended to
+  consistent choice. The owner chose GPL-3.0-or-later on 2026-12-04.
+- The module stays out of `hyphon_native.wasm` and out of `build:native`. The default build
+  bundles it; a `HYPHON_OPENRB338=0` stub build does not, and its voices play Stock Open303.
+  `check-release-dist.mjs` fails a default dist that lacks exactly one copy of the module,
+  its licence or its notice, and a stub dist that contains any of them.
+- The default build ships the notice (`openrb338/THIRD_PARTY_NOTICE.md`, appended to
   `THIRD_PARTY_NOTICES.md`), the licence text (`licenses/openrb338-GPL-3.0.txt`) and the
   corresponding-source pointer.
 
@@ -422,9 +428,10 @@ note; real module: live output equals the reference render bit for bit at
 - [ ] Send rest steps from RBS-imported patterns (divergence 2).
 - [x] `isOpenrb338ModuleBundled()` is a build define (#1727 / #1730).
 - [x] Offline render (`render303Offline*`) through the same module.
-- [x] Bundling and notices behind `HYPHON_OPENRB338=1` (#1727).
-- [ ] Licence decision signed off (#1726, [openrb338-licensing.md](openrb338-licensing.md)); until then no published build includes the module.
-- [ ] Owner listening check on the flavour build (a person, not CI).
+- [x] Bundling and notices (#1727); on by default, `HYPHON_OPENRB338=0` for a stub build.
+- [x] Licence decision signed off (#1726, [openrb338-licensing.md](openrb338-licensing.md)): GPL-3.0-or-later, bundled by default.
+- [ ] Stem / WAV export through the selected 303 voice (today it ignores `model303` for every voice).
+- [ ] Owner listening check on the default build (a person, not CI).
 - [x] A/B harness against the current voices on RBS patterns (#1543):
       `pnpm run compare:303`, results and priority in
       [303-voice-comparison.md](303-voice-comparison.md). On three real songs

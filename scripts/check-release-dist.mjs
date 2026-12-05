@@ -8,7 +8,7 @@
  *   node scripts/check-release-dist.mjs
  *   HYPHON_SOURCEMAP=1 node scripts/check-release-dist.mjs   # allow .map
  *   HYPHON_DIST_DIR=/tmp/bundle node scripts/check-release-dist.mjs   # check a fixture
- *   HYPHON_OPENRB338=1 node scripts/check-release-dist.mjs   # the openrb-338 GPL flavour
+ *   HYPHON_OPENRB338=0 node scripts/check-release-dist.mjs   # a stub build without openrb-338
  */
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -206,11 +206,11 @@ if (!fs.existsSync(path.join(distDir, 'pyodide', 'pyodide.js'))) {
   }
 }
 
-// openrb-338 (GPL-3.0-only, #1727): only a HYPHON_OPENRB338=1 build may carry
-// openrb338.wasm, and that build must carry its licence and notice. The default
-// dist must carry none of it — not the module under any file name, not the
-// licence text, not the notice. The flavour is decided by the same env var the
-// build read, so `HYPHON_OPENRB338=1 pnpm run build` checks itself in flavour mode.
+// openrb-338 (GPL-3.0-only, #1727): the project is GPL-3.0-or-later, so the
+// default build bundles openrb338.wasm and must carry exactly one copy plus its
+// licence and notice. A HYPHON_OPENRB338=0 stub build must carry none of it —
+// not the module under any file name, not the licence text, not the notice.
+// The mode is decided by the same env var the build read.
 {
   const flavour = isOpenrb338Flavour();
   const failures = [];
@@ -232,19 +232,19 @@ if (!fs.existsSync(path.join(distDir, 'pyodide', 'pyodide.js'))) {
   const hasNotice = notices.includes(OPENRB338_NOTICE_HEADING);
   if (flavour) {
     if (openrbWasm.length !== 1) {
-      failures.push(`expected exactly one openrb338 wasm in the flavour dist, found ${openrbWasm.length}${openrbWasm.length ? `: ${openrbWasm.join(', ')}` : ''}`);
+      failures.push(`expected exactly one openrb338 wasm in the dist, found ${openrbWasm.length}${openrbWasm.length ? `: ${openrbWasm.join(', ')}` : ''}`);
     }
     if (!fs.existsSync(licensePath) || !/GNU GENERAL PUBLIC LICENSE[\s\S]*Version 3/.test(fs.readFileSync(licensePath, 'utf8'))) {
       failures.push(`${OPENRB338_DIST_LICENSE} (the GPL-3.0 text) is missing`);
     }
     if (!hasNotice) failures.push('THIRD_PARTY_NOTICES.md lacks the openrb-338 section');
   } else {
-    if (openrbWasm.length) failures.push(`the default dist contains the openrb-338 module: ${openrbWasm.join(', ')}`);
-    if (fs.existsSync(licensePath)) failures.push(`the default dist contains ${OPENRB338_DIST_LICENSE}`);
-    if (hasNotice) failures.push('the default dist\'s THIRD_PARTY_NOTICES.md carries the openrb-338 section');
+    if (openrbWasm.length) failures.push(`the stub dist contains the openrb-338 module: ${openrbWasm.join(', ')}`);
+    if (fs.existsSync(licensePath)) failures.push(`the stub dist contains ${OPENRB338_DIST_LICENSE}`);
+    if (hasNotice) failures.push('the stub dist\'s THIRD_PARTY_NOTICES.md carries the openrb-338 section');
   }
   if (failures.length) {
-    console.error(`[check-release-dist] openrb-338 ${flavour ? 'flavour (HYPHON_OPENRB338=1)' : 'default build'}:`);
+    console.error(`[check-release-dist] openrb-338 ${flavour ? 'default build' : 'stub build (HYPHON_OPENRB338=0)'}:`);
     for (const f of failures) console.error(`  ${f}`);
     console.error('  See docs/audio-engine/openrb338-licensing.md and scripts/openrb338-flavour.mjs.');
     process.exit(1);

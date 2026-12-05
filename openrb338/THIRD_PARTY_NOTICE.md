@@ -1,8 +1,8 @@
 ## openrb-338 — TB-303 voice and PCF low-pass (GPL-3.0-only)
 
-This section is appended to `THIRD_PARTY_NOTICES.md` only in a build made with
-`HYPHON_OPENRB338=1` (the openrb flavour). The default build does not contain
-this module.
+This section is appended to `THIRD_PARTY_NOTICES.md` in every build that
+contains this module, which is the default build. A stub build made with
+`HYPHON_OPENRB338=0` does not contain it.
 
 - **Used by:** the `openrb338-vintage` and `openrb338-2.0` 303 voices and the
   patch bay's openrb low-pass mode, as the separate module `openrb338.wasm`.
@@ -22,5 +22,4 @@ as a GPL-3.0 work as a whole (see `docs/audio-engine/openrb338-licensing.md`
 in the Hyphon source). The complete corresponding source for this build is the
 Hyphon source tree at the commit it was built from, including `openrb338/`;
 the release that carries this build links to it. Rebuild the module with
-`pnpm run build:wasm:openrb338` and the bundle with
-`HYPHON_OPENRB338=1 pnpm run build`.
+`pnpm run build:wasm:openrb338` and the bundle with `pnpm run build`.
