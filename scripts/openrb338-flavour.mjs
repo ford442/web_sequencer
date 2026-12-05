@@ -7,6 +7,8 @@
  * HYPHON_OPENRB338=0 for local experiments that want the stub fallback.
  *
  * The plugin:
+ *   - fails `vite build` up front when `openrb338/pkg/openrb338.wasm` is missing
+ *     (the dev server warns and runs the stub instead; Vitest never needs it);
  *   - resolves `virtual:hyphon-openrb338-wasm` to the module's hashed asset URL
  *     when enabled;
  *   - sets `__HYPHON_OPENRB338__` so `isOpenrb338ModuleBundled()` is true;
@@ -90,8 +92,18 @@ export function hyphonOpenrb338Plugin({ env = process.env, root } = {}) {
     config(_config, { command, mode }) {
       isBuild = command === 'build';
       resolvedRoot = root ?? _config.root ?? process.cwd();
-      flavour = resolveOpenrb338Flavour({ env, root: resolvedRoot });
+      // Vitest never bundles the module (tests stub the define), so it must not
+      // need it built: a fresh checkout runs `pnpm test` without cargo.
       if (env.VITEST) return undefined;
+      try {
+        flavour = resolveOpenrb338Flavour({ env, root: resolvedRoot });
+      } catch (e) {
+        // A release build must carry the module: fail with the command to run.
+        if (isBuild) throw e;
+        // The dev server plays the stub instead (stock Open303, reported).
+        console.warn(`[hyphon-openrb338] ${e instanceof Error ? e.message : String(e)}\n  The dev server runs without it: openrb voices fall back to Stock Open303.`);
+        flavour = { enabled: false, wasmPath: null };
+      }
       const devUrl = (env.VITE_OPENRB338_WASM_URL ?? loadEnv(mode, resolvedRoot, 'VITE_').VITE_OPENRB338_WASM_URL ?? '').trim();
       return { define: { [OPENRB338_DEFINE]: JSON.stringify(flavour.enabled || devUrl.length > 0) } };
     },

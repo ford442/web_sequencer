@@ -1,9 +1,10 @@
 /**
  * Main-thread host for the patch bay's openrb low-pass mode.
  *
- * openrb338.wasm is GPL-3.0-only and opt-in: only the `HYPHON_OPENRB338=1`
- * flavour bundles it, and a private build can name it with
- * `VITE_OPENRB338_WASM_URL` (openrbModule.ts). Without either — the default —
+ * openrb338.wasm is GPL-3.0-only and bundled by default (Hyphon is
+ * GPL-3.0-or-later); a private build can name another copy with
+ * `VITE_OPENRB338_WASM_URL` (openrbModule.ts). Without either — a
+ * `HYPHON_OPENRB338=0` stub build —
  * `createOpenrbLowpassProvider` resolves to `null`, the compiler keeps every
  * low-pass node on its RBJ biquad, and the patch bay says why. The same
  * bundled module enables the openrb 303 voices.
