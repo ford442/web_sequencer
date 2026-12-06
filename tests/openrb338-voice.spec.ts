@@ -5,16 +5,17 @@ import { initializeHyphonAudio, openRackModule, select303Voice } from './helpers
  * E2E: the openrb-338 303 voices in both builds (#1730).
  *
  * Run against the dist the same env built:
- *   - default (`pnpm run build`): the voice is a stub — stock fallback, a
- *     fallback report, and not one request for openrb338.wasm;
- *   - flavour (`HYPHON_OPENRB338=1 pnpm run build`, i.e.
- *     `pnpm run build:release:openrb338`, then this spec with the same env):
- *     the module loads once and the voice plays it, with no fallback report.
+ *   - default (`pnpm run build`; openrb-338 is bundled, the project being
+ *     GPL-3.0-or-later): the module loads once and the voice plays it, with
+ *     no fallback report;
+ *   - stub (`HYPHON_OPENRB338=0 pnpm run build`, then this spec with the same
+ *     env): stock fallback, a fallback report, and not one request for
+ *     openrb338.wasm.
  *
  * Boots with `chassis=off` like every rack spec (initializeHyphonAudio).
  */
 
-const FLAVOUR = process.env.HYPHON_OPENRB338 === '1';
+const BUNDLED = process.env.HYPHON_OPENRB338 !== '0';
 const MODULE_REQUEST = /openrb338[^/]*\.wasm(\?|$)/;
 
 function watch(page: Page) {
@@ -29,7 +30,7 @@ function watch(page: Page) {
     return { moduleRequests, fallbackReports };
 }
 
-test(`openrb-338 voice on BASS 2 (${FLAVOUR ? 'HYPHON_OPENRB338=1 flavour' : 'default build'})`, async ({ page }) => {
+test(`openrb-338 voice on BASS 2 (${BUNDLED ? 'default build, module bundled' : 'HYPHON_OPENRB338=0 stub build'})`, async ({ page }) => {
     const seen = watch(page);
     await initializeHyphonAudio(page, { allowConsoleNoise: true });
 
@@ -39,7 +40,7 @@ test(`openrb-338 voice on BASS 2 (${FLAVOUR ? 'HYPHON_OPENRB338=1 flavour' : 'de
     await expect(voiceGroup.getByRole('button', { name: /Select openrb-338 2\.0 voice/i })).toHaveAttribute('aria-pressed', 'true');
     await expect(voiceGroup.getByLabel('openrb-338 engine family active')).toBeVisible();
 
-    if (FLAVOUR) {
+    if (BUNDLED) {
         await expect.poll(() => seen.moduleRequests.length).toBe(1);
         // The module is in: plain GPL pills, no stub line, no fallback report.
         await expect(voiceGroup.getByText('GPL', { exact: true })).toHaveCount(2);

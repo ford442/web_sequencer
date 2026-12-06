@@ -3,8 +3,8 @@
  * the same `openrb338.wasm` the live worklet plays, so a render at 44.1 kHz
  * is the live voice's output for the same notes, bit for bit.
  *
- * The module is optional (GPL-3.0-only, only in a `HYPHON_OPENRB338=1` build
- * or a private dev build). Without it — or when it fails to load — callers
+ * The module is bundled by default (GPL-3.0-only; absent from a
+ * `HYPHON_OPENRB338=0` stub build). Without it — or when it fails to load — callers
  * render Stock Open303, which is what the live part plays in that case too.
  *
  * The step pattern becomes an event script with the semantics of

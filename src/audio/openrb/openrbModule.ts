@@ -11,9 +11,9 @@
  * Where the URL comes from:
  *   1. `VITE_OPENRB338_WASM_URL` — a private development build that serves a
  *      locally built `openrb338/pkg/openrb338.wasm` (e.g. from `/@fs/...`);
- *   2. the `HYPHON_OPENRB338=1` flavour's bundled asset
+ *   2. the bundled asset, in the default build
  *      (`virtual:hyphon-openrb338-wasm`, scripts/openrb338-flavour.mjs);
- *   3. neither — the default build: no URL, and nothing is ever fetched.
+ *   3. neither — a `HYPHON_OPENRB338=0` stub build: no URL, nothing fetched.
  */
 
 import bundledOpenrb338Url from 'virtual:hyphon-openrb338-wasm';

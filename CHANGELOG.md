@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 303 voices: openrb-338 bundled by default — builds, tests and docs follow (#1725, #1730)
+- **Tests and the dev server no longer need the module built.** With openrb-338 on by default, the Vite plugin threw whenever `openrb338/pkg/openrb338.wasm` was missing, which stopped every Vitest run and `vite preview` on a fresh checkout. Now only `vite build` fails without it (with the command to run); the dev server warns and runs the stub; Vitest never resolves it.
+- **Every bundle builds it first.** `dev` runs `build:wasm:openrb338` (as `build:release` / `build:release:changed` already do), and CI's release-dist gate builds it before `build:web`.
+- **`check-release-dist.mjs` checks the new default.** A default dist must carry exactly one copy of the module plus its licence and notice; a `HYPHON_OPENRB338=0` stub dist must carry none of them. The release-dist fixtures model a default dist with the module.
+- **E2E:** `tests/openrb338-voice.spec.ts` expects the module by default and the stub under `HYPHON_OPENRB338=0`.
+- **Copy:** the openrb low-pass status line no longer calls it an opt-in build; docs (`openrb338-voice.md`, `303-voices.md`, `openrb-lowpass.md`), the crate README, `build.sh` and the shipped notice describe the module as bundled by default. Known gap, recorded in `openrb338-voice.md`: the stem / WAV export renders 303 parts with the generic synth for every 303 voice, so it is not bit-exact with live for openrb either.
+
 ### Oscillators: the JS distortion — a graph-native `tanh` `WaveShaperNode`, the terminal fallback for every other distortion source (#1663)
 - **`distortionSource: 'native'`** (label **JS**, the distortion twin of the `native` "JS" filter) joins `none`, `wam`, `rust`, `dwgs`, `webgpu` and `pyodide`, with the same `distortionDrive` / `distortionMix` knobs, after *any* oscillator engine and *any* filter source. It is a plain Web Audio `WaveShaperNode` on a `tanh` soft clip — no worklet, no wasm module, no GPU, no Python — so nothing it depends on can be missing, and it works before the audio engine has initialised.
 - **Characteristic curve.** `wet(x) = tanh(g·x) / tanh(g)` with `g = 1 + 23·drive` (the other distortions' gain law): the exact `tanh` the WASM OSC / Rust kernels approximate, so falling back to it is the same character of sound. Odd-symmetric (no DC), monotonic, full scale in → full scale out at every drive. The table has the WebGPU / Pyodide banks' shape (4097 samples, one curve per 0.01 of DRIVE), so the node (`TableDistortionNode`), the bounce kernel and the curve-index policy are shared; the curves are computed on the calling thread the first time a drive step is used (~4 k `tanh`s, kept) rather than baked.

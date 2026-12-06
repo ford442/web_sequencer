@@ -63,6 +63,8 @@ const ALLOWED_ROOT_FILES = new Set([
   'CLAUDE.md',
   // Licences of vendored code that ships in the build (third_party/, rubberband/).
   'THIRD_PARTY_NOTICES.md',
+  // The project licence (GPL-3.0-or-later; docs/audio-engine/openrb338-licensing.md).
+  'LICENSE',
   'CLAUDE.md',
   // Agent swarm state — actively read/written by the weekly agent workflow
   // (see docs/weekly_plan.md), not a scratch file.

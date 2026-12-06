@@ -25,8 +25,8 @@ declare module '*.wasm?url' {
 declare const __HYPHON_OPENRB338__: boolean | undefined;
 
 /**
- * openrb338.wasm's hashed asset URL in a `HYPHON_OPENRB338=1` build, `null` in
- * the default build (scripts/openrb338-flavour.mjs).
+ * openrb338.wasm's hashed asset URL (bundled by default), `null` in a
+ * `HYPHON_OPENRB338=0` stub build (scripts/openrb338-flavour.mjs).
  */
 declare module 'virtual:hyphon-openrb338-wasm' {
   const url: string | null;
@@ -37,8 +37,8 @@ interface ImportMetaEnv {
   /**
    * Opt-in URL of a locally built openrb338.wasm (GPL-3.0-only; see
    * docs/audio-engine/openrb-lowpass.md), for private development builds. It
-   * overrides the flavour's bundled URL. Unset in every published build, so
-   * the openrb voices play Stock Open303 and the low-pass mode plays RBJ.
+   * overrides the bundled URL. Unset in every published build, which plays
+   * the bundled module.
    */
   readonly VITE_OPENRB338_WASM_URL?: string;
 }
