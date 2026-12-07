@@ -126,9 +126,9 @@ export class VoiceEventRoute {
     return this.note(EventType.NoteOn, note, velocity, audioTime, a0);
   }
 
-  /** NOTE_OFF for MIDI `note` on the frame of `audioTime`. */
-  noteOff(note: number, audioTime?: number): boolean {
-    return this.note(EventType.NoteOff, note, 0, audioTime);
+  /** NOTE_OFF for MIDI `note` on the frame of `audioTime`; `a0` as for NOTE_ON (engine-defined). */
+  noteOff(note: number, audioTime?: number, a0 = 0): boolean {
+    return this.note(EventType.NoteOff, note, 0, audioTime, a0);
   }
 
   private note(type: number, note: number, velocity: number, audioTime: number | undefined, a0 = 0): boolean {
