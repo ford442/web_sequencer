@@ -1,6 +1,6 @@
 {
   "format": "hyphon-session-pack",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "id": "vocal-sampler-booth",
   "name": "Vocal Sampler Booth",
   "description": "Sampler clips for performing a voice: a phrase, call and reply across two banks, a sliced chop roll, a reversed swell and a held stutter. Load your own vocal into sampler banks 1–4 first; the pack carries patterns, not audio.",

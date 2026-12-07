@@ -23,7 +23,7 @@ export const SESSION_PACK_FORMAT = 'hyphon-session-pack';
  * upgraded to it by `migrateSessionPack` before validation; newer ones are
  * refused (`unsupported-version`).
  */
-export const SESSION_PACK_FORMAT_VERSION = 2;
+export const SESSION_PACK_FORMAT_VERSION = 3;
 
 export const SESSION_PACK_FILE_EXTENSION = '.hyphonpack.json';
 
