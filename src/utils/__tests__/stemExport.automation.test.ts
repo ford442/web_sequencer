@@ -110,7 +110,7 @@ describe('exportStemsToZip automation lanes', () => {
             // synthB is not on a 303 waveform: live, its decay lane drives nothing.
             lane({ id: 'bd', target: 'synthB', parameter: 'decay' }),
         ];
-        await exportStemsToZip(input(lanes), { sampleRate: SAMPLE_RATE, useSongMode: true });
+        await exportStemsToZip(input(lanes), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: true });
 
         const partA = automationOf(0)!;
         expect(partA.perStep).toBe(true);
@@ -127,7 +127,7 @@ describe('exportStemsToZip automation lanes', () => {
         const onReport = vi.fn();
         const entries = (await exportStemsToZip(
             input([lane({}), lane({ id: 'pcf', target: 'master', parameter: 'pcfCutoff' }), lane({ id: 'v', parameter: 'volume' })]),
-            { sampleRate: SAMPLE_RATE, useSongMode: false, onReport },
+            { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: false, onReport },
         )) as unknown as Array<{ path: string; data: Uint8Array }>;
 
         const report = (onReport.mock.calls[0][0] as { automation: { applied: string[]; notRendered: Array<{ lane: string }> } }).automation;
@@ -140,22 +140,22 @@ describe('exportStemsToZip automation lanes', () => {
 
     it('hands the same files and report back unzipped (the agent render hook, #1386)', async () => {
         const onReport = vi.fn();
-        const { entries, report } = await renderStemFiles(input([lane({})]), { sampleRate: SAMPLE_RATE, useSongMode: false, onReport });
+        const { entries, report } = await renderStemFiles(input([lane({})]), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: false, onReport });
         expect(report).toBe(onReport.mock.calls[0][0]);
         expect(entries.map((e) => e.path)).toContain('stems/master.wav');
         expect(entries[entries.length - 1].path).toBe('metadata.json');
-        const zipped = (await exportStemsToZip(input([lane({})]), { sampleRate: SAMPLE_RATE, useSongMode: false })) as unknown as typeof entries;
+        const zipped = (await exportStemsToZip(input([lane({})]), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: false })) as unknown as typeof entries;
         expect(zipped.map((e) => e.path)).toEqual(entries.map((e) => e.path));
     });
 
     it('defaults to the live store, and to no lanes while automation playback is off', async () => {
         automationStore.importLanes([lane({})]);
-        await exportStemsToZip(input(), { sampleRate: SAMPLE_RATE, useSongMode: false });
+        await exportStemsToZip(input(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: false });
         expect(automationOf(0)?.filterCutoff?.[15]).toBe(8000);
 
         renderSynthPattern.mockClear();
         automationStore.setPlaybackEnabled(false);
-        await exportStemsToZip(input(), { sampleRate: SAMPLE_RATE, useSongMode: false });
+        await exportStemsToZip(input(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: false });
         expect(automationOf(0)).toBeUndefined();
     });
 
@@ -166,7 +166,7 @@ describe('exportStemsToZip automation lanes', () => {
         });
         arrangement = placeClip(arrangement, { id: 'b', track: 'partA', patternSlot: 0, startStep: 16, lengthSteps: 16, loop: true });
         const song = lane({ id: 'song', points: [{ step: 0, value: 0.5 }] });
-        await exportStemsToZip({ ...input([song]), arrangement }, { sampleRate: SAMPLE_RATE, useSongMode: true });
+        await exportStemsToZip({ ...input([song]), arrangement }, { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: true });
 
         const cutoff = automationOf(0)!.filterCutoff!;
         expect(cutoff[0]).toBe(20);

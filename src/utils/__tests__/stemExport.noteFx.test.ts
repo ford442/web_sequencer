@@ -87,7 +87,7 @@ describe('exportStemsToZip note FX', () => {
     it('passes active chains with the track loop length; inactive tracks get none', async () => {
         const arp = defaultNoteFxChain(9);
         arp.arp.enabled = true;
-        await exportStemsToZip(input({ partA: arp, partB: defaultNoteFxChain(3) }), { sampleRate: SAMPLE_RATE, useSongMode: false });
+        await exportStemsToZip(input({ partA: arp, partB: defaultNoteFxChain(3) }), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: false });
         const [partA, partB, bass2] = renderSynthPattern.mock.calls.map((c) => (c[1] as { noteFx?: unknown }).noteFx);
         expect(partA).toMatchObject({ chain: arp, loopLength: 12, passStarts: undefined });
         expect(partB).toBeUndefined();
@@ -97,7 +97,7 @@ describe('exportStemsToZip note FX', () => {
     it('re-anchors loop passes at each measure in song mode and salts sampler banks', async () => {
         const ratchet = defaultNoteFxChain(5);
         ratchet.ratchet = { enabled: true, count: 2, decay: 1, gate: 1 };
-        await exportStemsToZip(input({ partA: ratchet, sampler: ratchet }), { sampleRate: SAMPLE_RATE, useSongMode: true });
+        await exportStemsToZip(input({ partA: ratchet, sampler: ratchet }), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: true });
         const partA = (renderSynthPattern.mock.calls[0][1] as { noteFx: { passStarts: number[] } }).noteFx;
         expect(partA.passStarts).toEqual([0, 12, 16, 28]);
         const salts = renderSamplerBankPattern.mock.calls.map((c) => (c[6] as { salt: number }).salt);

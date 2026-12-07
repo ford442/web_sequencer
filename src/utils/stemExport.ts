@@ -1,24 +1,14 @@
-import type {
-    Pattern,
-    SynthParams,
-    KickParams,
-    SnareParams,
-    HatParams,
-    SamplerParams,
-    Bass2Params,
-} from '../types';
 import type { TrackKey } from '../constants/appDefaults';
-import { audioBufferToWav, type WavBitDepth } from './audioExport';
+import { audioBufferToWav } from './audioExport';
 import { resolveSongTimeline, timelineDurationSeconds } from './songTimeline';
-import { describeOfflineVocalSupport, type OfflineVocalBankReport } from '../audio/offline/vocalOfflineSupport';
+import { describeOfflineVocalSupport } from '../audio/offline/vocalOfflineSupport';
 import {
     bass2ToSynthParams,
     renderDrumPattern,
     renderSynthPattern,
-    type PatternRenderEngines,
 } from './patternRenderer';
 import { createZipBlob } from './zipStore';
-import { renderSamplerBankStem, type StemVocalInput } from './stemExportVocal';
+import { renderSamplerBankStem } from './stemExportVocal';
 import {
     bounceBuffersThroughOfflineGraph,
     type OfflineGraphReport,
@@ -26,18 +16,15 @@ import {
 import {
     getStoredSampleRatePref,
     resolveExportSampleRate,
-    type SampleRatePref,
 } from './audioContextPolicy';
 import { trackMuteSoloStore } from '../stores/trackMuteSoloStore';
 import { audioTrackStore } from '../stores/audioTrackStore';
-import type { AudioTrackState } from '../arrangement/audioTracks';
 import { noteFxStore } from '../stores/noteFxStore';
 import { measurePassStarts } from '../sequencer/noteFx/chain';
 import { noteFxLaneLookup } from '../sequencer/noteFx/runtime';
-import { chainIsActive, type NoteFxTrack, type SongNoteFx } from '../sequencer/noteFx/types';
+import { chainIsActive, type NoteFxTrack } from '../sequencer/noteFx/types';
 import { trackLoopLength } from './songMeter';
 import { NUM_STEPS } from '../constants';
-import type { UnifiedAutomationLane } from '../types';
 import { automationStore } from '../stores/automationStore';
 import {
     PCF_DRY_MASTER_SKIP_REASON,
@@ -45,10 +32,8 @@ import {
     resolveMasterPcfTimeline,
     resolveSynthLaneAutomation,
     withMasterPcfNotRendered,
-    type OfflineAutomationReport,
 } from '../audio/offline/offlineLaneAutomation';
 import { getMasterPcf } from '../audio/pcf/masterPcf';
-import type { PcfSettings } from '../importers/rbs/types';
 import {
     alignBufferLength,
     channelsToBuffer,
@@ -61,114 +46,49 @@ import {
 import { renderAudioTrackStems } from './stemExportAudioTracks';
 import {
     createMixBus,
-    type MixBus,
     type MixBusEngine,
 } from '../audio/offline/mixBus/mixBus';
 import {
     analyzeLoudness,
     normalizeToTarget,
-    DEFAULT_LIMITER_SETTINGS,
     type LoudnessReport,
-    type LoudnessTargetKey,
     type NormalizeResult,
 } from '../audio/loudness';
+import {
+    describeDryFallback,
+    enforceMasterCeiling,
+    formatTruePeak,
+    isDualMono,
+    measureMasterPeak,
+    resolveExportLimiter,
+    sumToMono,
+    type MasterCeilingAction,
+    type MasterPeakReading,
+    type MasterStemReport,
+} from './stemMasterGuard';
 
-/** Rates the export dialog offers explicitly; `native` goes through the pref. */
-/**
- * Any positive rate. Not narrowed to 44100 | 48000: `native` resolves to
- * whatever the live context runs at (e.g. 96000 on a pro interface).
- */
-export type StemExportSampleRate = number;
+import type {
+    StemExportInput,
+    StemExportMuteSolo,
+    StemExportOptions,
+    StemExportReport,
+    StemFiles,
+    StemMixBusReport,
+} from './stemExportTypes';
 
-/**
- * How the master stem is built.
- *
- * - `dry-exclusive` — the historical sample-sum of the dry stems: no master FX,
- *   no limiter. Still what a stem pack for another DAW wants.
- * - `live-patch` — the dry sum bounced through the user's live patch bay via
- *   `compileOfflineGraph`, master FX and loudness stage included. This is the
- *   "what you hear is what you bounce" master (#1233).
- */
-export type StemMasterChain = 'dry-exclusive' | 'live-patch';
+export type { MasterStemReport } from './stemMasterGuard';
+export type {
+    StemExportInput,
+    StemExportMuteSolo,
+    StemExportOptions,
+    StemExportParams,
+    StemExportReport,
+    StemExportSampleRate,
+    StemFiles,
+    StemMasterChain,
+    StemMixBusReport,
+} from './stemExportTypes';
 
-export interface StemExportOptions {
-    /** Explicit rate. When omitted, `sampleRatePref` + `liveSampleRate` decide. */
-    sampleRate?: StemExportSampleRate;
-    /**
-     * User sample-rate policy (#1136). `native` resolves to `liveSampleRate`,
-     * so an export matches the context the user is monitoring through.
-     */
-    sampleRatePref?: SampleRatePref;
-    /**
-     * `AudioContext.sampleRate` of the running engine. Defaults to the rate the
-     * live context factory last recorded (`getLastLiveSampleRate`).
-     */
-    liveSampleRate?: number | null;
-    /** Master stem routing. Defaults to `dry-exclusive`. */
-    masterChain?: StemMasterChain;
-    /**
-     * Called once with what the export actually did — the rate it ran at, the
-     * master routing it ended up using, and the offline-graph report (including
-     * WAM2 inserts that could not be rendered). The UI surfaces this instead of
-     * leaving a degraded bounce to be discovered inside the ZIP.
-     */
-    onReport?: (report: StemExportReport) => void;
-    bitDepth?: WavBitDepth;
-    /** When true, uses song arrangement; otherwise exports the current pattern once. */
-    useSongMode?: boolean;
-    signal?: AbortSignal;
-    onProgress?: (progress: number, label: string) => void;
-    /**
-     * Mix bus for the drum and master sums (#1341). Defaults to a fresh
-     * `createMixBus()` — the C++ bus in a worker, or the JS path with a
-     * reason — which the export disposes. An injected bus is the caller's to
-     * dispose.
-     */
-    mixBus?: MixBus;
-    /**
-     * Loudness handling for the master stem.
-     *
-     * The report is always computed (and written into metadata.json); passing
-     * `normalizeTo` additionally gain-matches the master stem to that target
-     * and re-limits it so the ceiling still holds.
-     */
-    loudness?: {
-        normalizeTo?: number | LoudnessTargetKey;
-        ceilingDbtp?: number;
-        /** Oversampling for the offline true-peak measurement. Default 8×. */
-        truePeakFactor?: number;
-    };
-}
-
-export interface StemExportReport {
-    sampleRate: number;
-    sampleRatePref: SampleRatePref;
-    bitDepth: WavBitDepth;
-    /** `dry-exclusive`, `live-patch`, or `dry-exclusive-fallback`. */
-    routing: string;
-    routingNote: string;
-    /** Null unless the master went through the offline patch-bay graph. */
-    offlineGraph: OfflineGraphReport | null;
-    /**
-     * Sampler banks whose live sound the bank stems do not contain: HARM, a
-     * note FX chain on a stretch bank, or a stretch bank the offline Rubber
-     * Band host could not load (its stem is left out). Empty when none.
-     */
-    vocalOffline: OfflineVocalBankReport[];
-    /** Which engine summed the stems, and why it fell back if it did. */
-    mixBus: StemMixBusReport;
-    /** Song automation lanes the stems play, and the routed ones they cannot (#1384). */
-    automation: OfflineAutomationReport;
-}
-
-export interface StemMixBusReport {
-    /** Engine that produced the master stem's dry sum. */
-    engine: MixBusEngine;
-    /** Why the native worker was not used; null when it was. */
-    reason: string | null;
-    /** Per-channel sample peak of the dry sum, before any master bounce. */
-    dryMasterPeaks: number[];
-}
 
 /** Channel data of an AudioBuffer, mutable in place. */
 function bufferChannels(buffer: AudioBuffer): Float32Array[] {
@@ -179,59 +99,6 @@ function bufferChannels(buffer: AudioBuffer): Float32Array[] {
     return channels;
 }
 
-export interface StemExportParams {
-    synthA: SynthParams;
-    synthB: SynthParams;
-    bass2: Bass2Params;
-    kick: KickParams;
-    snare: SnareParams;
-    closedHat: HatParams;
-    openHat: HatParams;
-    sampler: SamplerParams;
-}
-
-/**
- * Snapshot of the runtime mute/solo mix, passed in rather than read from the
- * singleton inside the renderer so exports stay deterministic and testable.
- * Defaults to the live store.
- */
-export type StemExportMuteSolo = (track: TrackKey) => boolean;
-
-export interface StemExportInput {
-    /** Per-track audibility. Defaults to the live mute/solo store. */
-    isTrackAudible?: StemExportMuteSolo;
-    songStructure: { [key in TrackKey]: number | null }[];
-    /** Audio tracks and media of the song (#1629). Defaults to the live store. */
-    audioTracks?: AudioTrackState;
-    /** Linear arrangement (#1342). When present, song-mode export walks its clips. */
-    arrangement?: import('../types').Arrangement;
-    trackStorage: Record<TrackKey, (import('../types').PartSequence | import('../types').PartSequence[] | null)[]>;
-    currentPattern: Pattern;
-    tempo: number;
-    /** Song pattern length (default 32) — sets each measure's length. */
-    stepCount?: number;
-    /** Per-track loop lengths, tiled into each measure like live playback. */
-    trackLengths?: import('./songMeter').TrackLengths;
-    params: StemExportParams;
-    engines?: PatternRenderEngines;
-    sampleBuffers?: (AudioBuffer | null)[];
-    /** Live HARM state: harmony layers exist only in the realtime graph. */
-    harmonizerActive?: boolean;
-    /** Alignments and vowel pack for stretch banks (offline Rubber Band host). */
-    vocal?: StemVocalInput;
-    /** Per-track note FX chains (#1345). Defaults to the live note FX store. */
-    noteFx?: SongNoteFx;
-    /**
-     * Song automation lanes (#1384). Defaults to the live automation store's
-     * lanes — none while automation playback is off, as live.
-     */
-    automationLanes?: readonly UnifiedAutomationLane[];
-    /**
-     * Pattern PCF for the live-patch master bounce. Defaults to the live master
-     * PCF's state (an imported song's `pcfFilter`); `null` for none.
-     */
-    pcfSettings?: PcfSettings | null;
-}
 
 export type { StemId } from './stemExportBuffers';
 
@@ -251,12 +118,6 @@ const STEM_RENDER_ORDER: Array<{ id: StemId; label: string }> = [
     { id: 'master', label: 'Building master stem…' },
 ];
 
-/** The files a stem export writes, before they are zipped. */
-export interface StemFiles {
-    /** `stems/<id>.wav` per stem, then `metadata.json`. */
-    entries: { path: string; data: Uint8Array }[];
-    report: StemExportReport;
-}
 
 /**
  * Renders dry per-track stems as aligned WAV files plus `metadata.json`.
@@ -276,7 +137,7 @@ export async function renderStemFiles(
     const {
         bitDepth = 16,
         useSongMode = true,
-        masterChain = 'dry-exclusive',
+        masterChain = 'live-patch',
         signal,
         onProgress,
     } = options;
@@ -510,8 +371,14 @@ export async function renderStemFiles(
     // routing field in metadata.json says which path produced the file.
     let routing: string = 'dry-exclusive';
     let routingNote =
-        'Master stem is the sample-sum of all dry stems without master reverb, saturation, or pan.';
+        'Master stem is the sample-sum of all dry stems without master reverb, saturation, or pan. '
+        + 'No limiter: a mix hotter than full scale clips when it is encoded.';
     let offlineGraph: OfflineGraphReport | null = null;
+    let fallbackReason: string | null = null;
+    // A bounced (or fallback) master always holds the ceiling, even when the
+    // live limiter is bypassed or monitor-only; only an explicit dry-exclusive
+    // master is left unlimited.
+    const exportLimiter = resolveExportLimiter(options.loudness?.ceilingDbtp);
 
     if (masterChain === 'live-patch') {
         onProgress?.(0.9, 'Bouncing master through the live patch…');
@@ -527,6 +394,7 @@ export async function renderStemFiles(
                 sampleRate,
                 sampleRatePref,
                 liveSampleRate: options.liveSampleRate ?? null,
+                loudness: { settings: exportLimiter },
                 masterPcf: {
                     // Steps on the same clock the render length is cut from.
                     timeline: resolveMasterPcfTimeline(
@@ -551,10 +419,28 @@ export async function renderStemFiles(
             if (signal?.aborted) throw error;
             routing = 'dry-exclusive-fallback';
             automation.report = withMasterPcfNotRendered(automation.report, PCF_DRY_MASTER_SKIP_REASON);
+            fallbackReason = error instanceof Error ? error.message : String(error);
             routingNote =
-                'Live-patch master bounce failed, so the master stem is the dry sum: '
-                + (error instanceof Error ? error.message : String(error));
+                'Live-patch master bounce failed, so the master stem is the dry sum: ' + fallbackReason;
         }
+    }
+
+    throwIfAborted(signal);
+
+    // Ceiling guard: measure what the bounce (or the fallback dry sum) actually
+    // delivered at the 8× true-peak factor, and bring it under the ceiling
+    // before anything is normalised or encoded. The WAV below is written from
+    // these post-limiter samples, never from the sum that came in.
+    let ceilingAction: MasterCeilingAction = 'unlimited';
+    let incoming: MasterPeakReading | null = null;
+    const bouncedMaster = stems.get('master');
+    if (bouncedMaster && masterChain === 'live-patch') {
+        const guard = enforceMasterCeiling(bufferChannels(bouncedMaster), sampleRate, {
+            limiter: exportLimiter,
+            alreadyLimited: offlineGraph?.loudness?.limited === true,
+        });
+        ceilingAction = guard.action;
+        incoming = guard.before;
     }
 
     throwIfAborted(signal);
@@ -570,8 +456,55 @@ export async function renderStemFiles(
             target === undefined
                 ? analyzeLoudness(channels, sampleRate, options.loudness?.truePeakFactor ?? 8)
                 : normalizeToTarget(channels, sampleRate, target, {
-                      ceilingDbtp: options.loudness?.ceilingDbtp ?? DEFAULT_LIMITER_SETTINGS.ceilingDbtp,
+                      ceilingDbtp: exportLimiter.ceilingDbtp,
                   });
+    }
+
+    // A dual-mono sum is a mono file: left and right within one LSB of the
+    // chosen depth carry one channel of information, so it is labelled as one.
+    let masterChannelCount: 1 | 2 = 2;
+    let dualMono = false;
+    let encodedMaster: MasterPeakReading | null = null;
+    const finalMaster = stems.get('master');
+    if (finalMaster) {
+        const channels = bufferChannels(finalMaster);
+        incoming ??= measureMasterPeak(channels, sampleRate);
+        dualMono = isDualMono(channels, bitDepth);
+        const encodable = dualMono
+            ? channelsToBuffer([sumToMono(channels)], finalMaster.length, sampleRate)
+            : finalMaster;
+        if (dualMono) stems.set('master', encodable);
+        masterChannelCount = dualMono ? 1 : 2;
+        encodedMaster = measureMasterPeak(
+            dualMono ? [encodable.getChannelData(0)] : channels,
+            sampleRate,
+        );
+        // `normalizeTo` ran its own limiter over a dry master too.
+        if (masterChain === 'dry-exclusive' && options.loudness?.normalizeTo !== undefined) {
+            ceilingAction = 'limited';
+        }
+    }
+    const masterCeiling = ceilingAction === 'unlimited'
+        ? null
+        : exportLimiter.ceilingDbtp;
+    const masterReport: MasterStemReport | null = encodedMaster && incoming
+        ? {
+              channels: masterChannelCount,
+              dualMono,
+              ceilingDbtp: masterCeiling,
+              ceilingAction,
+              incoming,
+              encoded: encodedMaster,
+          }
+        : null;
+
+    if (!masterReport) throw new Error('stem export produced no master stem');
+
+    if (routing === 'dry-exclusive-fallback' && fallbackReason !== null) {
+        routingNote = describeDryFallback(fallbackReason, masterReport);
+    } else if (routing === 'live-patch' && masterReport.ceilingDbtp !== null) {
+        routingNote += ` Held to ${formatTruePeak(masterReport.ceilingDbtp)}: measured `
+            + `${formatTruePeak(masterReport.encoded.truePeakDbtp)} in the file.`;
     }
 
     onProgress?.(0.95, 'Encoding WAV files…');
@@ -599,6 +532,8 @@ export async function renderStemFiles(
     const metadata = {
         tempo: input.tempo,
         loudness: masterLoudness,
+        /** Channels, ceiling and measured true peak of `master.wav` (see `MasterStemReport`). */
+        master: masterReport,
         measureCount: timeline.measureCount,
         totalSteps: timeline.totalSteps,
         sampleRate,
@@ -619,6 +554,10 @@ export async function renderStemFiles(
         /** Automation lanes the stems play, and the routed ones they cannot (#1384). */
         automation: automation.report,
         stems: Array.from(stems.keys()),
+        /** Channel count each stem WAV was written with. */
+        stemChannels: Object.fromEntries(
+            Array.from(stems, ([id, buffer]) => [id, id === 'master' ? masterReport.channels : buffer.numberOfChannels]),
+        ),
         /** Media the audio tracks use that this browser's media store lacks (silent in the stems). */
         ...(audio.missingMedia.length ? { missingMedia: audio.missingMedia } : {}),
         silencedTracks: (
@@ -641,6 +580,7 @@ export async function renderStemFiles(
         vocalOffline,
         mixBus: mixBusReport,
         automation: automation.report,
+        master: masterReport,
     };
     options.onReport?.(report);
 
@@ -660,12 +600,36 @@ export async function exportStemsToZip(
 
 export { downloadBlob };
 
+/**
+ * True when the user should hear about the master before it downloads: the
+ * live-patch bounce fell back to the dry sum, or the file still reads over its
+ * ceiling. A deliberate dry-exclusive master does not interrupt anyone.
+ */
+export function masterNeedsAnnouncement(report: StemExportReport): boolean {
+    if (report.routing === 'dry-exclusive-fallback') return true;
+    const { ceilingDbtp, encoded } = report.master;
+    return ceilingDbtp !== null && encoded.truePeakDbtp > ceilingDbtp + 0.05;
+}
+
 export async function exportStemsDownload(
     input: StemExportInput,
     options: StemExportOptions = {},
     filename = 'hyphon-stems.zip',
 ): Promise<void> {
-    const zip = await exportStemsToZip(input, options);
+    // Render first, ask second, download last: nothing reaches the user's disk
+    // until they have seen what the master is.
+    let rendered: StemExportReport | null = null;
+    const { beforeDownload, ...renderOptions } = options;
+    const zip = await exportStemsToZip(input, {
+        ...renderOptions,
+        onReport: (report) => {
+            rendered = report;
+            options.onReport?.(report);
+        },
+    });
+    if (beforeDownload && rendered && !(await beforeDownload(rendered))) {
+        throw new DOMException('Export cancelled', 'AbortError');
+    }
     downloadBlob(zip, filename);
 }
 

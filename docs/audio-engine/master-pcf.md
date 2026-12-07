@@ -133,7 +133,7 @@ before the first block. The processor applies each event once the render's
 | Consumer | Master PCF |
 |----------|-----------|
 | Stem export, `masterChain: 'live-patch'` | Played in the master stem (the per-track stems stay dry). The pattern PCF comes from `StemExportInput.pcfSettings`, which defaults to the live master PCF's state |
-| Stem export, `'dry-exclusive'` (library default) | Not played. The lanes are reported in `automation.notRendered` |
+| Stem export, `'dry-exclusive'` (opt-in) | Not played. The lanes are reported in `automation.notRendered` |
 | AI song preview | Played; the pattern PCF comes from `song.pcfFilter` |
 | Track freeze, XM export | Not played, by design. Freeze (`freezeThroughPatch`) passes no `masterPcf`, and neither runs the master chain with song automation, so a frozen track is always pre-PCF |
 
