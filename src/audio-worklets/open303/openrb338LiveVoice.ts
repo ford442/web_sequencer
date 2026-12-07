@@ -1,380 +1,333 @@
 // src/audio-worklets/open303/openrb338LiveVoice.ts
-// One openrb-338 303 voice (#1729): a handle on the shared openrb338.wasm
-// instance, driven the way the voice core drives a hyphon_native voice.
+// The openrb-338 TB-303 (optional GPL-3.0-only module, #1729) as a live voice
+// of open303-processor.
 //
-// The module's ABI is immediate (no event ring), so this class keeps the
-// frame-sorted schedule hyphon::EventSchedule keeps natively, and renders the
-// way hyphon::renderSplit does (emscripten/core/voice.h): render up to the next
-// event's frame, apply it, continue. An event whose frame has passed (or 0)
-// lands on the first frame of the block; events on one frame keep their push
-// order; a cancel drops the note events scheduled before it.
+// openrb338.wasm is not on the hyphon_native voice core, so this class does
+// for it what the native event ring does for the other 303 engines: it keeps
+// the part's note / param events in frame order and renders the block in
+// pieces, applying each event on its frame. The module itself applies an
+// event at its next 64-sample block boundary, as ReBirth does — the same
+// cut the offline reference driver (offline/compare303/openrb338Voice.ts)
+// makes, so a live render at 44.1 kHz is that render, sample for sample.
 //
-// Real-time rules: nothing here allocates after `create` except a heap view
-// when the module's memory was replaced (another part creating a voice can
-// grow it — never this voice's render, see docs/audio-engine/openrb338-voice.md
-// "Memory"), and no call into the module may throw out of `render`: a trap
-// poisons the shared instance and the voice goes silent; the processor then
-// steps the part down to Stock Open303.
+// Notes follow Hyphon's mono 303 rules, as the native MonoNoteEngine applies
+// them to the other 303 engines: a note-on over a held note retriggers, a
+// note-off for any other note is stale, and a note held 8 s is released.
+// A slide is a NOTE_ON with `a0 = 1` (OPENRB338_SLIDE_ARG, set by playSynth for
+// a step slid into): the note-off Hyphon scheduled for the previous note on
+// the same frame is dropped, so the note-on lands while that note is held and
+// the module glides (ReBirth's form: the gate before a slide stays open).
+// Hyphon sends a slid-into note no note-off; the next note-on closes it.
+//
+// Memory: the module allocates (and may grow its memory) only in
+// `openrb303_create` and `openrb303_buffer`, which run here from the message
+// handler, never from process(). `openrb303_render` is allocation-free; the
+// view is still re-taken if the buffer was replaced, so a grow from another
+// part's create can never leave a detached view. A trap (a Rust panic is
+// `unreachable`) throws out of render() into process()'s catch, which
+// silences the block.
+//
+// Worklet-safe: no DOM, no fetch.
 
-import { OPENRB338_MODE_IDS, type Openrb338Mode } from '../openrb338';
-import { VoiceEvent } from '../../shared/rt/hyphonNativeExports';
-import type { Openrb338Host } from './openrb338Host';
+import { EventType } from '../../shared/rt/eventLayout';
+import {
+    OPENRB338_ABI_VERSION,
+    OPENRB338_MODE_IDS,
+    OPENRB338_SLIDE_ARG,
+    supportsOpenrb338,
+    type Openrb338Exports,
+    type Openrb338Mode,
+} from '../openrb338';
 
-/** Engine-private event: a ReBirth rest step (`openrb303_rest`). */
-export const OPENRB338_REST_EVENT = VoiceEvent.Engine + 1;
+/** Frames one render call covers at most (the voice's buffer size). */
+export const OPENRB338_LIVE_MAX_FRAMES = 128;
+/** Events one voice holds between blocks; a full queue drops the newest. */
+const QUEUE_CAPACITY = 256;
+/** Hold limit, as the native MonoNoteEngine (kMaxHoldSeconds). */
+const MAX_HOLD_SECONDS = 8;
+/** Frames either side of a slide's note-on within which a pending note-off is the previous gate's. */
+const SLIDE_GATE_SLACK = 1;
 
-/** Frames the module's render buffer holds; a longer block is rendered in pieces. */
-const OPENRB338_MAX_FRAMES = 1024;
+export type Openrb338Instantiation = { exports: Openrb338Exports } | { reason: string };
 
-/** Pending events one voice holds (hyphon::NativeVoice uses a ring of 256). */
-const SCHEDULE_CAPACITY = 256;
+/**
+ * One instance per compiled module per AudioWorkletGlobalScope: every 303
+ * part (bass1, bass2, lead, the dual-303 layout) takes its own voice handle
+ * from it (up to 16), so the tables are built once.
+ */
+const instances = new WeakMap<WebAssembly.Module, Openrb338Instantiation>();
 
-/** Param ids are OPEN303_PARAM_IDS (0..8); the module also takes 64..72. */
-const PARAM_SHADOW_SIZE = 73;
+/** Instantiate the module (it has no imports) and check the ABI. Never throws. */
+export function instantiateOpenrb338(module: unknown): Openrb338Instantiation {
+    if (!(module instanceof WebAssembly.Module)) return { reason: 'openrb338.wasm: no compiled module received' };
+    const cached = instances.get(module);
+    if (cached) return cached;
+    let result: Openrb338Instantiation;
+    try {
+        const exports = new WebAssembly.Instance(module, {}).exports;
+        if (supportsOpenrb338(exports)) {
+            result = { exports };
+        } else {
+            const version = typeof exports.openrb303_abi_version === 'function'
+                ? safeVersion(exports.openrb303_abi_version as () => number)
+                : 'none';
+            result = { reason: `openrb338.wasm ABI mismatch (module ${version}, worklet speaks ${OPENRB338_ABI_VERSION})` };
+        }
+    } catch (e) {
+        result = { reason: `openrb338.wasm failed to instantiate (${e instanceof Error ? e.message : String(e)})` };
+    }
+    instances.set(module, result);
+    return result;
+}
 
-const isNoteType = (type: number) =>
-    type === VoiceEvent.NoteOn || type === VoiceEvent.NoteOff || type === OPENRB338_REST_EVENT;
+function safeVersion(fn: () => number): string {
+    try {
+        return String(fn());
+    } catch {
+        return 'unknown';
+    }
+}
 
 export class Openrb338LiveVoice {
-    private readonly host: Openrb338Host;
-    private handle = 0;
-    private ptr = 0;
-    private heap: Float32Array | null = null;
-    private modeValue: Openrb338Mode = 'v2';
-    /** A mode switch for the next block's first frame (-1 = none). */
-    private pendingMode = -1;
-    private bitExactValue = false;
+    private readonly x: Openrb338Exports;
+    private handle: number;
+    /** Byte offset of the voice's render buffer in module memory. */
+    private readonly ptr: number;
+    private heap: Float32Array;
 
-    // ── Schedule (frame order, stable): typed storage, no per-event allocation ──
-    private readonly frames = new Float64Array(SCHEDULE_CAPACITY);
-    private readonly types = new Uint16Array(SCHEDULE_CAPACITY);
-    private readonly targets = new Int32Array(SCHEDULE_CAPACITY);
-    private readonly values = new Float32Array(SCHEDULE_CAPACITY);
-    private count = 0;
-    /** Events refused because the schedule was full. */
-    dropped = 0;
+    // Pending events, sorted by frame (stable), in [start, end).
+    private readonly frames = new Float64Array(QUEUE_CAPACITY);
+    private readonly types = new Uint16Array(QUEUE_CAPACITY);
+    private readonly targets = new Int32Array(QUEUE_CAPACITY);
+    private readonly values = new Float32Array(QUEUE_CAPACITY);
+    private readonly slides = new Uint8Array(QUEUE_CAPACITY);
+    private start = 0;
+    private end = 0;
+    private dropped = 0;
+    /** The note whose gate is open (-1: none), and for how many frames. */
+    private held = -1;
+    private heldFrames = 0;
+    private readonly maxHoldFrames: number;
 
-    constructor(host: Openrb338Host) {
-        this.host = host;
+    private constructor(x: Openrb338Exports, handle: number, ptr: number, sampleRate: number) {
+        this.x = x;
+        this.handle = handle;
+        this.ptr = ptr;
+        this.heap = new Float32Array(x.memory.buffer);
+        this.maxHoldFrames = Math.round(sampleRate * MAX_HOLD_SECONDS);
+    }
+
+    /** A voice at `sampleRate` in `mode`, or `null` when the module refuses (rate, 16 voices in use). */
+    static create(x: Openrb338Exports, sampleRate: number, mode: Openrb338Mode): Openrb338LiveVoice | null {
+        try {
+            const handle = x.openrb303_create(sampleRate, OPENRB338_MODE_IDS[mode]) >>> 0;
+            if (handle === 0) return null;
+            const ptr = x.openrb303_buffer(handle, OPENRB338_LIVE_MAX_FRAMES) >>> 0;
+            if (ptr === 0) {
+                x.openrb303_destroy(handle);
+                return null;
+            }
+            return new Openrb338LiveVoice(x, handle, ptr, sampleRate);
+        } catch {
+            return null;
+        }
     }
 
     get isReady(): boolean {
-        return this.handle !== 0 && !this.host.poisoned;
+        return this.handle !== 0;
     }
 
-    /** The module handle, 0 when not created (or destroyed). */
-    get voiceHandle(): number {
-        return this.handle;
+    /** 1 at a 44.1 kHz host (the module's output is the core's), when the module says. */
+    get isBitExact(): boolean | null {
+        const probe = (this.x as unknown as Record<string, unknown>).openrb303_is_bit_exact;
+        if (!this.isReady || typeof probe !== 'function') return null;
+        return (probe as (h: number) => number)(this.handle) === 1;
     }
 
-    get mode(): Openrb338Mode {
-        return this.modeValue;
-    }
-
-    /** True at a 44.1 kHz host: the output is openrb-338's, bit for bit. */
-    get bitExact(): boolean {
-        return this.bitExactValue;
-    }
-
-    get supportsRest(): boolean {
-        return this.host.hasRest;
-    }
-
-    /** Why the voice stopped, when the shared instance trapped. */
-    get failure(): string | null {
-        return this.host.poisonReason;
-    }
-
-    get pending(): number {
-        return this.count;
-    }
-
-    /**
-     * Create the voice (`openrb303_create` + its render buffer) and replay
-     * `params` (set ids only). Allocates inside the module: setup, never from
-     * process(). Returns a reason on failure, `null` on success.
-     */
-    create(sampleRate: number, mode: Openrb338Mode, params?: ParamShadow): string | null {
-        if (this.handle !== 0) return null;
-        if (this.host.poisoned) return this.host.poisonReason;
-        const x = this.host.exports;
-        try {
-            const handle = x.openrb303_create(sampleRate, OPENRB338_MODE_IDS[mode]) >>> 0;
-            if (handle === 0) {
-                return `openrb303_create(${sampleRate}, ${mode}) returned 0 (rate outside 8–384 kHz, or all 16 voices of the instance in use)`;
-            }
-            const ptr = x.openrb303_buffer(handle, OPENRB338_MAX_FRAMES) >>> 0;
-            if (ptr === 0 || (ptr & 3) !== 0) {
-                x.openrb303_destroy(handle);
-                return `openrb303_buffer returned an unusable pointer (${ptr})`;
-            }
-            this.handle = handle;
-            this.ptr = ptr;
-            this.modeValue = mode;
-            this.bitExactValue = this.host.hasBitExactProbe
-                ? (x as unknown as { openrb303_is_bit_exact(h: number): number }).openrb303_is_bit_exact(handle) === 1
-                : sampleRate === 44100;
-            params?.replay((id, value) => x.openrb303_set_param(handle, id, value));
-            this.refreshHeap();
-            return null;
-        } catch (e) {
-            this.host.poison(e);
-            this.handle = 0;
-            return this.host.poisonReason;
-        }
-    }
-
-    /**
-     * Vintage ↔ 2.0 on the live handle: no reset, held and queued notes keep
-     * sounding. Applied on the next block's first frame, after the events
-     * already queued for it (a note landing there gets the old mode's amp
-     * constants, then the engine switches — ReBirth's msg 36 order).
-     */
+    /** Vintage ↔ 2.0: the engine switches at the next block, notes keep sounding. */
     setMode(mode: Openrb338Mode): void {
-        this.modeValue = mode;
-        this.pendingMode = OPENRB338_MODE_IDS[mode];
+        if (this.isReady) this.x.openrb303_set_mode(this.handle, OPENRB338_MODE_IDS[mode]);
     }
 
-    /** A param now (the voice is not being rendered). */
     setParamNow(paramId: number, value: number): void {
-        this.call((x, h) => x.openrb303_set_param(h, paramId, value));
+        if (this.isReady) this.x.openrb303_set_param(this.handle, paramId, value);
     }
 
     /**
-     * Queue an event for absolute `frame` (0 = the next block). CancelNotes is
-     * not queued: it drops the note events queued before it, as
-     * hyphon::EventSchedule::absorb does. False when the schedule is full.
+     * Queue one voice-core event for `frame` (EventType ids; NOTE_ON: target
+     * note, value velocity, `a0` OPENRB338_SLIDE_ARG for a slide; PARAM_SET:
+     * target param id). CANCEL_NOTES applies at once, as the native ring takes
+     * it. False when the queue is full.
      */
-    schedule(frame: number, type: number, target: number, value: number): boolean {
-        if (type === VoiceEvent.CancelNotes) {
+    push(frame: number, type: number, target: number, value: number, a0 = 0): boolean {
+        if (type === EventType.CancelNotes) {
             this.cancelNotes();
             return true;
         }
-        if (this.count === SCHEDULE_CAPACITY) {
+        const slide = type === EventType.NoteOn && a0 === OPENRB338_SLIDE_ARG;
+        if (slide) this.dropGateBefore(frame);
+        if (this.end === QUEUE_CAPACITY) this.compact();
+        if (this.end === QUEUE_CAPACITY) {
             this.dropped++;
             return false;
         }
-        let i = this.count;
-        while (i > 0 && this.frames[i - 1] > frame) {
+        let i = this.end++;
+        while (i > this.start && this.frames[i - 1] > frame) {
             this.frames[i] = this.frames[i - 1];
             this.types[i] = this.types[i - 1];
             this.targets[i] = this.targets[i - 1];
             this.values[i] = this.values[i - 1];
+            this.slides[i] = this.slides[i - 1];
             i--;
         }
         this.frames[i] = frame;
         this.types[i] = type;
         this.targets[i] = target;
         this.values[i] = value;
-        this.count++;
+        this.slides[i] = slide ? 1 : 0;
         return true;
     }
 
-    /** Drop the note events still queued; params stay. */
-    cancelNotes(): void {
-        let kept = 0;
-        for (let i = 0; i < this.count; i++) {
-            if (isNoteType(this.types[i])) continue;
-            if (kept !== i) {
-                this.frames[kept] = this.frames[i];
-                this.types[kept] = this.types[i];
-                this.targets[kept] = this.targets[i];
-                this.values[kept] = this.values[i];
-            }
-            kept++;
+    /** A slide at `frame`: the previous note's pending note-off would close the gate it glides from. */
+    private dropGateBefore(frame: number): void {
+        let w = this.start;
+        for (let r = this.start; r < this.end; r++) {
+            if (this.types[r] === EventType.NoteOff && this.frames[r] <= frame + SLIDE_GATE_SLACK) continue;
+            this.copy(r, w++);
         }
-        this.count = kept;
+        this.end = w;
     }
 
-    /**
-     * The voice stops being rendered (engine switch): drop its pending notes,
-     * apply its pending params, release (`all_notes_off`, ReBirth's stop).
-     */
+    private copy(from: number, to: number): void {
+        if (from === to) return;
+        this.frames[to] = this.frames[from];
+        this.types[to] = this.types[from];
+        this.targets[to] = this.targets[from];
+        this.values[to] = this.values[from];
+        this.slides[to] = this.slides[from];
+    }
+
+    /** Events refused because the queue was full (for a bounded log). */
+    get droppedEvents(): number {
+        return this.dropped;
+    }
+
+    /** Drop queued notes (a transport stop); queued params still land. */
+    cancelNotes(): void {
+        let w = this.start;
+        for (let r = this.start; r < this.end; r++) {
+            const t = this.types[r];
+            if (t === EventType.NoteOn || t === EventType.NoteOff) continue;
+            this.copy(r, w++);
+        }
+        this.end = w;
+    }
+
+    /** Before the voice stops being rendered: drop notes, apply params, release. */
     quiesce(): void {
         this.cancelNotes();
-        const pending = this.count;
-        this.count = 0;
-        if (!this.isReady) return;
-        try {
-            for (let i = 0; i < pending; i++) this.apply(i);
-            if (this.pendingMode >= 0) this.host.exports.openrb303_set_mode(this.handle, this.pendingMode);
-            this.pendingMode = -1;
-            this.host.exports.openrb303_all_notes_off(this.handle);
-        } catch (e) {
-            this.host.poison(e);
-        }
+        while (this.start < this.end) this.applyNext();
+        this.start = this.end = 0;
+        this.held = -1;
+        if (this.isReady) this.x.openrb303_all_notes_off(this.handle);
     }
 
     /**
-     * Render one block starting at absolute frame `blockStart` into the
-     * channels, times `gain`, applying every event due inside it on its frame.
-     * Never throws: on a trap the channels are silenced and false is returned.
+     * Render `frames` frames starting at absolute frame `blockStart` into
+     * both channels, times `gain`, applying each queued event on its frame.
      */
-    render(
-        blockStart: number,
-        frames: number,
-        left: Float32Array | undefined,
-        right: Float32Array | undefined,
-        gain: number,
-    ): boolean {
-        if (!this.isReady) {
-            left?.fill(0);
-            right?.fill(0);
-            return false;
-        }
-        try {
-            const blockEnd = blockStart + frames;
-            let pos = 0;
-            let i = 0;
-            // The first frame's events (late ones too), then a pending mode switch.
-            for (; i < this.count && this.frames[i] <= blockStart && this.frames[i] < blockEnd; i++) this.apply(i);
-            if (this.pendingMode >= 0) {
-                this.host.exports.openrb303_set_mode(this.handle, this.pendingMode);
-                this.pendingMode = -1;
+    render(blockStart: number, frames: number, left: Float32Array | undefined, right: Float32Array | undefined, gain: number): void {
+        let done = 0;
+        while (done < frames) {
+            const now = blockStart + done;
+            while (this.start < this.end && this.frames[this.start] <= now) this.applyNext();
+            let until = frames;
+            if (this.start < this.end) until = Math.min(frames, Math.max(done + 1, Math.ceil(this.frames[this.start] - blockStart)));
+            until = Math.min(until, done + OPENRB338_LIVE_MAX_FRAMES);
+            if (this.held >= 0) {
+                // Stuck-note guard: release on the frame the hold limit is reached.
+                if (this.heldFrames >= this.maxHoldFrames) this.release();
+                else until = Math.min(until, done + this.maxHoldFrames - this.heldFrames);
             }
-            for (; i < this.count; i++) {
-                const frame = this.frames[i];
-                if (frame >= blockEnd) break;
-                const at = frame > blockStart ? frame - blockStart : 0;
-                if (at > pos) {
-                    this.renderRange(pos, at, left, right, gain);
-                    pos = at;
-                }
-                this.apply(i);
-            }
-            this.erasePrefix(i);
-            if (pos < frames) this.renderRange(pos, frames, left, right, gain);
-            return true;
-        } catch (e) {
-            this.host.poison(e);
-            left?.fill(0);
-            right?.fill(0);
-            return false;
+            this.renderChunk(done, until - done, left, right, gain);
+            if (this.held >= 0) this.heldFrames += until - done;
+            done = until;
         }
+        if (this.start === this.end) this.start = this.end = 0;
     }
 
-    /** Free the handle (the part switched away or was destroyed). */
     destroy(): void {
-        const h = this.handle;
-        this.handle = 0;
-        this.count = 0;
-        this.pendingMode = -1;
-        this.heap = null;
-        if (h === 0 || this.host.poisoned) return;
-        try {
-            this.host.exports.openrb303_destroy(h);
-        } catch (e) {
-            this.host.poison(e);
-        }
-    }
-
-    // ── Internals ────────────────────────────────────────────────────────────
-
-    private renderRange(
-        from: number,
-        to: number,
-        left: Float32Array | undefined,
-        right: Float32Array | undefined,
-        gain: number,
-    ): void {
-        const x = this.host.exports;
-        for (let pos = from; pos < to; ) {
-            const n = Math.min(OPENRB338_MAX_FRAMES, to - pos);
-            x.openrb303_render(this.handle, n);
-            const heap = this.refreshHeap();
-            const offset = this.ptr >>> 2;
-            if (gain === 1) {
-                const src = heap.subarray(offset, offset + n);
-                if (left) left.set(src, pos);
-                if (right) right.set(src, pos);
-            } else {
-                for (let k = 0; k < n; k++) {
-                    const s = heap[offset + k] * gain;
-                    if (left) left[pos + k] = s;
-                    if (right) right[pos + k] = s;
-                }
-            }
-            pos += n;
-        }
-    }
-
-    private apply(i: number): void {
-        const x = this.host.exports;
-        const h = this.handle;
-        const target = this.targets[i];
-        switch (this.types[i]) {
-            case VoiceEvent.NoteOn:
-                x.openrb303_note_on(h, target, this.values[i]);
-                break;
-            case VoiceEvent.NoteOff:
-                x.openrb303_note_off(h, target);
-                break;
-            case VoiceEvent.Param:
-                x.openrb303_set_param(h, target, this.values[i]);
-                break;
-            case VoiceEvent.AllNotesOff:
-                x.openrb303_all_notes_off(h);
-                break;
-            case OPENRB338_REST_EVENT:
-                (x as unknown as { openrb303_rest?: (h: number, n: number, v: number) => void })
-                    .openrb303_rest?.(h, target, this.values[i]);
-                break;
-            default:
-                // Ramps, mutes, expressions: the ReBirth 303 has no such input.
-                break;
-        }
-    }
-
-    private erasePrefix(n: number): void {
-        if (n === 0) return;
-        if (n >= this.count) {
-            this.count = 0;
-            return;
-        }
-        this.frames.copyWithin(0, n, this.count);
-        this.types.copyWithin(0, n, this.count);
-        this.targets.copyWithin(0, n, this.count);
-        this.values.copyWithin(0, n, this.count);
-        this.count -= n;
-    }
-
-    /** A view of the module's memory; re-made only if the memory was replaced. */
-    private refreshHeap(): Float32Array {
-        const buffer = this.host.exports.memory.buffer;
-        if (this.heap === null || this.heap.buffer !== buffer) this.heap = new Float32Array(buffer);
-        return this.heap;
-    }
-
-    /** An immediate call; a trap poisons the instance instead of throwing. */
-    private call(fn: (x: Openrb338Host['exports'], handle: number) => void): void {
         if (!this.isReady) return;
         try {
-            fn(this.host.exports, this.handle);
-        } catch (e) {
-            this.host.poison(e);
-        }
-    }
-}
-
-/**
- * The last value the part sent for each param id, so a voice created later
- * (the module arrived, or Vintage/2.0 was picked after the knobs moved) starts
- * where the other 303 engines are. Fixed storage.
- */
-export class ParamShadow {
-    private readonly values = new Float32Array(PARAM_SHADOW_SIZE);
-    private readonly set = new Uint8Array(PARAM_SHADOW_SIZE);
-
-    record(paramId: number, value: number): void {
-        if (paramId >= 0 && paramId < PARAM_SHADOW_SIZE && Number.isInteger(paramId)) {
-            this.values[paramId] = value;
-            this.set[paramId] = 1;
+            this.x.openrb303_destroy(this.handle);
+        } finally {
+            this.handle = 0;
+            this.start = this.end = 0;
+            this.held = -1;
         }
     }
 
-    replay(apply: (paramId: number, value: number) => void): void {
-        for (let id = 0; id < PARAM_SHADOW_SIZE; id++) {
-            if (this.set[id] === 1) apply(id, this.values[id]);
+    private renderChunk(offset: number, n: number, left: Float32Array | undefined, right: Float32Array | undefined, gain: number): void {
+        this.x.openrb303_render(this.handle, n);
+        const buffer = this.x.memory.buffer;
+        if (this.heap.buffer !== buffer) this.heap = new Float32Array(buffer);
+        const base = this.ptr >>> 2;
+        const heap = this.heap;
+        if (gain === 1) {
+            const src = heap.subarray(base, base + n);
+            left?.set(src, offset);
+            right?.set(src, offset);
+            return;
         }
+        for (let i = 0; i < n; i++) {
+            const s = heap[base + i] * gain;
+            if (left) left[offset + i] = s;
+            if (right) right[offset + i] = s;
+        }
+    }
+
+    private applyNext(): void {
+        const i = this.start++;
+        if (!this.isReady) return;
+        const target = this.targets[i];
+        const value = this.values[i];
+        switch (this.types[i]) {
+            case EventType.NoteOn:
+                // Retrigger over a held note unless this is a slide: the module
+                // reads a note-on while one is held as legato.
+                if (this.held >= 0 && this.slides[i] !== 1) this.release();
+                this.x.openrb303_note_on(this.handle, target, value);
+                this.held = target;
+                this.heldFrames = 0;
+                break;
+            case EventType.NoteOff:
+                if (target === this.held) this.release(); // else stale: dropped
+                break;
+            case EventType.Param:
+            case EventType.ParamRamp: // no ramps in the ReBirth model: the end value, on its frame
+                this.x.openrb303_set_param(this.handle, target, value);
+                break;
+            case EventType.AllNotesOff:
+                this.x.openrb303_all_notes_off(this.handle);
+                this.held = -1;
+                break;
+        }
+    }
+
+    private release(): void {
+        this.x.openrb303_note_off(this.handle, this.held);
+        this.held = -1;
+    }
+
+    private compact(): void {
+        if (this.start === 0) return;
+        const n = this.end - this.start;
+        this.frames.copyWithin(0, this.start, this.end);
+        this.types.copyWithin(0, this.start, this.end);
+        this.targets.copyWithin(0, this.start, this.end);
+        this.values.copyWithin(0, this.start, this.end);
+        this.slides.copyWithin(0, this.start, this.end);
+        this.start = 0;
+        this.end = n;
     }
 }

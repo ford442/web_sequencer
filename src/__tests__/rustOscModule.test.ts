@@ -18,6 +18,7 @@ import {
 import { rustOscRustflags } from '../../scripts/build-rust-osc.mjs';
 import { RUST_OSC_ABI_VERSION, RUST_OSC_REQUIRED_EXPORTS, RUST_OSC_SHAPE_ID } from '../audio-worklets/rustOsc';
 import { RUST_FILTER_ABI_VERSION, RUST_FILTER_REQUIRED_EXPORTS, RUST_FILTER_TYPE_ID } from '../audio-worklets/rustFilter';
+import { RUST_DISTORTION_ABI_VERSION, RUST_DISTORTION_REQUIRED_EXPORTS } from '../audio-worklets/rustDistortion';
 import { rustOscWasmFixture } from '../test/helpers/rustOscWasmFixture';
 
 const REPO_ROOT = join(__dirname, '../..');
@@ -26,16 +27,25 @@ const libRs = readFileSync(join(REPO_ROOT, 'rust-audio/src/lib.rs'), 'utf8');
 describe('rust_osc export surface', () => {
     it('manifest, release checker and worklet name the same exports', () => {
         const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'emscripten/wasm_export_manifest.json'), 'utf8')) as {
-            rustOsc: { required: string[]; requiredFilter: string[] };
+            rustOsc: { required: string[]; requiredFilter: string[]; requiredDistortion: string[] };
         };
         expect([...RUST_OSC_REQUIRED_EXPORTS]).toEqual(manifest.rustOsc.required);
         expect([...RUST_FILTER_REQUIRED_EXPORTS]).toEqual(manifest.rustOsc.requiredFilter);
-        expect(CHECKER_EXPORTS).toEqual([...manifest.rustOsc.required, ...manifest.rustOsc.requiredFilter]);
+        expect([...RUST_DISTORTION_REQUIRED_EXPORTS]).toEqual(manifest.rustOsc.requiredDistortion);
+        expect(CHECKER_EXPORTS).toEqual([
+            ...manifest.rustOsc.required,
+            ...manifest.rustOsc.requiredFilter,
+            ...manifest.rustOsc.requiredDistortion,
+        ]);
     });
 
     it('every export is a #[no_mangle] extern "C" fn in lib.rs, and nothing else is', () => {
         const defined = [...libRs.matchAll(/#\[no_mangle\]\s*pub extern "C" fn (\w+)\(/g)].map((m) => m[1]);
-        expect(defined.sort()).toEqual([...RUST_OSC_REQUIRED_EXPORTS, ...RUST_FILTER_REQUIRED_EXPORTS].sort());
+        expect(defined.sort()).toEqual([
+            ...RUST_OSC_REQUIRED_EXPORTS,
+            ...RUST_FILTER_REQUIRED_EXPORTS,
+            ...RUST_DISTORTION_REQUIRED_EXPORTS,
+        ].sort());
     });
 
     it('the ABI version agrees in lib.rs, the checker and the worklet', () => {
@@ -49,6 +59,10 @@ describe('rust_osc export surface', () => {
         for (const [type, id] of Object.entries(RUST_FILTER_TYPE_ID)) {
             expect(libRs, type).toContain(`pub const ${consts[type as keyof typeof consts]}: u32 = ${id};`);
         }
+    });
+
+    it('the distortion worklet binds to the same ABI', () => {
+        expect(RUST_DISTORTION_ABI_VERSION).toBe(RUST_OSC_ABI_VERSION);
     });
 
     it('shape ids agree with the kernel', () => {
@@ -114,17 +128,19 @@ function withImport(): Uint8Array {
 describe('tools/check_rust_osc_module.mjs', () => {
     const pages = RUST_OSC_BUDGET.initialMemoryPages;
 
-    it('accepts a fixed, import-free module with the full surface (oscillator + filter), ABI 3 and SIMD', () => {
+    it('accepts a fixed, import-free module with the full surface (oscillator + filter + distortion), ABI 4 and SIMD', () => {
         expect(checkRustOscModule(rustOscWasmFixture('valid'))).toEqual([]);
     });
 
     it.each([
         ['growable-memory', 'memory can grow'],
-        ['scalar-only', 'v128 render / filter path was not compiled in'],
-        ['wrong-abi', 'ABI version 4'],
+        ['scalar-only', 'v128 render / filter / distortion path was not compiled in'],
+        ['wrong-abi', 'ABI version 5'],
         ['missing-render', 'missing exports: rosc_render'],
         ['missing-filter', 'missing exports: rflt_buf_ptr, rflt_configure, rflt_reset, rflt_process, rflt_process_scalar'],
+        ['missing-distortion', 'missing exports: rdst_buf_ptr, rdst_configure, rdst_reset, rdst_process, rdst_process_scalar'],
         ['accepts-any-filter-type', 'rflt_configure accepted an unknown filter type'],
+        ['accepts-nan-distortion', 'rdst_configure accepted a NaN drive'],
     ] as const)('rejects the %s fixture', (variant, message) => {
         expect(checkRustOscModule(rustOscWasmFixture(variant)).join('\n')).toContain(message);
     });

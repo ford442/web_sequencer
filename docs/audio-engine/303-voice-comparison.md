@@ -226,6 +226,24 @@ dumps of ReBirth.dll and this repo validates the wasm bit for bit against
 upstream (`pnpm run verify:openrb338`); there is no ReBirth audio in this repo
 to compare against. `--wav` writes every render for a listening check.
 
+### Worklet path vs the reference (#1730)
+
+Whenever `openrb338.wasm` is available the harness also renders every openrb
+case through the worklet's live path (`renderOpenrb338Live`: the worklet's
+`Openrb338LiveVoice`, 128-frame quanta, events posted ahead, slides sent with
+`OPENRB338_SLIDE_ARG`) and compares it with the `openrb338-wasm` render, sample
+for sample. The result is the last line of `report.md` and `workletParity` in
+`report.json`.
+
+Recorded on the 5 committed fixtures (`test-fixtures/rbs/generated/*.rbs`,
+`--voices openrb338-vintage,openrb338-2.0,stock-open303 --backend ts`,
+44.1 kHz, base commit `635868d`): **10/10 renders bit-exact (max |diff| 0)**.
+Re-run with the module bundled by default (base commit `787f23e`, wasm rebuilt
+from `openrb338/`): **10/10 bit-exact, max |diff| 0**.
+The processor itself (routing, pending-before-ready, the message and record
+paths) is covered against the same reference in
+`src/audio-worklets/__tests__/open303Processor.openrb338.test.ts`.
+
 ## Limitations and not verified
 
 - **Three songs, eleven distinct patterns, no automation.** Other songs can move the

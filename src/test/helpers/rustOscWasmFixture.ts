@@ -3,10 +3,11 @@
  * and tools/check_rust_osc_module.mjs can be tested hermetically (no cargo, no
  * build artifact).
  *
- * The `valid` module has the real export surface with trivial bodies: ABI 3,
- * SIMD reported, 8-frame buffers at offsets 0, 32 and 64, an init that accepts the
- * rate, renders that render nothing and a filter (#1672) that accepts lowpass. It is valid *to the checker*; it is not
- * an oscillator. Each other variant breaks exactly one property.
+ * The `valid` module has the real export surface with trivial bodies: ABI 4,
+ * SIMD reported, 8-frame buffers at offsets 0, 32, 64 and 96, an init that accepts
+ * the rate, renders that render nothing, a filter (#1672) that accepts lowpass and
+ * a distortion (#1663) that refuses a NaN knob. It is valid *to the checker*; it is
+ * not an oscillator. Each other variant breaks exactly one property.
  */
 
 import { RUST_OSC_BUDGET } from '../../../tools/check_rust_osc_module.mjs';
@@ -18,7 +19,9 @@ export type RustOscFixtureVariant =
     | 'wrong-abi'
     | 'missing-render'
     | 'missing-filter'
-    | 'accepts-any-filter-type';
+    | 'missing-distortion'
+    | 'accepts-any-filter-type'
+    | 'accepts-nan-distortion';
 
 function uleb(value: number): number[] {
     const out: number[] = [];
@@ -51,7 +54,7 @@ function i32Body(value: number): number[] {
 
 export function rustOscWasmFixture(variant: RustOscFixtureVariant = 'valid'): Uint8Array<ArrayBuffer> {
     const types = section(1, [
-        ...uleb(7),
+        ...uleb(8),
         0x60, 0, 1, I32, //                 t0: () -> i32
         0x60, 1, F32, 1, I32, //            t1: (f32) -> i32
         0x60, 1, F32, 0, //                 t2: (f32) -> ()
@@ -59,10 +62,11 @@ export function rustOscWasmFixture(variant: RustOscFixtureVariant = 'valid'): Ui
         0x60, 4, F32, F32, F32, I32, 1, I32, // t4: (f32, f32, f32, i32) -> i32
         0x60, 0, 0, //                      t5: () -> ()
         0x60, 1, I32, 1, I32, //            t6: (i32) -> i32
+        0x60, 2, F32, F32, 1, I32, //       t7: (f32, f32) -> i32
     ]);
 
     const funcs: Array<{ name: string; type: number; body: number[] }> = [
-        { name: 'rosc_abi_version', type: 0, body: i32Body(variant === 'wrong-abi' ? 4 : 3) },
+        { name: 'rosc_abi_version', type: 0, body: i32Body(variant === 'wrong-abi' ? 5 : 4) },
         { name: 'rosc_max_frames', type: 0, body: i32Body(8) },
         { name: 'rosc_simd', type: 0, body: i32Body(variant === 'scalar-only' ? 0 : 1) },
         { name: 'rosc_freq_ptr', type: 0, body: i32Body(0) },
@@ -84,12 +88,27 @@ export function rustOscWasmFixture(variant: RustOscFixtureVariant = 'valid'): Ui
         { name: 'rflt_reset', type: 5, body: [0x00, 0x0b] },
         { name: 'rflt_process', type: 6, body: [0x00, 0x20, 0, 0x0b] },
         { name: 'rflt_process_scalar', type: 6, body: [0x00, 0x20, 0, 0x0b] },
+        { name: 'rdst_buf_ptr', type: 0, body: i32Body(96) },
+        // Refuses a NaN knob, like the kernel: (local.get 0) == (local.get 0) is 0 only for NaN,
+        // unless the 'accepts-nan-distortion' variant always says 1.
+        {
+            name: 'rdst_configure',
+            type: 7,
+            body: variant === 'accepts-nan-distortion'
+                ? i32Body(1)
+                : [0x00, 0x20, 0, 0x20, 0, 0x5b, 0x0b],
+        },
+        { name: 'rdst_reset', type: 5, body: [0x00, 0x0b] },
+        { name: 'rdst_process', type: 6, body: [0x00, 0x20, 0, 0x0b] },
+        { name: 'rdst_process_scalar', type: 6, body: [0x00, 0x20, 0, 0x0b] },
     ];
     const exported = variant === 'missing-render'
         ? funcs.filter((f) => f.name !== 'rosc_render')
         : variant === 'missing-filter'
             ? funcs.filter((f) => !f.name.startsWith('rflt_'))
-            : funcs;
+            : variant === 'missing-distortion'
+                ? funcs.filter((f) => !f.name.startsWith('rdst_'))
+                : funcs;
 
     const pages = RUST_OSC_BUDGET.initialMemoryPages;
     const limits = variant === 'growable-memory'

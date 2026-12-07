@@ -2,7 +2,8 @@
  * Contract for public/dwgs_osc.wasm (#1666), hermetic: the places that name the
  * export surface, the ABI version, the wave ids and the fixed memory size are
  * held in step, and the release checker rejects the modules it exists to reject.
- * The same module carries the DWGS filter (#1674, `dflt_*`), checked here too.
+ * The same module carries the DWGS filter (#1674, `dflt_*`) and the DWGS
+ * distortion (#1663, `ddst_*`), checked here too.
  *
  * The real binary is exercised by
  * src/audio-worklets/__tests__/dwgsOscVoice.realWasm.test.ts (integration tier);
@@ -33,6 +34,12 @@ import {
     hasDwgsFilterApi,
     instantiateDwgsFilter,
 } from '../audio-worklets/dwgsFilter';
+import {
+    DWGS_DISTORTION_ABI_VERSION,
+    DWGS_DISTORTION_REQUIRED_EXPORTS,
+    hasDwgsDistortionApi,
+    instantiateDwgsDistortion,
+} from '../audio-worklets/dwgsDistortion';
 import { CPP_FILTER_TYPE_ID } from '../audio-worklets/cppFilter';
 import { DWGS_WAVES, DWGS_WAVEFORMS, dwgsWaveForShape, dwgsWaveIndex } from '../engines/dwgsWaves';
 import { dwgsOscWasmFixture } from '../test/helpers/dwgsOscWasmFixture';
@@ -40,19 +47,21 @@ import { dwgsOscWasmFixture } from '../test/helpers/dwgsOscWasmFixture';
 const REPO_ROOT = join(__dirname, '../..');
 const source = readFileSync(join(REPO_ROOT, 'dwgs-audio/src/lib.rs'), 'utf8');
 const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'emscripten/wasm_export_manifest.json'), 'utf8')) as {
-    dwgsOsc: { required: string[]; requiredFilter: string[] };
+    dwgsOsc: { required: string[]; requiredFilter: string[]; requiredDistortion: string[] };
 };
+const ALL_EXPORTS = [...manifest.dwgsOsc.required, ...manifest.dwgsOsc.requiredFilter, ...manifest.dwgsOsc.requiredDistortion];
 
 describe('dwgs_osc export surface', () => {
     it('manifest, release checker and worklet name the same exports', () => {
-        expect(CHECKER_EXPORTS).toEqual([...manifest.dwgsOsc.required, ...manifest.dwgsOsc.requiredFilter]);
+        expect(CHECKER_EXPORTS).toEqual(ALL_EXPORTS);
         expect([...DWGS_OSC_REQUIRED_EXPORTS]).toEqual(manifest.dwgsOsc.required);
         expect([...DWGS_FILTER_REQUIRED_EXPORTS]).toEqual(manifest.dwgsOsc.requiredFilter);
+        expect([...DWGS_DISTORTION_REQUIRED_EXPORTS]).toEqual(manifest.dwgsOsc.requiredDistortion);
     });
 
     it('every export is a #[no_mangle] extern "C" fn in lib.rs, and nothing else is', () => {
         const defined = [...source.matchAll(/#\[no_mangle\]\s+pub extern "C" fn (\w+)\s*\(/g)].map((m) => m[1]);
-        expect(defined.sort()).toEqual([...manifest.dwgsOsc.required, ...manifest.dwgsOsc.requiredFilter].sort());
+        expect(defined.sort()).toEqual([...ALL_EXPORTS].sort());
     });
 
     it('the ABI version and wave count agree in lib.rs, the checker and the worklet', () => {
@@ -90,7 +99,31 @@ describe('the DWGS filter half of dwgs_osc (#1674)', () => {
         const broken = new WebAssembly.Instance(new WebAssembly.Module(dwgsOscWasmFixture('missing-filter')), {});
         expect(hasDwgsFilterApi(broken.exports)).toBe(false);
         expect(() => instantiateDwgsFilter(new WebAssembly.Module(dwgsOscWasmFixture('missing-filter')))).toThrow(/dflt_\* exports/);
-        expect(() => instantiateDwgsFilter(new WebAssembly.Module(dwgsOscWasmFixture('wrong-abi')))).toThrow(/ABI 1, worklet expects 2/);
+        expect(() => instantiateDwgsFilter(new WebAssembly.Module(dwgsOscWasmFixture('wrong-abi')))).toThrow(/ABI 2, worklet expects 3/);
+    });
+});
+
+describe('the DWGS distortion half of dwgs_osc (#1663)', () => {
+    it('lives in the same module and binds the same ABI', () => {
+        expect([...DWGS_DISTORTION_REQUIRED_EXPORTS]).toEqual(['ddst_buf_ptr', 'ddst_configure', 'ddst_reset', 'ddst_process']);
+        expect(DWGS_DISTORTION_ABI_VERSION).toBe(DWGS_OSC_ABI_VERSION);
+    });
+
+    it('is its own DSP: a biased diode pair with a DC blocker, not the other kernels\' Padé soft clip', () => {
+        expect(source).toMatch(/pub struct Diode/);
+        expect(source).toMatch(/pub fn diode_shape/);
+        expect(source).toMatch(/pub const DIODE_BIAS: f64 = /);
+        expect(source).toMatch(/pub const DIODE_DC_HZ: f64 = /);
+    });
+
+    it('the distortion worklet accepts the fixture, and refuses one without the distortion or with another ABI', () => {
+        const ok = new WebAssembly.Instance(new WebAssembly.Module(dwgsOscWasmFixture('valid')), {});
+        expect(hasDwgsDistortionApi(ok.exports)).toBe(true);
+        expect(instantiateDwgsDistortion(new WebAssembly.Module(dwgsOscWasmFixture('valid'))).ddst_buf_ptr()).toBe(768);
+        const broken = new WebAssembly.Instance(new WebAssembly.Module(dwgsOscWasmFixture('missing-distortion')), {});
+        expect(hasDwgsDistortionApi(broken.exports)).toBe(false);
+        expect(() => instantiateDwgsDistortion(new WebAssembly.Module(dwgsOscWasmFixture('missing-distortion')))).toThrow(/ddst_\* exports/);
+        expect(() => instantiateDwgsDistortion(new WebAssembly.Module(dwgsOscWasmFixture('wrong-abi')))).toThrow(/ABI 2, worklet expects 3/);
     });
 });
 
@@ -154,10 +187,11 @@ describe('tools/check_dwgs_osc_module.mjs', () => {
     it.each([
         ['growable-memory', 'memory can grow'],
         ['simd', 'module uses v128'],
-        ['wrong-abi', 'ABI version 1'],
+        ['wrong-abi', 'ABI version 2'],
         ['wrong-wave-count', 'dwgs_wave_count() is 16'],
         ['missing-render', 'missing exports: dwgs_render'],
         ['missing-filter', 'missing exports: dflt_process'],
+        ['missing-distortion', 'missing exports: ddst_process'],
         ['accepts-any-filter-type', 'dflt_configure accepted an unknown filter type'],
         ['silent', 'wave 0 rendered silence'],
     ] as const)('rejects %s', (variant, message) => {

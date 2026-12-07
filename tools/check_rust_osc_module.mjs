@@ -5,9 +5,9 @@
  *   - one defined memory, not shared, that cannot grow, sized exactly as the
  *     `rustOsc` section of emscripten/wasm_memory_budget.json says
  *   - exactly the `rustOsc` exports of emscripten/wasm_export_manifest.json
- *     (the oscillator and the Rust filter, #1672)
- *   - the ABI version the worklet binds to, and the v128 render and filter paths
- *     compiled in
+ *     (the oscillator, the Rust filter #1672 and the Rust distortion #1663)
+ *   - the ABI version the worklet binds to, and the v128 render, filter and
+ *     distortion paths compiled in
  *     (a scalar-only build would make "SIMD Rust oscillator" a label, not a fact)
  *
  * Exported for scripts/build-rust-osc.mjs (fails the build), for
@@ -27,15 +27,22 @@ const RUST_OSC_MANIFEST = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'emscripten/wasm_export_manifest.json'), 'utf8'),
 ).rustOsc;
 
-/** The oscillator exports (`rosc_*`) and the Rust filter exports (`rflt_*`, #1672), one module. */
-export const RUST_OSC_REQUIRED_EXPORTS = [...RUST_OSC_MANIFEST.required, ...RUST_OSC_MANIFEST.requiredFilter];
+/**
+ * The oscillator exports (`rosc_*`), the Rust filter exports (`rflt_*`, #1672) and the
+ * Rust distortion exports (`rdst_*`, #1663), one module.
+ */
+export const RUST_OSC_REQUIRED_EXPORTS = [
+  ...RUST_OSC_MANIFEST.required,
+  ...RUST_OSC_MANIFEST.requiredFilter,
+  ...RUST_OSC_MANIFEST.requiredDistortion,
+];
 
 export const RUST_OSC_BUDGET = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'emscripten/wasm_memory_budget.json'), 'utf8'),
 ).rustOsc;
 
 /** Must equal `ABI_VERSION` in rust-audio/src/lib.rs and the worklet's constant. */
-export const RUST_OSC_ABI_VERSION = 3;
+export const RUST_OSC_ABI_VERSION = 4;
 
 /** @returns {string[]} problems; empty when the module is acceptable. */
 export function checkRustOscModule(buf) {
@@ -83,7 +90,7 @@ export function checkRustOscModule(buf) {
     const { exports } = new WebAssembly.Instance(module, {});
     const abi = exports.rosc_abi_version();
     if (abi !== RUST_OSC_ABI_VERSION) problems.push(`ABI version ${abi}, expected ${RUST_OSC_ABI_VERSION}`);
-    if (exports.rosc_simd() !== 1) problems.push('rosc_simd() is 0: the v128 render / filter path was not compiled in');
+    if (exports.rosc_simd() !== 1) problems.push('rosc_simd() is 0: the v128 render / filter / distortion path was not compiled in');
     const bytes = exports.rosc_max_frames() * 4;
     for (const name of ['rosc_freq_ptr', 'rosc_out_ptr']) {
       if (exports[name]() + bytes > exports.memory.buffer.byteLength) {
@@ -100,6 +107,11 @@ export function checkRustOscModule(buf) {
     if (exports.rflt_configure(48000, 1000, 0.7071, 99) !== 0) {
       problems.push('rflt_configure accepted an unknown filter type');
     }
+    if (exports.rdst_buf_ptr() + bytes > exports.memory.buffer.byteLength) {
+      problems.push('rdst_buf_ptr buffer runs past the end of memory');
+    }
+    if (exports.rdst_configure(0.4, 1) !== 1) problems.push('rdst_configure(0.4, 1) did not return 1');
+    if (exports.rdst_configure(Number.NaN, 1) !== 0) problems.push('rdst_configure accepted a NaN drive');
   }
 
   return problems;

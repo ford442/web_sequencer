@@ -1,16 +1,17 @@
 /**
  * Main-thread host for the patch bay's openrb low-pass mode.
  *
- * openrb338.wasm is GPL-3.0-only and opt-in: no published build bundles it
- * (docs/audio-engine/openrb338-voice.md, licence decision). So this host loads
- * it only when the build names a URL for it (`VITE_OPENRB338_WASM_URL`), e.g. a
- * private build that serves `openrb338/pkg/openrb338.wasm`. Without one — the
- * default — `createOpenrbLowpassProvider` resolves to `null`, the compiler
- * keeps every low-pass node on its RBJ biquad, and the patch bay says why.
+ * openrb338.wasm is GPL-3.0-only and bundled by default (Hyphon is
+ * GPL-3.0-or-later); a private build can name another copy with
+ * `VITE_OPENRB338_WASM_URL` (openrbModule.ts). Without either — a
+ * `HYPHON_OPENRB338=0` stub build —
+ * `createOpenrbLowpassProvider` resolves to `null`, the compiler keeps every
+ * low-pass node on its RBJ biquad, and the patch bay says why. The same
+ * bundled module enables the openrb 303 voices.
  *
  * With the module, each modal low-pass node gets an `openrb-lowpass-processor`
  * worklet node; the compiled `WebAssembly.Module` is posted to it (compiled
- * once per page, instantiated per node).
+ * once per page and shared with the 303 voices, instantiated per node).
  */
 
 import processorUrl from '../../audio-worklets/openrb-lowpass-processor.ts?worker&url';
@@ -24,46 +25,27 @@ import {
 } from '../../audio-worklets/openrbLowpass';
 import type { OpenrbLowpassBranch, OpenrbLowpassProvider } from '../graph/lowpassMode';
 import { loadWorkletModule } from '../runtime/workletRegistry';
-
-/** The opt-in module URL, or `null` (the default) when the build names none. */
-export function openrbModuleUrl(): string | null {
-    const url = import.meta.env.VITE_OPENRB338_WASM_URL;
-    return typeof url === 'string' && url.trim().length > 0 ? url.trim() : null;
-}
-
-let cached: { url: string; module: Promise<WebAssembly.Module | null> } | null = null;
+import { loadOpenrb338Module, missingOpenrbExports, openrbModuleUrl } from './openrbModule';
 
 /**
- * Fetch and compile openrb338.wasm once, checking that it exports the low-pass
- * group. `null` when no URL is configured or anything fails (logged once).
+ * The shared compiled module (openrbModule.ts), checked for the low-pass
+ * export group. `null` when no URL is configured or anything fails (logged).
  */
-export function loadOpenrbModule(
+export async function loadOpenrbModule(
     url: string | null = openrbModuleUrl(),
     fetchImpl: typeof fetch = (...args) => fetch(...args),
 ): Promise<WebAssembly.Module | null> {
-    if (!url) return Promise.resolve(null);
-    if (cached?.url === url) return cached.module;
-    const module = (async () => {
-        try {
-            const response = await fetchImpl(url);
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const compiled = await WebAssembly.compile(await response.arrayBuffer());
-            const names = new Set(WebAssembly.Module.exports(compiled).map((e) => e.name));
-            const missing = OPENRB_LP_REQUIRED_EXPORTS.filter((name) => !names.has(name));
-            if (missing.length > 0) throw new Error(`missing exports: ${missing.join(', ')}`);
-            return compiled;
-        } catch (error) {
-            console.warn(`[openrbLowpass] ${url} unavailable; openrb low-pass plays RBJ:`, error);
-            return null;
-        }
-    })();
-    cached = { url, module };
-    return module;
-}
-
-/** Test hook: forget the compiled module. */
-export function resetOpenrbModuleCache(): void {
-    cached = null;
+    const result = await loadOpenrb338Module(url, fetchImpl);
+    if (!result.ok) {
+        if (result.kind !== 'not-bundled') console.warn(`[openrbLowpass] ${result.reason}; openrb low-pass plays RBJ`);
+        return null;
+    }
+    const missing = missingOpenrbExports(result.module, OPENRB_LP_REQUIRED_EXPORTS);
+    if (missing.length > 0) {
+        console.warn(`[openrbLowpass] ${result.url} missing exports: ${missing.join(', ')}; openrb low-pass plays RBJ`);
+        return null;
+    }
+    return result.module;
 }
 
 /** One worklet branch, steered by messages. */

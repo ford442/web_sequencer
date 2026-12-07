@@ -136,6 +136,41 @@ export type FilterType = 'lp' | 'bp' | 'hp';
  */
 export type FilterSource = 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu' | 'pyodide';
 
+/**
+ * Whose waveshaper distorts a voice, AFTER its filter (#1663), independent of the
+ * oscillator and the filter source:
+ *   - `none` — no distortion (the default, and what every song saved before this
+ *     field existed uses);
+ *   - `native` — the "JS" distortion: a graph-native `WaveShaperNode` on a `tanh`
+ *     soft-clip curve (the distortion twin of the `native` filter). Nothing it needs can
+ *     be missing, so it is always available — the terminal fallback every other source
+ *     drops back to;
+ *   - `wam`  — the "WASM OSC" distortion: the AssemblyScript kernel's soft-clip
+ *     waveshaper (`assembly/distortion.ts`), a worklet stage after *any* oscillator
+ *     engine and *any* filter source;
+ *   - `rust` — the "Rust" distortion: the Rust kernel's `f32x4` soft-clip waveshaper
+ *     (`rust-audio/`, same curve and gain law), the same kind of stage;
+ *   - `cpp` — the "C++" distortion: the C++ kernel's tanh soft clip
+ *     (`emscripten/cpp_osc.cpp`: a Padé [7/6] approximant of tanh, gain exponential in
+ *     drive, `f32x4` SIMD where the build has it), the same kind of stage after *any*
+ *     oscillator engine (incl. `cpp-*`) and *any* filter source;
+ *   - `dwgs` — the "DWGS" distortion: the DWGS kernel's biased diode-pair saturation
+ *     (`dwgs-audio/`, asymmetric, so it adds even harmonics; DC-blocked), the same
+ *     kind of stage;
+ *   - `webgpu` — the "WebGPU" distortion: a waveshaper *table* baked on the GPU, one
+ *     curve per drive step, played through a native `WaveShaperNode` (a GPU cannot run
+ *     inside the audio thread, so it renders the table ahead of time, as the WebGPU
+ *     filter does);
+ *   - `pyodide` — the "Pyodide" distortion: a waveshaper *table* rendered by SciPy
+ *     (`scipy.special.erf`, a Gaussian-CDF saturator), one curve per drive step, played
+ *     through a native `WaveShaperNode` (CPython cannot run inside the audio thread
+ *     either; it loads on demand, like the Pyodide filter).
+ * If a source other than `native` cannot run, the note uses the `native` distortion
+ * and says so (never silently); `native` itself only fails on a context with no
+ * `WaveShaperNode`, and then the note plays undistorted, said out loud.
+ */
+export type DistortionSource = 'none' | 'native' | 'wam' | 'rust' | 'cpp' | 'dwgs' | 'webgpu' | 'pyodide';
+
 export interface SynthParams {
   waveform: Waveform;
   pitch: number; // Semitones adjustment
@@ -145,6 +180,12 @@ export interface SynthParams {
   filterType?: FilterType;
   /** Which filter implementation runs it. Absent means `native`. */
   filterSource?: FilterSource;
+  /** Post-filter waveshaper. Absent means `none`. */
+  distortionSource?: DistortionSource;
+  /** Distortion drive 0-1. Absent means `DEFAULT_DISTORTION_DRIVE`. */
+  distortionDrive?: number;
+  /** Distortion dry / shaped mix 0-1. Absent means `DEFAULT_DISTORTION_MIX`. */
+  distortionMix?: number;
   filterMode?: number; // 0-1 (filter mode toggle)
   drive?: number;
   attack: number;

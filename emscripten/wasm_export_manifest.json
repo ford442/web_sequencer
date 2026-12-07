@@ -237,7 +237,11 @@
       "Rust filter (#1672) in the same module: a resonant LP/BP/HP RBJ biquad run as a streaming",
       "stage by src/audio-worklets/rust-filter-processor.ts, so any oscillator engine can use it.",
       "rflt_process runs the biquad four samples at a time in f64x2 lanes (#1663);",
-      "rflt_process_scalar is the same arithmetic in scalar code, its bit-exact parity reference."
+      "rflt_process_scalar is the same arithmetic in scalar code, its bit-exact parity reference.",
+      "`requiredDistortion` is the Rust distortion (#1663) in the same module: a soft-clip waveshaper",
+      "run as a streaming stage by src/audio-worklets/rust-distortion-processor.ts, so any oscillator",
+      "can select it after its filter. rdst_process shapes four samples at a time in f32x4 lanes;",
+      "rdst_process_scalar is the same arithmetic one sample at a time, its bit-exact parity reference."
     ],
     "required": [
       "rosc_abi_version",
@@ -256,6 +260,13 @@
       "rflt_reset",
       "rflt_process",
       "rflt_process_scalar"
+    ],
+    "requiredDistortion": [
+      "rdst_buf_ptr",
+      "rdst_configure",
+      "rdst_reset",
+      "rdst_process",
+      "rdst_process_scalar"
     ]
   },
   "cppOsc": {
@@ -266,7 +277,10 @@
       "src/audio/offline/OfflineCppOscEngine.ts; tools/check_cpp_osc_module.mjs fails on a missing",
       "name or on any export in no bucket. The `cflt_*` names are the C++ filter (#1673) in the same",
       "module: a resonant LP/BP/HP state variable filter run as a streaming stage by",
-      "src/audio-worklets/cpp-filter-processor.ts, so any oscillator engine can use it."
+      "src/audio-worklets/cpp-filter-processor.ts, so any oscillator engine can use it. The `cdst_*`",
+      "names are the C++ distortion (#1663) in the same module: a Pade [7/6] tanh soft clip run as",
+      "a streaming stage by src/audio-worklets/cpp-distortion-processor.ts, so any oscillator can",
+      "select it after its filter."
     ],
     "required": [
       "cosc_abi_version",
@@ -280,7 +294,11 @@
       "cflt_buf_ptr",
       "cflt_configure",
       "cflt_reset",
-      "cflt_process"
+      "cflt_process",
+      "cdst_buf_ptr",
+      "cdst_configure",
+      "cdst_reset",
+      "cdst_process"
     ],
     "runtime": [
       "__indirect_function_table",
@@ -297,7 +315,10 @@
       "tools/check_dwgs_osc_module.mjs fails on a missing name or on any export not listed here.",
       "`requiredFilter` is the DWGS filter (#1674) in the same module: a resonant LP/BP/HP 4-pole",
       "ladder with saturated feedback, run as a streaming stage by",
-      "src/audio-worklets/dwgs-filter-processor.ts, so any oscillator engine can use it."
+      "src/audio-worklets/dwgs-filter-processor.ts, so any oscillator engine can use it.",
+      "`requiredDistortion` is the DWGS distortion (#1663) in the same module: a biased",
+      "diode-pair saturation with a DC blocker, run as a streaming stage by",
+      "src/audio-worklets/dwgs-distortion-processor.ts, so any oscillator can select it after its filter."
     ],
     "required": [
       "dwgs_abi_version",
@@ -314,6 +335,12 @@
       "dflt_configure",
       "dflt_reset",
       "dflt_process"
+    ],
+    "requiredDistortion": [
+      "ddst_buf_ptr",
+      "ddst_configure",
+      "ddst_reset",
+      "ddst_process"
     ]
   }
 }

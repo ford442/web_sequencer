@@ -30,6 +30,12 @@ import {
   isGpuHighFidModel,
   renderGpuHighFid303,
 } from '@/engines/WebGpu303Engine';
+import { isOpenrb338Model } from '@/audio-worklets/openrb338';
+import {
+  loadOfflineOpenrb338,
+  renderOfflineOpenrb338Pattern,
+} from '@/audio/offline/OfflineOpenrb338Engine';
+import { reportTB303ModelFallback } from '@/engines/TB303Models';
 import {
   resolveTB303FreezeJob,
   type TB303FreezeJob,
@@ -243,12 +249,41 @@ export async function render303Offline(
   return meta.buffer;
 }
 
+/**
+ * openrb-338 voices (#1730): render through openrb338.wasm when this build
+ * can load it — what the live part plays — else Stock Open303, which is what
+ * the live part falls back to as well (reported).
+ */
+async function renderOpenrb338OrStock(
+  modelId: string,
+  pattern: Offline303PatternData,
+  options: Render303OfflineOptions,
+): Promise<{ buffer: Float32Array } | { stockModelId: string }> {
+  const loaded = await loadOfflineOpenrb338();
+  if ('exports' in loaded) {
+    return { buffer: renderOfflineOpenrb338Pattern(loaded.exports, modelId, pattern, { sampleRate: options.sampleRate }) };
+  }
+  reportTB303ModelFallback(modelId, 'stock-open303', `offline render: ${loaded.reason}`, 'openrb338-offline');
+  return { stockModelId: 'stock-open303' };
+}
+
 /** Same as render303Offline but also returns latency / thread / oversample. */
 export async function render303OfflineWithMeta(
   modelId: string,
   pattern: Offline303PatternData,
   options: Render303OfflineOptions = {},
 ): Promise<Offline303RenderMeta> {
+  if (isOpenrb338Model(modelId)) {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const result = await renderOpenrb338OrStock(modelId, pattern, options);
+    if ('stockModelId' in result) return render303OfflineWithMeta(result.stockModelId, pattern, options);
+    if (bufferHasNonFinite(result.buffer)) throw new Error('Non-finite samples in offline openrb-338 render');
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // The ReBirth core runs at its own rate: no oversampling, one thread.
+    const meta: Offline303RenderMeta = { buffer: result.buffer, latencyMs: t1 - t0, threadCount: 1, oversample: 1 };
+    recordTelemetry(meta);
+    return meta;
+  }
   // GPU path prefers main-thread WebGPU (workers may lack navigator.gpu).
   // Falls back to highfid-cpu inside WebGpu303Engine when unavailable.
   if (isGpuHighFidModel(modelId) && !options.sync) {
@@ -314,6 +349,18 @@ export async function render303OfflineMultiWithMeta(
 ): Promise<Offline303RenderMeta> {
   if (!voices.length) {
     throw new Error('render303OfflineMulti requires at least one voice');
+  }
+
+  // openrb-338 voices render on this thread through the module (#1730); each
+  // other voice renders as it would alone, and the buffers are summed.
+  if (voices.some((v) => isOpenrb338Model(v.modelId))) {
+    const parts = await Promise.all(voices.map((v) => render303OfflineWithMeta(v.modelId, v.pattern, options)));
+    return {
+      buffer: mixVoiceBuffersJs(parts.map((p) => p.buffer), voices.map((v) => v.gain ?? 1)),
+      latencyMs: Math.max(...parts.map((p) => p.latencyMs)),
+      threadCount: Math.max(...parts.map((p) => p.threadCount)),
+      oversample: clampOversample(options.oversample),
+    };
   }
 
   if (options.sync || typeof Worker === 'undefined') {

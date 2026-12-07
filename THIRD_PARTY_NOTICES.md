@@ -7,8 +7,10 @@ root of every release bundle (`dist/THIRD_PARTY_NOTICES.md`;
 
 Other vendored components keep their own licence files in their directories
 (for example `rubberband/`, `jc303_wasm/`). `openrb338/` (openrb-338,
-GPL-3.0-only) is source only: no build bundles it, so it is not listed here
-until one does (docs/audio-engine/openrb338-licensing.md).
+GPL-3.0-only) is bundled by default: the build appends
+`openrb338/THIRD_PARTY_NOTICE.md` to this file in `dist/` and ships the GPL-3.0
+text (docs/audio-engine/openrb338-licensing.md). A `HYPHON_OPENRB338=0` stub
+build leaves all three out.
 
 ---
 

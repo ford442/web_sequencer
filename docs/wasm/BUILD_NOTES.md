@@ -16,6 +16,7 @@ HighFid303 / analog drumkit / macro), `public/rubberband.wasm`, the offline
 - [The Rust filter (same idea, in the Rust kernel)](#rust-filter)
 - [The C++ filter (a state variable filter in the C++ kernel)](#cpp-filter)
 - [The DWGS filter (a 4-pole ladder in the DWGS kernel, the one that sounds different)](#dwgs-filter)
+- [The post-filter distortion (WASM OSC and Rust soft clip, C++ SIMD tanh, DWGS diode saturation, usable by any oscillator and filter)](#post-filter-distortion)
 - [Any oscillator × any filter: the cross-product contract](#filter-matrix)
 - [Four Worlds memory budget](#four-worlds-memory-budget)
 - [Fixed voice memory (no growth)](#fixed-voice-memory)
@@ -1382,6 +1383,284 @@ pitch error, not the filter). Also: `pyodideFilter.test.ts` (geometry for all 11
 48 / 96 kHz), `PyodideFilter.test.ts` (cache, LRU, failure back-off), `Voice.pyodideFilterSource.test.ts`
 (routing, loading, every fallback, independence), `OfflinePyodideFilter.test.ts` (the bounce,
 through `renderSynthToBuffer`), the selector and the request hook.
+
+<a id="post-filter-distortion"></a>
+
+### The post-filter distortion: a soft-clip waveshaper after the filter, selectable apart from both (#1663)
+
+`SynthParams.distortionSource` (`none` | `native` | `wam` | `rust` | `cpp` | `dwgs` | `webgpu` | `pyodide`, with `distortionDrive` / `distortionMix`)
+picks whose waveshaper distorts a voice **after** its filter. It is independent of the oscillator
+engine and of the filter source: every filter's output joins one bus in `Voice`
+(`VoiceDistortion`), and that bus feeds the envelope gain directly (`none`) or through the chosen
+source's worklet node. The policy (ids, labels, validation) is `engines/backends/distortionSource.ts`.
+
+| | WASM OSC distortion | Rust distortion | C++ distortion | DWGS distortion |
+| --- | --- | --- | --- | --- |
+| Kernel | `assembly/distortion.ts` (scalar `f64`) | `Distortion` in `rust-audio/src/lib.rs` (`f32x4`, shipped path) | `Distortion` in `emscripten/cpp_osc.cpp` (`f32x4` where the build has SIMD, scalar twin) | `Diode` in `dwgs-audio/src/lib.rs` (scalar `f64`) |
+| Curve | Padé tanh (symmetric) | the same | Padé [7/6] tanh (symmetric, 24^drive) | biased diode pair + DC blocker (asymmetric: even harmonics) |
+| Module | `src/wasm/wamFilter.wasm`, ABI 2 (`configureDistortion` / `processDistortion` / `resetDistortion`) | `public/rust_osc.wasm`, ABI 4 (`rdst_buf_ptr` / `rdst_configure` / `rdst_reset` / `rdst_process` / `rdst_process_scalar`, `wasm_export_manifest.json#rustOsc.requiredDistortion`) | `public/cpp_osc.wasm` + `cpp_osc_scalar.wasm`, ABI 3 (`cdst_buf_ptr` / `cdst_configure` / `cdst_reset` / `cdst_process`, `wasm_export_manifest.json#cppOsc.required`) | `public/dwgs_osc.wasm`, ABI 3 (`ddst_buf_ptr` / `ddst_configure` / `ddst_reset` / `ddst_process`, `wasm_export_manifest.json#dwgsOsc.requiredDistortion`) |
+| Worklet / bridge | `wam-distortion-processor.ts`, `WamDistortion` | `rust-distortion-processor.ts`, `RustDistortion` | `cpp-distortion-processor.ts`, `CppDistortion` | `dwgs-distortion-processor.ts`, `DwgsDistortion` — all four are `WasmDistortionStage` (pooled nodes, readiness probe, named failure reasons) over a `DistortionStageSpec`; `engines/distortionStages.ts` holds one slot per source |
+| UI | cyan | rust red / burnt orange | brushed metal silver, rainbow edge | matte black, white type, blue accent |
+
+- **One curve, one gain law.** The Padé [3/2] tanh, `shape(x) = x·(27 + x²)/(27 + 9x²)`, hard-limited
+  to ±1 beyond |x| = 3 (it reaches exactly 1 there), odd (odd harmonics only, no DC) and monotonic;
+  `wet = shape(g·x) / shape(g)` with `g = 1 + drive·23`, so a full-scale input leaves at full scale at
+  every drive. The Rust blend is `(1 − mix)·x + mix·wet` (not `x + mix·(wet − x)`, which cancels at
+  mix 1 for a huge input), so both ends of the MIX knob are exact. The two kernels agree to f32
+  rounding (`rustDistortion.realWasm.test.ts`), so switching source does not change the sound.
+- **Ramped knobs.** `drive` and `mix` are k-rate AudioParams; the kernel ramps linearly across each
+  block and the first block after a reset (a new note) starts at its target. The Rust ramp is a
+  function of the sample's index in the call, not a running sum, so the four-lane and one-lane
+  paths land on the same bits.
+- **SIMD with an honest scalar twin.** `rdst_process` shapes four samples per iteration in `f32x4`
+  lanes (no recurrence, so unlike the biquad it vectorises directly: one load, two `pmax` / `pmin`
+  clamps, three divides, one store). `rdst_process_scalar` is the same arithmetic one sample at a
+  time — wasm has no FMA outside relaxed SIMD, so the two agree bit for bit for every length,
+  chunking and knob move. `distort_scalar` pins its index with `black_box`: without it the
+  optimizer widens the "scalar" loop into `f32x4` and the parity test would compare a path with
+  itself (`rustDistortion.realWasm.test.ts` counts the vector opcodes in both shipped bodies).
+- **Hostile input.** A non-finite sample is silenced (not shaped); a huge finite one saturates; a
+  non-finite knob is refused (`rdst_configure` returns 0, the last settings stay).
+- **Memory.** One more in-place 1024-frame buffer (4 KiB) in the Rust `Engine`: still 2 fixed pages.
+- **Degradation is per source.** A distortion that cannot run (engine not started, module missing,
+  no SIMD, worklet refused, lost mid-session) is replaced by the [JS distortion](#js-distortion) and
+  reported once per cause under `distortion-source:<source>` (console, telemetry, degradation store,
+  `activeBackend: 'native'`); the panel shows the notice. A voice whose part switches source hands
+  the old stage its node back first.
+- **Bounces** run the same compiled module over the note's post-filter samples on the bounce thread
+  (`audio/offline/OfflineDistortionStage.ts`, the kernel chosen by source): offline == the live
+  processor bit for bit, for every wasm source (the WebGPU table: the same table and interpolation,
+  [below](#webgpu-distortion)).
+
+<a id="js-distortion"></a>
+
+#### The JS distortion: the terminal fallback (#1663)
+
+`distortionSource: 'native'` (label **JS**) is to the distortions what `filterSource: 'native'` is to
+the filters: the one implementation that is part of the graph itself. A voice's node is the
+`TableDistortionNode` the WebGPU and Pyodide sources share — `input → WaveShaperNode(curve) → wet gain →
+output` in parallel with a dry gain, `oversample = 'none'`, MIX the two gains — on a `tanh` curve:
+
+    wet(x) = tanh(g·x) / tanh(g)           g = 1 + 23·drive
+
+- **Nothing to be missing.** No worklet, wasm module, GPU or Python. `NativeDistortion` computes a
+  curve (4097 `tanh`s, a fraction of a millisecond) the first time a DRIVE step is used and keeps it;
+  the stage is a process-wide instance (`getNativeDistortion()`), not a slot the engine fills, so it
+  works before the audio engine has initialised and its `whenReady()` is already resolved. Its one
+  precondition is `createWaveShaper` on the context — the graph itself.
+- **Same sound as the soft clips.** It is the exact `tanh` the WASM OSC (Padé [3/2]) and Rust
+  kernels approximate, with the same gain law and full-scale normalisation, so a fallback to it is
+  the same character of distortion, not a different effect. Same bank shape as the other table
+  sources (101 steps × 4097), so the node, the bounce kernel (`createTableDistortionKernel`) and
+  `gpuDistortionCurveIndex` are shared.
+- **What falls back to it.** `VoiceDistortion.apply` walks `[requested, native]`: the first source
+  whose stage is available and yields a node wins, and a node is kept only for the source that made
+  it (so a source that comes back takes its own node back from the JS one). The offline
+  `acquireOfflineDistortionKernel` does the same and returns the JS kernel where it used to return
+  null. The substitution is reported once per cause under the *requested* source's id
+  (`distortion-source:<requested>`, `activeBackend: 'native'`, "using the JS distortion"), so the
+  HUD and the panel say what happened; it is resolved when the requested source runs again.
+- **The one case left undistorted:** a context with no `WaveShaperNode`, reported under
+  `distortion-source:native` (`activeBackend: 'none'`).
+- **UI:** the **JS** button follows Off; its accent is worn, desaturated slate with a dashed faded
+  blue / cyan frame (the JS / TS panel's colours, distressed).
+- **Tests:** `backends/__tests__/nativeDistortion.test.ts` (the curve), `engines/__tests__/NativeDistortion.test.ts`
+  (the stage), `Voice.distortion.test.ts` (routing, fallback for every source, recovery, no-WaveShaper),
+  `OfflineDistortionStage.test.ts` (the JS kernel and the offline fallback), `DistortionControls.test.tsx`.
+
+<a id="dwgs-distortion"></a>
+
+#### The DWGS distortion: a biased diode pair (#1663)
+
+`distortionSource: 'dwgs'` is the one distortion meant to sound *different*, as the DWGS filter
+is among the filters. The WASM OSC and Rust sources are one odd-symmetric curve (odd harmonics
+only); the DWGS source models a pushed analog stage of the DW-6000 / DW-8000 kind — a silicon diode
+pair sitting off-centre:
+
+- **Curve.** `diode(v) = v / sqrt(1 + v²)` (smooth knee, slope 1 at 0, approaching ±1). With
+  `g = 1 + drive·19` and `b = 0.25·sqrt(g)`:
+  `wet = (diode(g·x + b) − diode(b)) / ((diode(g + b) − diode(b − g)) / 2)`. Zero in is zero out
+  (no gate-edge click), a full-scale swing leaves as a swing of 2 at every drive, and the negative
+  half reaches further than the positive one. That lopsidedness is the **even harmonics**: the 2nd
+  sits around −20 dB re the fundamental from DRIVE 0 to 1 (the bias grows as `sqrt(g)`, so a
+  squared-off wave stays lopsided) while the odd ones rise with drive.
+- **DC blocker.** An asymmetric curve moves the average; a one-pole high-pass at 10 Hz on the wet
+  path (`y = x − x₁ + (1 − 2π·10/fs)·y₁`) takes it out before the envelope, so a note does not
+  thump. Hence the rate in `ddst_configure(sample_rate, drive, mix)`: the processor passes its
+  `sampleRate`, a bounce its own. The dry half of the blend bypasses it, so MIX 0 is the input bit
+  for bit.
+- **No libm.** `rsqrt` is the bit-level first guess plus four Newton steps (`+ − ×` only, < 1e-15
+  relative error, the same bits on the host and in wasm); `f64.sqrt` itself is not reachable from
+  stable `no_std` Rust (`core::arch::wasm32::f64_sqrt` is unstable).
+- **Same contract as the others.** Drive / mix clamped to 0–1 and ramped linearly across each block
+  (the first block after a reset starts at its target); a non-finite knob or a rate outside 8–768
+  kHz is refused (`0`, previous settings kept); a non-finite sample is silenced; a never-configured
+  stage is the identity; the blocker's state is flushed below 1e-30 once per block.
+- **Placement.** A separate `DistortionStage` static (4 KiB buffer, ~64 B of state, all-zero so it
+  lands in `.bss`) beside the oscillator `Engine` and the filter's `FilterStage`: still 2 fixed
+  pages, still scalar. Module 30,137 → 32,039 B. The release gate (`tools/check_dwgs_osc_module.mjs`)
+  smoke-calls `ddst_configure` (accepts knobs, refuses NaN) and `ddst_process` (shapes a block).
+- **Tests.** `cargo test --release` in `dwgs-audio/` (rsqrt vs libm, curve properties, even vs
+  symmetric harmonics, DC removed, MIX 0 exact, THD rises with drive, refusals, ramps, denormals);
+  `dwgsDistortion.realWasm.test.ts` on the real binary (the documented curve, the 2nd harmonic the
+  Padé curve cannot make, the blocker, every DWGS wave in one instance, chopping, ramps, refusals,
+  the processor and offline == live bit for bit); unit tests for the bridge, `Voice` routing, the
+  panel, the offline stage and the hermetic fixture.
+
+<a id="cpp-distortion"></a>
+
+#### The C++ distortion: a SIMD tanh waveshaper (#1663)
+
+`distortionSource: 'cpp'` (label **C++**) is the soft clip written for the C++ kernel: a symmetric
+tanh waveshaper like the WASM OSC and Rust ones, but with the closer curve, its own gain law, and the
+`f32x4` path where the build has SIMD (`cdst_*` in `emscripten/cpp_osc.cpp`, run per voice by
+`cpp-distortion-processor.ts`).
+
+- **Curve.** The Padé [7/6] approximant of tanh,
+  `shape(x) = x·(135135 + 17325x² + 378x⁴ + x⁶) / (135135 + 62370x² + 3150x⁴ + 28x⁶)`, held at
+  |x| = 4.5. Odd (odd harmonics only, no DC), monotonic, and within 4.2e-5 (−87 dB) of the real tanh
+  up to the hold (the Padé [3/2] of the other two kernels is 2e-2 off by |x| = 2); it crosses 1 near
+  4.95, so the hold keeps it a pure soft clip with no overshoot. `+ − × ÷` and two selects, no libm.
+- **Gain law.** `g = 24^drive` (+27.6 dB at the top, the same ceiling as the other kernels) — *exponential*
+  in drive, so equal knob steps are equal steps in dB, where the WASM OSC / Rust `g = 1 + 23·drive`
+  does little over the first third of the knob and most over the last. `wet = shape(g·x) / shape(g)`
+  (a full-scale input leaves at full scale at every drive), `out = (1 − mix)·x + mix·wet`. The 2^t
+  behind the gain is a Taylor series in plain f64, once per `cdst_configure`: no libm, so both builds
+  get the same gain. Because the law differs from the other soft clips (and from the JS fallback's
+  `1 + 23·drive`), a part switched from Rust to C++ at the same knob is *not* the same sound; the
+  curves agree only in character.
+- **SIMD with an honest scalar twin.** The shipped `cpp_osc.wasm` runs four samples per iteration
+  (`distShape4` / `distSample4`: load, two `pmax` / `pmin` clamps, two divisions — the normalising one
+  once per block at a steady drive, a finite-mask by exponent bits, store). `cpp_osc_scalar.wasm`, built
+  from the same source with `-mno-simd128`, takes the scalar branch of every helper — same operations in
+  the same order, no FMA (wasm has none outside relaxed SIMD) and no `-ffast-math` — so the two builds
+  agree **to the bit** for every length, chunking, knob move and hostile input
+  (`cppDistortion.realWasm.test.ts`, both binaries). `CppOscillator.ts` loads the scalar build only
+  where WASM SIMD does not validate, and the distortion rides on the same choice: a browser without
+  SIMD still gets this distortion, unlike the Rust one.
+- **Stateless.** Nothing recursive, so no denormal flush and nothing to ring into the next note, and
+  nothing depends on the sample rate (`cdst_configure(drive, mix)`, unlike the DWGS blocker's). Drive and
+  mix are clamped to 0–1 and ramped linearly across each block *from where the last one ended* (the
+  ramp is the gain, not the knob; the first block after a reset starts at its targets). A non-finite
+  knob is refused (`0`, last settings kept); a non-finite sample is silenced; a huge finite one lands
+  on the rails; a never-configured stage is the identity.
+- **Placement.** The same standalone module as the `cpp-*` oscillator and the C++ filter, one more
+  instance per voice that selects it (an instance never runs more than one of the three): a
+  separate 4 KiB in-place buffer and ~16 B of state beside the oscillator's `Engine` and the
+  filter's, so the statics go from ~68 to ~72 KiB of the module's two fixed pages. ABI 2 → 3. Size:
+  the same source built before and after with clang wasm32 `-O3 -flto` grew by 3,584 B (SIMD) / 1,697 B
+  (scalar); `dist-budget.json` carries those added to the emcc 6.0.13 figures it had, **estimated, not
+  yet re-measured with emcc** (re-measure in CI and replace). The release gate
+  (`tools/check_cpp_osc_module.mjs`) smoke-calls `cdst_configure` (accepts knobs, refuses NaN) and
+  requires the `cpp-distortion-processor` chunk.
+- **UI.** Chosen, the panel is brushed metal silver with a rainbow edge (the C++ panel's colours): a
+  fine vertical grain over a steel sheen, a seven-band rainbow as the border, gunmetal for the selected key.
+  The look is plain values in `src/components/distortionSilver.ts` (a rainbow that follows a rounded
+  corner is a transparent border over a `border-box` background layer, which Tailwind classes cannot
+  spell).
+- **Tests.** `cppDistortion.realWasm.test.ts` on the real binaries (the curve against an f64 model and
+  the real tanh, odd / monotonic / bounded, the 24^drive law as a straight line in dB, odd harmonics
+  only, SIMD == scalar to the bit, the C++ oscillator and C++ filter beside it in one instance, chopping,
+  ramps, refusals, the processor and offline == live bit for bit); `cppOscModule.test.ts` (the export
+  surface, ABI and source in step); unit tests for the bridge, `Voice` routing, the panel, the offline
+  stage and the hermetic fixture.
+
+<a id="webgpu-distortion"></a>
+
+#### The WebGPU distortion: a transfer curve baked on the GPU (#1663)
+
+`distortionSource: 'webgpu'` is the distortion that is not a worklet stage. A GPU cannot run in
+one (same reasons as [`#wgsl-gpu`](#wgsl-gpu): no `navigator.gpu` in a worklet scope, and a
+`mapAsync` readback is asynchronous and jittery), but a waveshaper *is* a table, and rendering
+tables ahead of time is what the GPU is for. So it is a **table source**, like the
+[WebGPU filter](#webgpu-filter): the GPU bakes the transfer curves, the audio graph plays them.
+
+- **Curve.** `wet(x) = sin(π/2 · tanh(g·x)) / sin(π/2 · tanh(g))`, `g = 1 + drive·23` (the WASM OSC /
+  Rust gain law). A soft clip whose shoulder goes flat (zero slope at ±1) instead of approaching
+  it, normalised so a full-scale input leaves at full scale at every drive. Odd-symmetric and
+  monotonic: odd harmonics, no DC, so nothing needs a blocker. `engines/backends/gpuDistortion.ts`
+  is the f64 mirror; `engines/WebGpuDistortionShader.ts` is the WGSL.
+- **Bake.** One compute dispatch writes **101 curves × 4097 samples** (one per 0.01 of DRIVE, the
+  knob's own step; ~1.6 MB), read back into CPU memory by `WebGpuDistortion`. It starts at engine
+  init without blocking boot (~20 ms on SwiftShader). The readback is checked before it is played
+  (finite, within ±1, every curve reaching ∓1 at its ends), so a device that returns zeros is
+  refused instead of looped. Because the bank lives in CPU memory, a lost device does not take it
+  away. The table has an odd length so its middle sample is x = 0 exactly.
+- **The shader carries its own `sin`.** WGSL allows the built-in `sin` an absolute error of 2⁻¹¹; on
+  SwiftShader it measured ~2e-4 against the f64 mirror (−74 dB — small, but a curve that depends on
+  which driver baked it). The angle is always in [0, π/2], where the odd Taylor series to `a¹³` is
+  good to ~6e-8, so the bake agrees with the mirror to ~3e-7 whatever the driver. (The built-in
+  `tanh` was fine and is kept.)
+- **Play.** A voice's node is `input → WaveShaperNode(curve) → wet gain → output` in parallel with
+  `input → dry gain → output`: the baked table is the shaper's own `curve`, MIX is the two gains
+  (`1 − mix` / `mix`, so MIX 0 and 1 are exact), `oversample = 'none'` (no latency to put the wet
+  path out of step with the dry one, and the lookup is one a bounce can reproduce). No per-sample
+  work, no worklet, no pool: a node is cheap and is dropped on release. The curve is a *view*
+  into the bank and is only assigned when DRIVE crosses a step.
+- **Bounce.** `audio/offline/OfflineDistortionStage.ts` reads the same table with the interpolation a
+  `WaveShaperNode` uses (`readDistortionTable`) and the same `(1 − mix)·dry + mix·wet`; unlike the
+  live note it can *wait* for the GPU, so a bounce asks `whenReady()` first (bounded: 10 s).
+  `tools/measure_gpu_distortion.mjs` renders a real `WaveShaperNode` in an `OfflineAudioContext`
+  against the bounce kernel: they agree to ~1e-6.
+- **Never silent.** The native `tanh` shaper does not sound like it, so unlike the filter a cold
+  start is *not* hidden: until the bake lands, or when WebGPU is unavailable (no adapter, device
+  lost, bank refused, shader invalid), the note plays the [JS distortion](#js-distortion) and the
+  substitution is reported once per cause under `distortion-source:webgpu` (category `gpu`),
+  resolved when it works again. A failed bake is retried at most every 2 s.
+- **UI.** `DistortionControls` gains a **WebGPU** source; chosen, the panel goes near-black with a
+  glowing neon-cyan border, label text and selected button (the WebGPU panel's cyan, lit).
+- **Tests.** `gpuDistortion.test.ts` (the curve, the grid, table reads, mix, bank validation);
+  `WebGpuDistortion.test.ts` (the bake against a fake device — geometry, validation scope, refusals,
+  retry, dispose — the node wiring, and the shader's reserved-word scan); `Voice.distortion.test.ts`,
+  `OfflineDistortionStage.test.ts`, `DistortionControls.test.tsx`. The kernel itself is checked on a
+  real adapter: `node tools/measure_gpu_distortion.mjs` (set `CHROMIUM_PATH` if Playwright's own
+  Chromium is not installed). Do not name a WGSL identifier a reserved word (`filter`, `target`, ...):
+  a mock cannot see it, the real compile can.
+
+<a id="pyodide-distortion"></a>
+
+#### The Pyodide distortion: an `erf` curve rendered by SciPy (#1663)
+
+`distortionSource: 'pyodide'` is the other table source. CPython runs on the main thread (an
+`AudioWorkletGlobalScope` has none — same reason as the [Pyodide filter](#pyodide-filter)), but a
+waveshaper *is* a table, so Python renders the curves and the audio graph plays them. It has the
+[WebGPU distortion](#webgpu-distortion)'s bank shape and node, and a different curve.
+
+- **Curve.** `wet(x) = erf(k·g·x) / erf(k·g)` with `scipy.special.erf`, `g = 1 + drive·23` (the other
+  distortions' gain law) and `k = √π/2`, which makes `erf`'s slope at 0 equal to `g`. The Gaussian-CDF
+  saturator: its tails fall off like `exp(−x²)`, so it keeps its linear region longer and then folds
+  into the rails harder than `tanh` — a tighter, more gated knee than the WASM OSC / Rust soft clip.
+  Odd-symmetric (odd harmonics only, no DC, no blocker), monotonic, and normalised so a full-scale
+  input leaves at full scale at every drive. `generate_distortion_bank()` in `hyphon_engine.py`;
+  `engines/backends/pyodideDistortion.ts` is the f64 mirror (with its own ~1e-15 `erf`, so tests
+  can stand in for SciPy).
+- **Bank.** The same **101 curves × 4097 samples** as the GPU table (one per 0.01 of DRIVE; ~1.6 MB),
+  from one Python call, copied into JS memory by `PyodideDistortion` (`generate_distortion_bank(steps,
+  size, max_gain)`; the constants are the TS side's, so there is one definition). Exactly odd by
+  construction (`0.5·(w − w[::-1])`), so silence in is silence out. ~7 ms on CPython, ~30 ms in
+  Pyodide 0.26 (measured under Node, including the `toJs` copy), once.
+- **When.** The runtime loads on demand (`requestPythonEngine`) and can take seconds, so nothing at
+  boot waits for it. Selecting the source asks for it (`useRequestPythonForWaveforms`, a third
+  argument; and the stage asks too if a note finds it `not-requested`), and the bank is baked by the
+  first note that finds the runtime `ready` — that note pays the ~30 ms once. The readback is checked
+  before it is played (finite, within ±1, every curve reaching ∓1), exactly as the GPU bank is.
+- **Play / bounce.** `TableDistortionNode` (shared with the WebGPU source: `WaveShaperNode` on the
+  curve view + dry / wet gains, `oversample = 'none'`). `OfflineDistortionStage` reads the same
+  table; a bounce, unlike a note, may wait for the runtime (`whenReady()` requests it and awaits it;
+  the request has its own 180 s timeout).
+- **Never silent.** While the runtime loads, or when it failed, the bake threw or the bank was
+  refused, the note plays the [JS distortion](#js-distortion) and the substitution is reported once
+  per cause under `distortion-source:pyodide` (category `wasm`, like the Python engine's own
+  report), resolved when it works again. A failed bake retries at most every 2 s.
+- **UI.** `DistortionControls` gains a **Pyodide** source; chosen, the panel is dark with Python's
+  yellow frame and green type / knobs / selected button (the Pyodide panel's yellow).
+- **Tests.** `pyodideDistortion.test.ts` (the mirror and its `erf`); `src/pyodide/__tests__/distortionEngine.test.ts`
+  (the Python on real NumPy / SciPy against `math.erf` and the mirror — skipped where python3 /
+  scipy are missing); `PyodideDistortion.test.ts` (the bridge against a fake runtime);
+  `Voice.distortion.test.ts`, `OfflineDistortionStage.test.ts`, `DistortionControls.test.tsx`,
+  `usePyodideEngine.test.ts`. To check the Python inside the real runtime: `pnpm run vendor:pyodide`,
+  then load `hyphon_engine.py` the way `src/pyodide/bootstrap.ts` does and call
+  `generate_distortion_bank(100, 4097, 24.0)`.
 
 <a id="filter-matrix"></a>
 

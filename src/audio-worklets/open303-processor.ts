@@ -2,11 +2,9 @@
 // One TB-303 voice (bass1 / bass2 / lead303) on the audio session's shared
 // hyphon_native instance: the custom open303 engine, the authentic jc303
 // engine, or the live diode-ladder high-fid voice — and, for live A/B, stock
-// open303 and high-fid side by side. Or, once the main thread has posted the
-// optional openrb338.wasm (`init-openrb338`, #1729), the openrb-338 voice
-// (`openrb303`), a handle on that separate module: the same notes, params and
-// stops reach it, scheduled in TypeScript on the same frames
-// (open303/openrb338LiveVoice.ts).
+// open303 and high-fid side by side. Or the openrb-338 voice, from the
+// optional GPL module the main thread posts (`init-openrb338`, #1729), which
+// is not on the voice core: Openrb338LiveVoice queues its events instead.
 //
 // Notes and params are voice-core events (#1344 P4): each becomes an event
 // on its frame, pushed into the native ring of every voice being rendered,
@@ -27,19 +25,8 @@ import { NativeVoiceProcessor, type NativeVoiceRef, type NativeVoicePrefix } fro
 import { Open303EngineSession } from './open303/engineSession';
 import { Open303EngineSelection } from './open303/engineSelection';
 import { OPEN303_PARAM_IDS, getTime, type RequestedEngineFamily } from './open303/shared';
-import { OPENRB338_REST_EVENT } from './open303/openrb338LiveVoice';
-
-/** A native voice-core engine, or the openrb-338 voice on its own module. */
-type Open303VoicePrefix = NativeVoicePrefix | 'openrb303';
-
-/** One voice this processor renders or sends params to. */
-interface Open303VoiceRef {
-    prefix: Open303VoicePrefix;
-    handle: number;
-}
-
-/** True for the hyphon_native voices (the voice-core event API). */
-const isNative = (voice: Open303VoiceRef): voice is NativeVoiceRef => voice.prefix !== 'openrb303';
+import type { Openrb338LiveVoice } from './open303/openrb338LiveVoice';
+import { OPENRB338_SLIDE_ARG } from './openrb338';
 
 // jc303_set* message name → Open303Param id. The message protocol predates
 // the native API; every engine shares these ids.
@@ -58,6 +45,8 @@ interface LiveHighFidMessageData {
 interface Open303MessageData extends LiveHighFidMessageData {
     note?: number;
     velocity?: number;
+    /** noteOn: a slide into this note (only the openrb voice reads it). */
+    slide?: boolean;
     func?: string;
     value?: number;
     audioTime?: number;
@@ -66,8 +55,9 @@ interface Open303MessageData extends LiveHighFidMessageData {
     oversample?: number;
     /** init-wasm: EngineEventSink.transport of the main thread's EventBus route. */
     events?: unknown;
-    /** init-openrb338: the compiled openrb338.wasm. */
+    /** init-openrb338: the compiled openrb338.wasm, or null with `reason`. */
     module?: unknown;
+    reason?: unknown;
 }
 
 class Open303Processor extends NativeVoiceProcessor {
@@ -81,12 +71,12 @@ class Open303Processor extends NativeVoiceProcessor {
     private pendingMessages: Array<{ type: string; data: Open303MessageData | undefined }> = [];
 
     /** Voices rendered this block / param targets (reused, no per-message allocation). */
-    private readonly rendered: Open303VoiceRef[] = [];
-    private readonly paramTargets: Open303VoiceRef[] = [];
-    /** First frame of the block being rendered (beginBlock). */
-    private blockStart = 0;
+    private readonly rendered: NativeVoiceRef[] = [];
+    private readonly paramTargets: NativeVoiceRef[] = [];
     /** One bus record being routed (EventField order): typed storage, no allocation. */
     private readonly record = createEventFields();
+    /** First frame of the block process() is rendering. */
+    private blockStart = 0;
 
     constructor() {
         super('open303', '[Open303]');
@@ -105,12 +95,6 @@ class Open303Processor extends NativeVoiceProcessor {
                 if (native) this.adoptSession(native, this.session.sampleRateHz);
                 this.flushPendingMessages();
             });
-            return;
-        }
-
-        if (type === 'init-openrb338') {
-            // Independent of hyphon_native: start instantiating at once.
-            await this.engineSelection.attachOpenrb338Module(data?.module);
             return;
         }
 
@@ -143,24 +127,26 @@ class Open303Processor extends NativeVoiceProcessor {
         'set-live-ab',
         'set-highfid-coeffs',
         'attach-highfid-coeff-table',
+        // Before the set-303-model that selects it (Openrb338ModuleLink posts it first).
+        'init-openrb338',
     ]);
 
     private dispatchMessage(type: string, data: Open303MessageData | undefined): void {
         if (type === 'noteOn' && data?.note !== undefined) {
-            this.pushNote(VoiceEvent.NoteOn, data.note, data.velocity ?? 0, data.audioTime);
+            this.pushNote(VoiceEvent.NoteOn, data.note, data.velocity ?? 0, data.audioTime, data.slide ? OPENRB338_SLIDE_ARG : 0);
         } else if (type === 'noteOff' && data?.note !== undefined) {
             this.pushNote(VoiceEvent.NoteOff, data.note, 0, data.audioTime);
-        } else if (type === 'rest' && data?.note !== undefined) {
-            this.pushRest(data.note, data.velocity ?? 0, data.audioTime);
         } else if (type === 'allNotesOff') {
             this.releaseAllNotes();
         } else if (type === 'set-engine' && data?.engine !== undefined) {
-            // set-engine predates the voices registry: only render families.
-            if (data.engine !== 'openrb338') this.engineSelection.setEngine(data.engine);
+            // set-engine predates the voices registry; openrb needs a mode (set-303-model).
+            this.engineSelection.setEngine(data.engine);
         } else if (type === 'set-303-model' && data?.model !== undefined) {
             this.engineSelection.setModel(data.model, data.engine, data.oversample);
         } else if (type === 'param' && data?.func !== undefined && data.value !== undefined) {
             this.handleParam(data.func, data.value, data.audioTime);
+        } else if (type === 'init-openrb338') {
+            this.engineSelection.attachOpenrb338(data?.module, data?.reason);
         } else if (type === 'set-live-ab' || type === 'set-highfid-coeffs' || type === 'attach-highfid-coeff-table') {
             this.handleLiveHighFidMessage(type, data);
         }
@@ -174,7 +160,7 @@ class Open303Processor extends NativeVoiceProcessor {
 
     // ── Routing ──────────────────────────────────────────────────────────────
 
-    private updateRef(arr: Open303VoiceRef[], idx: number, prefix: Open303VoicePrefix, handle: number | bigint): void {
+    private updateRef(arr: NativeVoiceRef[], idx: number, prefix: NativeVoicePrefix, handle: number | bigint): void {
         const numHandle = Number(handle);
         if (!arr[idx]) arr[idx] = { prefix, handle: numHandle };
         else {
@@ -187,19 +173,18 @@ class Open303Processor extends NativeVoiceProcessor {
      * The voices process() renders, in output order: the active engine, with
      * stock open303 first while live A/B shadows the high-fid voice note for note.
      */
-    private renderedVoices(): Open303VoiceRef[] {
+    private renderedVoices(): NativeVoiceRef[] {
         const out = this.rendered;
         let count = 0;
         const highFid = this.engineSelection.liveHighFid;
-        const openrb = this.engineSelection.liveOpenrb338;
         const engine = this.engineSelection.activeEngine;
-        if (engine === 'openrb338') {
-            if (openrb?.isReady) this.updateRef(out, count++, 'openrb303', openrb.voiceHandle);
-        } else if (engine === 'highfid' && highFid?.isReady) {
+        if (engine === 'highfid' && highFid?.isReady) {
             if (this.engineSelection.abActive) this.updateRef(out, count++, 'open303', this.session.instanceHandle);
             this.updateRef(out, count++, 'highfid303', highFid.voiceHandle);
         } else if (engine === 'jc303' && this.session.hasJc303MultiApi) {
             this.updateRef(out, count++, 'jc303', this.session.jc303Handle);
+        } else if (this.engineSelection.liveOpenrb338) {
+            // openrb-338: no native voice renders (see openrb()).
         } else if (this.session.isNativeApi) {
             this.updateRef(out, count++, 'open303', this.session.instanceHandle);
         }
@@ -207,39 +192,15 @@ class Open303Processor extends NativeVoiceProcessor {
         return out;
     }
 
-    private pushNote(type: number, note: number, velocity: number, audioTime: number | undefined): void {
+    /** The openrb-338 voice while it is the sounding engine. */
+    private openrb(): Openrb338LiveVoice | null {
+        return this.engineSelection.liveOpenrb338;
+    }
 
+    private pushNote(type: number, note: number, velocity: number, audioTime: number | undefined, a0 = 0): void {
         const frame = this.frameAt(audioTime);
-        for (const voice of this.renderedVoices()) this.push(voice, frame, type, note, velocity);
-    }
-
-    /**
-     * A ReBirth rest step (openrb-338 only, and only when the module exports
-     * the optional `openrb303_rest`): the other engines have no such input.
-     * As a message (`rest`) or a bus record of the engine-private type
-     * OPENRB338_REST_EVENT (target = note, value = velocity).
-     */
-    private pushRest(note: number, velocity: number, audioTime: number | undefined): void {
-        this.scheduleRest(this.frameAt(audioTime), note, velocity);
-    }
-
-    private scheduleRest(frame: number, note: number, velocity: number): void {
-        const openrb = this.engineSelection.liveOpenrb338;
-        if (this.engineSelection.activeEngine !== 'openrb338' || !openrb?.isReady || !openrb.supportsRest) return;
-        openrb.schedule(frame, OPENRB338_REST_EVENT, note, velocity);
-    }
-
-    /** One event for `voice`: its native ring, or the openrb voice's schedule. */
-    private push(voice: Open303VoiceRef, frame: number, type: number, target: number, value: number,
-        a0 = 0, a1 = 0, a2 = 0, a3 = 0): void {
-        if (isNative(voice)) {
-            this.pushEvent(voice, frame, type, target, value, a0, a1, a2, a3);
-        } else {
-            const openrb = this.engineSelection.liveOpenrb338;
-            if (openrb && !openrb.schedule(frame, type, target, value) && openrb.dropped <= 5) {
-                console.warn(`[Open303] openrb303 schedule full — dropped event type ${type}`);
-            }
-        }
+        for (const voice of this.renderedVoices()) this.pushEvent(voice, frame, type, note, velocity, a0);
+        this.openrb()?.push(frame, type, note, velocity, a0);
     }
 
     private handleParam(func: string, value: number, audioTime: number | undefined): void {
@@ -255,15 +216,12 @@ class Open303Processor extends NativeVoiceProcessor {
      * in (#1497 P2: records and port messages travel separately).
      */
     private routeParam(paramId: number, value: number, frame: number): void {
-        // Kept for an openrb-338 voice created later (it lives on another module).
-        this.engineSelection.params.record(paramId, value);
         if (!this.session.isNativeApi) return;
+        this.openrb()?.push(frame, VoiceEvent.Param, paramId, value);
 
         const targets = this.paramTargets;
         let count = 0;
         const highFid = this.engineSelection.liveHighFid;
-        const openrb = this.engineSelection.liveOpenrb338;
-        if (openrb?.isReady) this.updateRef(targets, count++, 'openrb303', openrb.voiceHandle);
         if (highFid?.isReady) this.updateRef(targets, count++, 'highfid303', highFid.voiceHandle);
         this.updateRef(targets, count++, 'open303', this.session.instanceHandle);
         if (this.session.hasJc303MultiApi) this.updateRef(targets, count++, 'jc303', this.session.jc303Handle);
@@ -274,7 +232,7 @@ class Open303Processor extends NativeVoiceProcessor {
             const target = targets[t];
             let sounding = false;
             for (let r = 0; r < rendered.length; r++) sounding ||= rendered[r].prefix === target.prefix;
-            if (sounding) this.push(target, frame, VoiceEvent.Param, paramId, value);
+            if (sounding) this.pushEvent(target, frame, VoiceEvent.Param, paramId, value);
             else this.setParamNow(target, paramId, value);
         }
     }
@@ -297,17 +255,15 @@ class Open303Processor extends NativeVoiceProcessor {
             ) {
                 const voices = this.renderedVoices();
                 for (let i = 0; i < voices.length; i++) {
-                    this.push(voices[i], f[0], type, f[2], f[3], f[4], f[5], f[6], f[7]);
+                    this.pushEvent(voices[i], f[0], type, f[2], f[3], f[4], f[5], f[6], f[7]);
                 }
-            } else if (type === OPENRB338_REST_EVENT) {
-                this.scheduleRest(f[EventField.frame], f[EventField.target], f[EventField.value]);
+                this.openrb()?.push(f[EventField.frame], type, f[EventField.target], f[EventField.value], f[EventField.a0]);
             }
         }
     }
 
-    private setParamNow(voice: Open303VoiceRef, paramId: number, value: number): void {
-        if (voice.prefix === 'openrb303') this.engineSelection.liveOpenrb338?.setParamNow(paramId, value);
-        else if (voice.prefix === 'highfid303') this.engineSelection.liveHighFid?.setParam(paramId, value);
+    private setParamNow(voice: NativeVoiceRef, paramId: number, value: number): void {
+        if (voice.prefix === 'highfid303') this.engineSelection.liveHighFid?.setParam(paramId, value);
         else if (voice.prefix === 'jc303') this.x.jc303_set_param(voice.handle, paramId, value);
         else this.x.open303_set_param(voice.handle, paramId, value);
     }
@@ -318,15 +274,12 @@ class Open303Processor extends NativeVoiceProcessor {
      */
     private releaseAllNotes(): void {
         for (const voice of this.renderedVoices()) {
-            if (isNative(voice)) {
-                this.cancelNotes(voice);
-                this.pushEvent(voice, 0, VoiceEvent.AllNotesOff, 0, 0);
-            } else {
-                const openrb = this.engineSelection.liveOpenrb338;
-                openrb?.cancelNotes();
-                openrb?.schedule(0, VoiceEvent.AllNotesOff, 0, 0);
-            }
+            this.cancelNotes(voice);
+            this.pushEvent(voice, 0, VoiceEvent.AllNotesOff, 0, 0);
         }
+        const openrb = this.openrb();
+        openrb?.cancelNotes();
+        openrb?.push(0, VoiceEvent.AllNotesOff, 0, 0);
     }
 
     /**
@@ -337,13 +290,14 @@ class Open303Processor extends NativeVoiceProcessor {
     private clearAllNotes(): void {
         if (!this.session.isInstantiated) return;
         for (const voice of this.renderedVoices()) this.quiesce(voice);
+        try {
+            this.openrb()?.quiesce();
+        } catch (e) {
+            console.error('[Open303] openrb-338 clearAllNotes failed:', e);
+        }
     }
 
-    private quiesce(voice: Open303VoiceRef): void {
-        if (!isNative(voice)) {
-            this.engineSelection.liveOpenrb338?.quiesce();
-            return;
-        }
+    private quiesce(voice: NativeVoiceRef): void {
         try {
             this.cancelNotes(voice);
             this.flushEvents(voice);
@@ -406,17 +360,13 @@ class Open303Processor extends NativeVoiceProcessor {
     ): void {
         const gain = Open303Processor.OUTPUT_GAIN;
         const busB = outputs[1];
-        const voices = this.renderedVoices();
-
-        const first = voices[0];
-        if (first && !isNative(first)) {
-            const openrb = this.engineSelection.liveOpenrb338;
-            // A trap silences the block; the part then steps down to stock.
-            if (!openrb?.render(this.blockStart, frames, left, right, gain)) this.engineSelection.openrb338Failed();
+        const openrb = this.openrb();
+        if (openrb) {
+            openrb.render(this.blockStart, frames, left, right, gain);
             return;
         }
-
-        const highFid = voices.find((v): v is NativeVoiceRef => v.prefix === 'highfid303');
+        const voices = this.renderedVoices();
+        const highFid = voices.find((v) => v.prefix === 'highfid303');
 
         if (highFid) {
             // L3: pick up knob moves from the shared coefficient table.
@@ -425,7 +375,7 @@ class Open303Processor extends NativeVoiceProcessor {
             if (voices.length === 2 && busB) {
                 // ── Live A/B (Phase L2): stock → output 0, high-fid → output 1 ──
                 const tStock = getTime();
-                this.renderVoice(first, frames, left, right, gain);
+                this.renderVoice(voices[0], frames, left, right, gain);
                 const stockUs = (getTime() - tStock) * 1000;
                 const tHigh = getTime();
                 this.renderVoice(highFid, frames, busB[0], busB[1], gain);
@@ -434,7 +384,7 @@ class Open303Processor extends NativeVoiceProcessor {
                 this.engineSelection.recordAbTiming(stockUs, highUs, quantumUs);
             } else {
                 // A/B without a second bus: the stock side still drains its events.
-                if (voices.length === 2) this.renderVoice(first, frames, undefined, undefined);
+                if (voices.length === 2) this.renderVoice(voices[0], frames, undefined, undefined);
                 const t0 = getTime();
                 this.renderVoice(highFid, frames, left, right, gain);
                 // CPU meter / glitch gate — degrade to stock rather than glitch.
@@ -443,11 +393,11 @@ class Open303Processor extends NativeVoiceProcessor {
             return;
         }
 
-        if (!first) {
+        if (voices.length === 0) {
             NativeVoiceProcessor.silence(left, right);
             return;
         }
-        this.renderVoice(first, frames, left, right, gain);
+        this.renderVoice(voices[0], frames, left, right, gain);
 
         // A/B still armed but side B is gone (CPU gate): mirror stock onto bus B
         // until the main thread collapses the blend to side A, so a blend parked

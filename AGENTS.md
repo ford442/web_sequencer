@@ -377,14 +377,49 @@ Their exports are declared once, in `emscripten/wasm_export_manifest.json`.
   (unit); `dwgsOscVoice.realWasm.test.ts` (integration: harmonics only, distinct
   waves, offline == live, processor gate timing).
 - **DWGS filter (#1674)**: the same module carries a resonant LP/BP/HP 4-pole ladder with
-  saturated feedback (`dflt_*`, `wasm_export_manifest.json#dwgsOsc.requiredFilter`, ABI 2)
+  saturated feedback (`dflt_*`, `wasm_export_manifest.json#dwgsOsc.requiredFilter`, since ABI 2)
   that any oscillator can select as `filterSource: 'dwgs'`. Deliberately NOT the RBJ
   response of the other three filter sources (24 dB/oct, ladder resonance). Runs as a
   separate stage node (`dwgs-filter-processor`, `src/engines/DwgsFilter.ts`) on its own
   instance of `dwgs_osc.wasm`. A change to the `dflt_*` surface needs the manifest,
   `src/audio-worklets/dwgsFilter.ts` and `src/test/helpers/dwgsOscWasmFixture.ts` updated
   together; `dwgsFilter.realWasm.test.ts` is the integration test.
-- See `docs/wasm/BUILD_NOTES.md#dwgs-osc` and `#dwgs-filter`.
+- **DWGS distortion (#1663)**: the same module (ABI 3) also carries a biased diode-pair saturation
+  with a DC blocker (`ddst_*`, `wasm_export_manifest.json#dwgsOsc.requiredDistortion`), selectable
+  after any oscillator and filter as `distortionSource: 'dwgs'`. Asymmetric on purpose (even
+  harmonics), unlike the WASM OSC / Rust soft clip. Stage node `dwgs-distortion-processor`,
+  bridge `src/engines/DwgsDistortion.ts`; `ddst_configure` takes the sample rate (for the
+  blocker). A change to the `ddst_*` surface needs the manifest, `src/audio-worklets/dwgsDistortion.ts`
+  and the fixture updated together; `dwgsDistortion.realWasm.test.ts` is the integration test.
+- See `docs/wasm/BUILD_NOTES.md#dwgs-osc`, `#dwgs-filter` and `#dwgs-distortion`.
+- **JS distortion (#1663)**: `distortionSource: 'native'` is the terminal fallback — a graph-native
+  `WaveShaperNode` on `tanh(g·x)/tanh(g)` (`backends/nativeDistortion.ts` is the curve,
+  `src/engines/NativeDistortion.ts` the stage, played through the `TableDistortionNode` the other
+  table sources share). It needs no engine, module, GPU or runtime, so `getNativeDistortion()` is a
+  process-wide singleton, not a slot the engine fills. `VoiceDistortion.apply` and the offline
+  `acquireOfflineDistortionKernel` fall back to it when the requested source cannot run, reporting
+  under the *requested* source's id with `activeBackend: 'native'` (never silent); only a context
+  without `WaveShaperNode` is left undistorted (`distortion-source:native`). Do not add a source
+  that cannot fall back to it. See `docs/wasm/BUILD_NOTES.md#js-distortion`.
+- **WebGPU distortion (#1663)**: `distortionSource: 'webgpu'` is NOT a worklet stage either — the
+  GPU bakes one `sin(π/2·tanh(g·x))` transfer curve per DRIVE step (101 × 4097, one dispatch,
+  `src/engines/WebGpuDistortion.ts`; `backends/gpuDistortion.ts` is the f64 mirror) and a voice
+  plays it through a native `WaveShaperNode` with dry / wet gains for MIX. It has its own slot
+  (`getGpuDistortion`), not a `getDistortionStage` entry: `StagedDistortionSource` excludes it.
+  A bake that is missing or failed falls back to the JS distortion (below) and says so.
+  The WGSL carries its own `sin` (the built-in is allowed 2⁻¹¹ error); run
+  `node tools/measure_gpu_distortion.mjs` (real adapter) after touching the shader.
+  See `docs/wasm/BUILD_NOTES.md#webgpu-distortion`.
+- **Pyodide distortion (#1663)**: `distortionSource: 'pyodide'` is the other table source (CPython
+  cannot run in a worklet either). SciPy renders the same 101 × 4097 bank with a Gaussian-CDF curve,
+  `erf(k·g·x)/erf(k·g)` (`generate_distortion_bank` in `src/pyodide/hyphon_engine.py`;
+  `backends/pyodideDistortion.ts` is the f64 mirror, `src/engines/PyodideDistortion.ts` the bridge)
+  and a voice plays it through the `WaveShaperNode` it shares with the WebGPU source
+  (`TableDistortionNode`). Slot `getPyodideDistortion`, not a `getDistortionStage` entry. The runtime
+  loads on demand: selecting the source requests it (`useRequestPythonForWaveforms`), and until it is
+  ready — or if it failed — the note plays the JS distortion and says so (`distortion-source:pyodide`).
+  Keep the constants in TS (the bank's size / steps / max gain are passed into Python).
+  See `docs/wasm/BUILD_NOTES.md#pyodide-distortion`.
 - **WebGPU filter (#1675)**: `filterSource: 'webgpu'` is NOT a worklet stage (a GPU cannot run in
   the audio thread) — it folds the RBJ response into every harmonic of the `wgsl-*` additive
   kernel (`WebGpuOscillator`, two passes; `gpuFilter.ts` is the f64 mirror) and the voice loops
@@ -437,6 +472,7 @@ Their exports are declared once, in `emscripten/wasm_export_manifest.json`.
 - **Why separate**: one instance per synth voice, each with 33 KiB of BLEP/BLAMP tables — not something to multiply inside `hyphon_native`'s voice heap.
 - **Runtime**: one `cpp-osc-processor` AudioWorklet node per synth voice (`src/engines/CppOscillator.ts`, `CppWorkletBackend`); offline bounces via `src/audio/offline/OfflineCppOscEngine.ts`, bit-identical. Never a main-thread buffer (`oscillatorEngineContract.test.ts`).
 - **C++ filter (#1673)**: the same module carries a resonant LP/BP/HP trapezoidal state variable filter (`cflt_*`, ABI 2) that any oscillator can select as `filterSource: 'cpp'`; it runs as a separate stage node (`cpp-filter-processor`, `src/engines/CppFilter.ts`) on its own instance of `cpp_osc.wasm` (never `hyphon_native`). A change to the `cflt_*` surface needs the manifest, `pnpm run gen:native-types`, `src/audio-worklets/cppFilter.ts` and the hand-encoded fixture `src/test/helpers/cppOscWasmFixture.ts` updated together.
+- **C++ distortion (#1663)**: the same module (ABI 3) also carries a tanh soft-clip waveshaper (`cdst_*`, in `wasm_export_manifest.json#cppOsc.required`): a Padé [7/6] tanh held at |x| = 4.5, gain `24^drive` (exponential, unlike the WASM OSC / Rust `1 + 23·drive`), `f32x4` where the build has SIMD and a bit-identical scalar twin (`cpp_osc_scalar.wasm`, no FMA, no `-ffast-math`). Selectable after any oscillator and filter as `distortionSource: 'cpp'`; stage node `cpp-distortion-processor`, bridge `src/engines/CppDistortion.ts`, its own instance of `cpp_osc.wasm`. Stateless, so `cdst_configure(drive, mix)` takes no sample rate. A change to the `cdst_*` surface needs the manifest, `pnpm run gen:native-types`, `src/audio-worklets/cppDistortion.ts` and the fixture `src/test/helpers/cppOscWasmFixture.ts` updated together; `cppDistortion.realWasm.test.ts` is the integration test (it checks SIMD == scalar to the bit). The panel is brushed silver with a rainbow edge (`src/components/distortionSilver.ts`). See `docs/wasm/BUILD_NOTES.md#cpp-distortion`.
 - **Tests**: `src/__tests__/cppOscModule.test.ts` (unit, hermetic); `cppOscVoice.realWasm.test.ts` (integration: alias floor, offline == live, processor gate timing) and `cppFilter.realWasm.test.ts` (filter vs RBJ, == the WASM OSC and Rust filters, smooth sweeps, processor block handling). See `docs/wasm/BUILD_NOTES.md#cpp-osc` and `#cpp-filter`.
 
 ### 3d. openrb-338 World (`/openrb338`): **opt-in, not shipped**

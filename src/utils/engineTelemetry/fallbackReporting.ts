@@ -203,6 +203,52 @@ export function logFilterSourceRecovered(source: string): void {
 }
 
 /**
+ * A distortion source could not run (#1663). `substitute` is the label of the source
+ * that plays instead (the `native` "JS" distortion, the terminal fallback); null when
+ * nothing does and the note plays undistorted, so the report says what is lost.
+ */
+export function logDistortionSourceFallback(
+  requestedSource: string,
+  reason: string,
+  issueId = 'distortion-source',
+  /** The table source runs on the GPU; the others in wasm. */
+  category: 'wasm' | 'gpu' = 'wasm',
+  substitute: string | null = null,
+): void {
+  const outcome = substitute ? `using the ${substitute} distortion` : 'playing without distortion';
+  const detail = `distortion source "${requestedSource}" unavailable, ${outcome} (${reason})`;
+  console.warn(`[DistortionSourceFallback] ${detail}`);
+  try {
+    engineTelemetry.registerResolution('distortion', substitute ? 'native' : 'none', detail);
+    engineTelemetry.recordDegradation('distortion', true, detail);
+    engineDegradationStore.report({
+      id: issueId,
+      subsystem: 'distortion',
+      category,
+      message: substitute
+        ? `The ${requestedSource} distortion is unavailable: using the ${substitute} distortion`
+        : `Distortion is off: the ${requestedSource} distortion is unavailable`,
+      reason: detail,
+      status: 'active',
+      activeBackend: substitute ? 'native' : 'none',
+      requestedBackend: requestedSource,
+      retryable: false,
+    });
+  } catch {
+    /* telemetry must never break audio */
+  }
+}
+
+/** A distortion source that had fallen back runs again. */
+export function logDistortionSourceRecovered(source: string): void {
+  try {
+    engineTelemetry.recordDegradation('distortion', false, `${source} distortion is running again`);
+  } catch {
+    /* telemetry must never break audio */
+  }
+}
+
+/**
  * Loud fallback signal: always logs a concrete reason to the console and
  * records it in engineTelemetry before any JS-voice fallback is used.
  */

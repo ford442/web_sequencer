@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Build openrb338.wasm (GPL-3.0-only, opt-in; never part of build:native).
+# Build openrb338.wasm (GPL-3.0-only; not part of build:native, run by build:release and dev).
 #
 #   bash openrb338/build.sh            # -> openrb338/pkg/openrb338.wasm
 #   bash openrb338/build.sh --verify   # also check it bit for bit against upstream openrb-338,
 #                                      # and that its audio-thread exports cannot grow memory
 #
-# The output stays in openrb338/pkg/ (gitignored): nothing here copies it into public/, so no
-# published build bundles it until the licence decision says so
-# (docs/audio-engine/openrb338-voice.md).
+# The output stays in openrb338/pkg/ (gitignored): nothing here copies it into public/. The
+# default Hyphon build bundles it (scripts/openrb338-flavour.mjs; the project is GPL-3.0-or-later,
+# docs/audio-engine/openrb338-licensing.md); HYPHON_OPENRB338=0 makes a stub build without it.
 set -euo pipefail
 cd "$(dirname "$0")"
 

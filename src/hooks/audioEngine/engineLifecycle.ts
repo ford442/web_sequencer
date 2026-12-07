@@ -4,12 +4,19 @@ import { WebGpuOscillator } from '../../engines/WebGpuOscillator';
 import { WasmOscillator } from '../../engines/WasmOscillator';
 import { RustOscillator } from '../../engines/RustOscillator';
 import { WamFilter, setWamFilter } from '../../engines/WamFilter';
+import { WamDistortion, setWamDistortion } from '../../engines/WamDistortion';
 import { RustFilter, setRustFilter } from '../../engines/RustFilter';
+import { RustDistortion, setRustDistortion } from '../../engines/RustDistortion';
+import { DwgsDistortion, setDwgsDistortion } from '../../engines/DwgsDistortion';
 import { CppFilter, setCppFilter } from '../../engines/CppFilter';
+import { CppDistortion, setCppDistortion } from '../../engines/CppDistortion';
 import { DwgsFilter, setDwgsFilter } from '../../engines/DwgsFilter';
 import { WebGpuFilter } from '../../engines/WebGpuFilter';
+import { WebGpuDistortion } from '../../engines/WebGpuDistortion';
+import { getGpuDistortion, getPyodideDistortion, setGpuDistortion, setPyodideDistortion } from '../../engines/distortionStages';
 import { getGpuFilter, getPyodideFilter, setGpuFilter, setPyodideFilter } from '../../engines/filterStages';
 import { PyodideFilter } from '../../engines/PyodideFilter';
+import { PyodideDistortion } from '../../engines/PyodideDistortion';
 import { CppOscillator } from '../../engines/CppOscillator';
 import { DwgsOscillator } from '../../engines/DwgsOscillator';
 import { BackendRegistry, setOscillatorRegistry } from '../../engines/backends/BackendRegistry';
@@ -128,12 +135,20 @@ export interface EngineLifecycleUrls {
     /** The "WASM OSC filter" worklet (#1663) and the wasm it runs. */
     wamFilterProcessorUrl: string;
     wamFilterWasmUrl: string;
+    /** The "WASM OSC distortion" worklet (#1663); its wasm is `wamFilter.wasm`, the filter's own module. */
+    wamDistortionProcessorUrl: string;
     /** The "Rust filter" worklet (#1672); its wasm is `rust_osc.wasm`, the oscillator's own module. */
     rustFilterProcessorUrl: string;
+    /** The "Rust distortion" worklet (#1663); its wasm is `rust_osc.wasm`, the oscillator's own module. */
+    rustDistortionProcessorUrl: string;
     /** The "C++ filter" worklet (#1673); its wasm is `cpp_osc.wasm`, the oscillator's own module. */
     cppFilterProcessorUrl: string;
+    /** The "C++ distortion" worklet (#1663); its wasm is `cpp_osc.wasm`, the oscillator's own module. */
+    cppDistortionProcessorUrl: string;
     /** The "DWGS filter" worklet (#1674); its wasm is `dwgs_osc.wasm`, the oscillator's own module. */
     dwgsFilterProcessorUrl: string;
+    /** The "DWGS distortion" worklet (#1663); its wasm is `dwgs_osc.wasm`, the oscillator's own module. */
+    dwgsDistortionProcessorUrl: string;
     /** `cpp-*` oscillator voices (#1665). */
     cppOscProcessorUrl: string;
     /** `dwgs-*` oscillator voices (#1666). */
@@ -266,10 +281,23 @@ export async function initializeAudioContextAndEngines(
     // bank cache over the same device — a voice that selects it asks `getGpuFilter()` for a
     // filtered table, and plays its native filter, said out loud, when WebGPU is not usable.
     setGpuFilter(new WebGpuFilter(webGpuBackend.raw));
+    // The "WebGPU distortion" (#1663): the same kind of table source. The GPU bakes one
+    // waveshaper curve per drive step in a single dispatch, off the boot path (nothing
+    // here waits for it); a note plays the curve through a `WaveShaperNode`, and plays the
+    // JS distortion instead, said out loud, until it is baked or when WebGPU is not usable.
+    const gpuDistortion = new WebGpuDistortion(webGpuBackend.raw);
+    setGpuDistortion(gpuDistortion);
+    void gpuDistortion.init();
     // The "Pyodide filter" (#1676): the same kind of table filter over the Python runtime,
     // which loads on demand — so nothing here loads it or waits for it; a voice asks, and
     // plays its native filter until the runtime is there.
     setPyodideFilter(new PyodideFilter());
+    // The "Pyodide distortion" (#1663): a table source over the same runtime. SciPy renders one
+    // erf waveshaper curve per drive step in a single call, the first time a voice that selects
+    // it finds the runtime ready; nothing here loads Python or waits for it, and a note plays
+    // the JS distortion instead, said out loud, until then. (The JS distortion itself is
+    // not built here: `getNativeDistortion()` is always there.)
+    setPyodideDistortion(new PyodideDistortion());
 
     loadingProgressStore.startStep('wasmEngine');
     await wamBackend.init(context);
@@ -285,24 +313,50 @@ export async function initializeAudioContextAndEngines(
     const wamFilter = new WamFilter(urls.wamFilterProcessorUrl, urls.wamFilterWasmUrl);
     setWamFilter(wamFilter);
     await wamFilter.init(context);
+    // The "WASM OSC distortion" (#1663): a post-filter waveshaper stage in the same
+    // module, independent of whether the filter above came up. A voice that selects it
+    // asks `getWamDistortion()`; if this init failed it plays the JS distortion and says so.
+    const wamDistortion = new WamDistortion(urls.wamDistortionProcessorUrl, urls.wamFilterWasmUrl);
+    setWamDistortion(wamDistortion);
+    await wamDistortion.init(context);
     // The "Rust filter" (#1672): the same kind of stage, in the Rust kernel's module
     // (compiled once and shared with the `rust-*` voices above). Independent of
     // whether the `rust-*` oscillator itself came up.
     const rustFilter = new RustFilter(urls.rustFilterProcessorUrl);
     setRustFilter(rustFilter);
     await rustFilter.init(context);
+    // The "Rust distortion" (#1663): a post-filter waveshaper stage in the same Rust
+    // module (compiled once and shared with the voices and filter above), independent
+    // of whether either of them came up. A voice that selects it asks
+    // `getDistortionStage('rust')`; if this init failed it plays the JS distortion and says so.
+    const rustDistortion = new RustDistortion(urls.rustDistortionProcessorUrl);
+    setRustDistortion(rustDistortion);
+    await rustDistortion.init(context);
     // The "C++ filter" (#1673): the same kind of stage, in the C++ kernel's module
     // (compiled once and shared with the `cpp-*` voices above). Independent of
     // whether the `cpp-*` oscillator itself came up.
     const cppFilter = new CppFilter(urls.cppFilterProcessorUrl);
     setCppFilter(cppFilter);
     await cppFilter.init(context);
+    // The "C++ distortion" (#1663): a post-filter SIMD tanh waveshaper in that same
+    // module (shared with the `cpp-*` voices and the filter above), independent of
+    // whether either of them came up. A voice that selects it asks
+    // `getDistortionStage('cpp')`; if this init failed it plays the JS distortion and says so.
+    const cppDistortion = new CppDistortion(urls.cppDistortionProcessorUrl);
+    setCppDistortion(cppDistortion);
+    await cppDistortion.init(context);
     // The "DWGS filter" (#1674): the same kind of stage in the DWGS kernel's
     // module (shared with the `dwgs-*` voices), but its own 24 dB/oct ladder
     // sound. Independent of whether the `dwgs-*` oscillator itself came up.
     const dwgsFilter = new DwgsFilter(urls.dwgsFilterProcessorUrl);
     setDwgsFilter(dwgsFilter);
     await dwgsFilter.init(context);
+    // The "DWGS distortion" (#1663): a post-filter diode saturation in that same
+    // module. A voice that selects it asks `getDistortionStage('dwgs')`; if this
+    // init failed it plays the JS distortion and says so.
+    const dwgsDistortion = new DwgsDistortion(urls.dwgsDistortionProcessorUrl);
+    setDwgsDistortion(dwgsDistortion);
+    await dwgsDistortion.init(context);
     loadingProgressStore.completeStep('wasmEngine');
 
     // Fails until a runtime attaches — the point of the call is to hand the
@@ -582,6 +636,15 @@ export async function teardownAudioEngine(
     safely('gpuFilter', () => {
         getGpuFilter()?.dispose();
         setGpuFilter(null);
+    });
+    // The distortion bank is baked through the old engine's device; the next init bakes its own.
+    safely('gpuDistortion', () => {
+        getGpuDistortion()?.dispose();
+        setGpuDistortion(null);
+    });
+    safely('pyodideDistortion', () => {
+        getPyodideDistortion()?.dispose();
+        setPyodideDistortion(null);
     });
     safely('pyodideFilter', () => {
         getPyodideFilter()?.dispose();

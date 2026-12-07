@@ -60,9 +60,13 @@ import rustOscProcessorUrl from '../audio-worklets/rust-osc-processor.ts?worker&
 import cppOscProcessorUrl from '../audio-worklets/cpp-osc-processor.ts?worker&url';
 import dwgsOscProcessorUrl from '../audio-worklets/dwgs-osc-processor.ts?worker&url';
 import wamFilterProcessorUrl from '../audio-worklets/wam-filter-processor.ts?worker&url';
+import wamDistortionProcessorUrl from '../audio-worklets/wam-distortion-processor.ts?worker&url';
 import rustFilterProcessorUrl from '../audio-worklets/rust-filter-processor.ts?worker&url';
+import rustDistortionProcessorUrl from '../audio-worklets/rust-distortion-processor.ts?worker&url';
 import cppFilterProcessorUrl from '../audio-worklets/cpp-filter-processor.ts?worker&url';
+import cppDistortionProcessorUrl from '../audio-worklets/cpp-distortion-processor.ts?worker&url';
 import dwgsFilterProcessorUrl from '../audio-worklets/dwgs-filter-processor.ts?worker&url';
+import dwgsDistortionProcessorUrl from '../audio-worklets/dwgs-distortion-processor.ts?worker&url';
 // The wasm the filter worklet runs (assembly/wamFilter.wasm, built by `build:wasm:wamfilter`).
 // A URL, not an import of the bytes: the main thread fetches + compiles it and hands the
 // compiled module to each worklet node.
@@ -245,9 +249,13 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
                 dwgsOscProcessorUrl,
                 wamFilterProcessorUrl,
                 wamFilterWasmUrl,
+                wamDistortionProcessorUrl,
                 rustFilterProcessorUrl,
+                rustDistortionProcessorUrl,
                 cppFilterProcessorUrl,
+                cppDistortionProcessorUrl,
                 dwgsFilterProcessorUrl,
+                dwgsDistortionProcessorUrl,
             }, precreated?.latencyHint, precreated);
 
             liveContextRef.current = context;

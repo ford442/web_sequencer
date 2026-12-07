@@ -18,7 +18,7 @@ export const CACHE_MANIFEST_REL = path.join('.cache', 'native', 'native-artifact
 const AS_MODULES = [
   { id: 'as-oscillators', source: 'assembly/oscillators.ts', script: 'build:wasm:oscillators', stem: 'oscillators', shared: ['assembly/biquad.ts'] },
   // The "WASM OSC filter" (#1663): assembly/biquad.ts as a streaming worklet filter.
-  { id: 'as-wamfilter', source: 'assembly/wamFilter.ts', script: 'build:wasm:wamfilter', stem: 'wamFilter', shared: ['assembly/biquad.ts'] },
+  { id: 'as-wamfilter', source: 'assembly/wamFilter.ts', script: 'build:wasm:wamfilter', stem: 'wamFilter', shared: ['assembly/biquad.ts', 'assembly/distortion.ts'] },
   { id: 'as-freezer', source: 'assembly/trackFreezer.ts', script: 'build:wasm:freezer', stem: 'trackFreezer' },
   { id: 'as-fft', source: 'assembly/fft.ts', script: 'build:wasm:fft', stem: 'fft' },
   { id: 'as-audioexport', source: 'assembly/audioExport.ts', script: 'build:wasm:audioexport', stem: 'audioExport' },

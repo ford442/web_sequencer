@@ -75,6 +75,32 @@
 //     voice module's heap. A filter node does not call cosc_init, so it never
 //     builds the oscillator's residual tables.
 //
+// The kernel also carries the **C++ distortion** (#1663): a drive-controlled
+// soft-clip waveshaper that any oscillator can select as a stage after its
+// filter (`SynthParams.distortionSource === 'cpp'`), run by a third kind of
+// instance of this module (src/audio-worklets/cpp-distortion-processor.ts).
+//
+//   * Curve: the Pade [7/6] approximant of tanh, held at |x| = 4.5. It is odd
+//     (odd harmonics, no DC), monotonic, and within 4.2e-5 (-87 dB) of the true
+//     tanh wherever it is not held — a tanh soft clip, not the Rust OSC's
+//     cheaper [3/2] one, which is 2e-2 off by |x| = 2. Only + - * / and selects:
+//     no libm.
+//   * Law: gain = 24^drive (+27.6 dB at the top, exponential in drive so the
+//     knob sweeps evenly), wet = shape(gain x) / shape(gain) so a full-scale
+//     input leaves at full scale at every drive, out = (1 - mix) x + mix wet.
+//   * SIMD, with the scalar twin: built with -msimd128 the block runs four
+//     samples at a time on f32x4 (`distShape4` / `distSample4`, one division for
+//     the shape and one for the normalisation — the latter once per block at a
+//     steady drive); the scalar build runs `distShape` / `distSample`, the same
+//     operations in the same order. No FMA and no -ffast-math, so the two
+//     builds agree to the bit (src/audio-worklets/__tests__/cppDistortion.realWasm.test.ts).
+//   * Stateless apart from the knobs: no recursive state, so no denormal flush
+//     and nothing to ring into the next note. Gain and mix ramp linearly across
+//     a block from where the last one ended; the first block after a reset
+//     starts at its targets.
+//   * Placement: the same standalone cpp_osc.wasm, one instance per voice that
+//     selects it, 4 KiB of buffer and 16 B of state added to the statics.
+//
 // ABI (extern "C", the `cppOsc` section of wasm_export_manifest.json):
 //   cosc_abi_version() -> int          bumps when the surface changes
 //   cosc_max_frames()  -> int          capacity of the I/O buffers
@@ -89,6 +115,11 @@
 //   cflt_configure(sample_rate, cutoff, resonance, type) -> int   1 on success
 //   cflt_reset()                       filter from rest
 //   cflt_process(frames) -> int        frames filtered
+//   cdst_buf_ptr()     -> float*       distortion I/O buffer (shaped in place)
+//   cdst_configure(drive, mix) -> int  both 0-1 (clamped); 1 on success, 0 (last
+//                                      settings kept) for a non-finite value
+//   cdst_reset()                       next block starts at its targets
+//   cdst_process(frames) -> int        frames shaped
 
 #include <emscripten/emscripten.h>
 
@@ -104,7 +135,7 @@
 
 namespace {
 
-constexpr int kAbiVersion = 2;
+constexpr int kAbiVersion = 3;
 
 // A render quantum is 128 frames today; the headroom matches the Rust OSC so
 // both worklets chunk the same way. Larger requests are split by the caller.
@@ -359,6 +390,189 @@ struct Svf {
 // never filters, and neither may disturb the other's buffers.
 alignas(16) float gFilterBuf[kMaxFrames];
 Svf gFilter;
+
+// ── C++ distortion (#1663) ──────────────────────────────────────────────────
+
+// Gain into the shaper at drive = 1: 24x, +27.6 dB, the same ceiling as the
+// WASM OSC and Rust distortions. The *law* is not theirs: those ramp the gain
+// linearly in drive, so the first third of the knob does little and the last
+// does most; here the gain is exponential in drive, 24^drive, so equal knob
+// steps are equal steps in dB and DRIVE sweeps evenly.
+constexpr double kDistGainOctaves = 4.584962500721156;  // log2(24)
+constexpr double kLn2 = 0.6931471805599453;
+
+// |x| past which the shaper holds its value. The Pade [7/6] of tanh below is
+// monotonic, within 4.2e-5 (-87 dB) of tanh up to here and crosses 1 near 4.95,
+// so clamping at 4.5 keeps it a pure soft clip with no overshoot.
+constexpr float kDistKnee = 4.5f;
+
+/**
+ * 2^t for t in [0, 5): the exponent's integer part by repeated doubling (exact),
+ * the fractional part as e^(f ln2) by its Taylor series through f^10 (the first
+ * omitted term is < 5e-10). Plain f64 arithmetic, once per configure — no libm,
+ * so both builds (and every browser) get the same gain bit for bit.
+ */
+inline double exp2Octaves(double t) {
+    const int n = static_cast<int>(t);  // t >= 0: truncation is floor
+    const double f = (t - static_cast<double>(n)) * kLn2;
+    double acc = 1.0;
+    for (int k = 10; k >= 1; --k) acc = 1.0 + acc * f / static_cast<double>(k);
+    for (int i = 0; i < n; ++i) acc *= 2.0;
+    return acc;
+}
+
+/** drive in [0, 1] -> gain in [1, 24]. */
+inline float distGainFor(float drive) {
+    return static_cast<float>(exp2Octaves(static_cast<double>(drive) * kDistGainOctaves));
+}
+
+inline float clamp01f(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+
+/** True when `x` is neither NaN nor infinite (exponent bits not all ones). */
+inline bool finiteBits(float x) {
+    return (__builtin_bit_cast(uint32_t, x) & 0x7f800000u) != 0x7f800000u;
+}
+
+/**
+ * The Pade [7/6] approximant of tanh, held at +-kDistKnee:
+ *
+ *   shape(x) = x (135135 + 17325 x^2 + 378 x^4 + x^6)
+ *                / (135135 + 62370 x^2 + 3150 x^4 + 28 x^6)
+ *
+ * Odd (odd harmonics only, no DC), monotonic, continuous at the hold. Only
+ * + - * / and two selects — no libm — so the f32x4 twin below is the same
+ * operations in the same order and the two builds agree to the bit. The clamp is
+ * spelled as the wasm instruction's contract (`pmax` then `pmin`: a < b ? b : a,
+ * b < a ? b : a), so a NaN would not survive it; callers never pass one.
+ */
+inline float distShape(float x) {
+    const float lo = x < -kDistKnee ? -kDistKnee : x;
+    const float c = kDistKnee < lo ? kDistKnee : lo;
+    const float c2 = c * c;
+    const float num = c * (135135.0f + c2 * (17325.0f + c2 * (378.0f + c2)));
+    const float den = 135135.0f + c2 * (62370.0f + c2 * (3150.0f + 28.0f * c2));
+    return num / den;
+}
+
+/**
+ * One output sample at gain `g` (1-24) and `mix` (0-1), with `norm` = distShape(g):
+ *
+ *   wet = shape(g x) / shape(g)
+ *   out = (1 - mix) x + mix wet
+ *
+ * (Not x + mix (wet - x): that cancels at mix = 1 for a huge x, so the two ends
+ * of the knob would not be exactly the shaped and the dry signal.) Dividing by
+ * shape(g) makes a full-scale input leave at full scale at every drive, so DRIVE
+ * thickens the sound instead of just making it louder. A non-finite input is
+ * silenced, not shaped: one stray NaN must not poison the signal path.
+ */
+inline float distSample(float x, float g, float mix, float norm) {
+    const float dry = finiteBits(x) ? x : 0.0f;
+    const float wet = distShape(g * dry) / norm;
+    return (1.0f - mix) * dry + mix * wet;
+}
+
+#if COSC_SIMD
+/** distShape, four lanes. */
+inline v128_t distShape4(v128_t x) {
+    const v128_t knee = wasm_f32x4_splat(kDistKnee);
+    const v128_t c = wasm_f32x4_pmin(wasm_f32x4_pmax(x, wasm_f32x4_splat(-kDistKnee)), knee);
+    const v128_t c2 = wasm_f32x4_mul(c, c);
+    const v128_t num = wasm_f32x4_mul(
+        c, wasm_f32x4_add(wasm_f32x4_splat(135135.0f),
+            wasm_f32x4_mul(c2, wasm_f32x4_add(wasm_f32x4_splat(17325.0f),
+                wasm_f32x4_mul(c2, wasm_f32x4_add(wasm_f32x4_splat(378.0f), c2))))));
+    const v128_t den = wasm_f32x4_add(wasm_f32x4_splat(135135.0f),
+        wasm_f32x4_mul(c2, wasm_f32x4_add(wasm_f32x4_splat(62370.0f),
+            wasm_f32x4_mul(c2, wasm_f32x4_add(wasm_f32x4_splat(3150.0f),
+                wasm_f32x4_mul(wasm_f32x4_splat(28.0f), c2))))));
+    return wasm_f32x4_div(num, den);
+}
+
+/** distSample, four lanes; `norm` is distShape(g) per lane. */
+inline v128_t distSample4(v128_t x, v128_t g, v128_t mix, v128_t norm) {
+    const v128_t expMask = wasm_i32x4_splat(0x7f800000);
+    // Lanes whose exponent bits are all ones (NaN, +-inf) become +0.
+    const v128_t dry = wasm_v128_and(x, wasm_i32x4_ne(wasm_v128_and(x, expMask), expMask));
+    const v128_t wet = wasm_f32x4_div(distShape4(wasm_f32x4_mul(g, dry)), norm);
+    return wasm_f32x4_add(
+        wasm_f32x4_mul(wasm_f32x4_sub(wasm_f32x4_splat(1.0f), mix), dry),
+        wasm_f32x4_mul(mix, wet));
+}
+#endif
+
+/**
+ * The waveshaper's knobs and nothing else: there is no recursive state, so no
+ * denormal flush and nothing to ring into the next note. A block's gain and mix
+ * ramp linearly from where the last block ended to its target (sample i of the
+ * call sees g0 + step i, a function of i, not a running sum, so the vector and
+ * scalar paths land on the same bits), and the first block after a reset
+ * starts at the targets.
+ */
+struct Distortion {
+    float gainTarget = 1.0f;
+    float mixTarget = 0.0f;
+    float gainNow = 1.0f;
+    float mixNow = 0.0f;
+    bool primed = false;
+    bool configured = false;
+
+    /** Both knobs clamped to [0, 1]; false (keeping the last settings) for a non-finite value. */
+    bool configure(float drive, float mix) {
+        if (!(drive - drive == 0.0f) || !(mix - mix == 0.0f)) return false;
+        gainTarget = distGainFor(clamp01f(drive));
+        mixTarget = clamp01f(mix);
+        configured = true;
+        return true;
+    }
+
+    /** The next block starts at the targets (a new note), not at the last block's values. */
+    void reset() { primed = false; }
+
+    void process(float* buf, int n) {
+        if (!primed) {
+            gainNow = gainTarget;
+            mixNow = mixTarget;
+            primed = true;
+        }
+        const float step = n > 0 ? 1.0f / static_cast<float>(n) : 0.0f;
+        const float g0 = gainNow;
+        const float gStep = (gainTarget - gainNow) * step;
+        const float m0 = mixNow;
+        const float mStep = (mixTarget - mixNow) * step;
+        gainNow = gainTarget;
+        mixNow = mixTarget;
+        // At a steady gain (almost always) shape(g) is one number for the block.
+        const bool steady = gStep == 0.0f;
+        const float steadyNorm = distShape(g0);
+        int i = 0;
+#if COSC_SIMD
+        const v128_t lane = wasm_f32x4_make(0.0f, 1.0f, 2.0f, 3.0f);
+        const v128_t g0v = wasm_f32x4_splat(g0);
+        const v128_t gStepV = wasm_f32x4_splat(gStep);
+        const v128_t m0v = wasm_f32x4_splat(m0);
+        const v128_t mStepV = wasm_f32x4_splat(mStep);
+        const v128_t steadyNormV = wasm_f32x4_splat(steadyNorm);
+        for (; i + 4 <= n; i += 4) {
+            const v128_t k = wasm_f32x4_add(wasm_f32x4_splat(static_cast<float>(i)), lane);
+            const v128_t g = wasm_f32x4_add(g0v, wasm_f32x4_mul(gStepV, k));
+            const v128_t m = wasm_f32x4_add(m0v, wasm_f32x4_mul(mStepV, k));
+            const v128_t norm = steady ? steadyNormV : distShape4(g);
+            wasm_v128_store(buf + i, distSample4(wasm_v128_load(buf + i), g, m, norm));
+        }
+#endif
+        for (; i < n; ++i) {
+            const float k = static_cast<float>(i);
+            const float g = g0 + gStep * k;
+            buf[i] = distSample(buf[i], g, m0 + mStep * k, steady ? steadyNorm : distShape(g));
+        }
+    }
+};
+
+// Separate from `g` and `gFilterBuf`: a distortion instance never renders and
+// never filters.
+alignas(16) float gDistBuf[kMaxFrames];
+Distortion gDist;
 
 // 4-term Blackman-Harris (-92 dB sidelobes).
 constexpr double kBh0 = 0.35875;
@@ -800,6 +1014,21 @@ EMSCRIPTEN_KEEPALIVE int cflt_process(int frames) {
     if (!gFilter.configured) return n;
     gFilter.process(gFilterBuf, n);
     gFilter.flushDenormals();
+    return n;
+}
+
+EMSCRIPTEN_KEEPALIVE float* cdst_buf_ptr() { return gDistBuf; }
+
+EMSCRIPTEN_KEEPALIVE int cdst_configure(float drive, float mix) { return gDist.configure(drive, mix) ? 1 : 0; }
+
+EMSCRIPTEN_KEEPALIVE void cdst_reset() { gDist.reset(); }
+
+EMSCRIPTEN_KEEPALIVE int cdst_process(int frames) {
+    const int n = frames < 0 ? 0 : (frames > kMaxFrames ? kMaxFrames : frames);
+    // Never configured: pass through (the worklet refuses to run before the
+    // first successful cdst_configure, so this is only a safe default).
+    if (!gDist.configured) return n;
+    gDist.process(gDistBuf, n);
     return n;
 }
 

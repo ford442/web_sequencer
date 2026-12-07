@@ -85,11 +85,16 @@ export function makeContext() {
         }),
         createDelay: vi.fn(() => node('delay', { delayTime: { value: 0 } })),
         createStereoPanner: vi.fn(() => node('panner', { pan: param() })),
+        // The graph-native distortion (#1663) is a WaveShaperNode on a baked curve.
+        createWaveShaper: vi.fn(() => node('shaper', { curve: null, oversample: 'none' })),
     };
     const ctx = { sampleRate: RATE, currentTime: 0, ...mocks } as unknown as AudioContext;
     const find = (name: string) => nodes.find((n) => n.name === name)!;
-    // Voice builds filterBus first, then the biquad, then the output gain.
-    return { ctx, mocks, nodes, find, bus: () => gains[0], outGain: () => gains[1], biquad: () => find('biquad') };
+    // Voice builds filterBus first, then the biquad, then the distortion bus, then the
+    // envelope gain. Every filter's output lands on the distortion bus (#1663), which
+    // feeds the envelope gain directly or through the distortion stage: `outGain` is
+    // that landing node (what the filter suites mean by "the output"), `envGain` the VCA.
+    return { ctx, mocks, nodes, find, bus: () => gains[0], outGain: () => gains[1], distBus: () => gains[1], envGain: () => gains[2], biquad: () => find('biquad') };
 }
 
 // ── Backend stubs ────────────────────────────────────────────────────────────

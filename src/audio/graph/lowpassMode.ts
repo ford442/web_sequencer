@@ -91,7 +91,7 @@ export interface LowpassModeStatus {
 /** Crossfade time for a live A/B switch: a hard cut between two filters clicks. */
 export const LOWPASS_SWITCH_RAMP_SECONDS = 0.02;
 
-export const OPENRB_UNAVAILABLE_REASON = 'openrb338.wasm not loaded (opt-in GPL build)';
+export const OPENRB_UNAVAILABLE_REASON = 'openrb338.wasm not loaded';
 
 /**
  * The standard branch: a single node (the RBJ biquad), or a dual-port stage

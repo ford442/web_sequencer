@@ -8,6 +8,7 @@
  *   node scripts/check-release-dist.mjs
  *   HYPHON_SOURCEMAP=1 node scripts/check-release-dist.mjs   # allow .map
  *   HYPHON_DIST_DIR=/tmp/bundle node scripts/check-release-dist.mjs   # check a fixture
+ *   HYPHON_OPENRB338=0 node scripts/check-release-dist.mjs   # a stub build without openrb-338
  */
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -19,6 +20,7 @@ import { checkMixBusModule } from '../tools/check_mix_bus_module.mjs';
 import { checkRustOscModule } from '../tools/check_rust_osc_module.mjs';
 import { checkDwgsOscModule } from '../tools/check_dwgs_osc_module.mjs';
 import { CPP_OSC_VARIANT_FILES, checkCppOscModule } from '../tools/check_cpp_osc_module.mjs';
+import { OPENRB338_DIST_LICENSE, OPENRB338_NOTICE_HEADING, isOpenrb338Flavour } from './openrb338-flavour.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // HYPHON_DIST_DIR lets the test suite point the checks at a fixture bundle.
@@ -204,6 +206,51 @@ if (!fs.existsSync(path.join(distDir, 'pyodide', 'pyodide.js'))) {
   }
 }
 
+// openrb-338 (GPL-3.0-only, #1727): the project is GPL-3.0-or-later, so the
+// default build bundles openrb338.wasm and must carry exactly one copy plus its
+// licence and notice. A HYPHON_OPENRB338=0 stub build must carry none of it —
+// not the module under any file name, not the licence text, not the notice.
+// The mode is decided by the same env var the build read.
+{
+  const flavour = isOpenrb338Flavour();
+  const failures = [];
+  const openrbWasm = walk(distDir)
+    .filter((p) => p.endsWith('.wasm'))
+    .filter((p) => {
+      if (/openrb/i.test(path.basename(p))) return true;
+      try {
+        return WebAssembly.Module.exports(new WebAssembly.Module(fs.readFileSync(p)))
+          .some((e) => e.name.startsWith('openrb303_') || e.name.startsWith('openrb_lp_'));
+      } catch {
+        return false; // not ours to judge here; the export gates below cover the known modules
+      }
+    })
+    .map((p) => path.relative(distDir, p));
+  const licensePath = path.join(distDir, OPENRB338_DIST_LICENSE);
+  const noticesPath = path.join(distDir, 'THIRD_PARTY_NOTICES.md');
+  const notices = fs.existsSync(noticesPath) ? fs.readFileSync(noticesPath, 'utf8') : '';
+  const hasNotice = notices.includes(OPENRB338_NOTICE_HEADING);
+  if (flavour) {
+    if (openrbWasm.length !== 1) {
+      failures.push(`expected exactly one openrb338 wasm in the dist, found ${openrbWasm.length}${openrbWasm.length ? `: ${openrbWasm.join(', ')}` : ''}`);
+    }
+    if (!fs.existsSync(licensePath) || !/GNU GENERAL PUBLIC LICENSE[\s\S]*Version 3/.test(fs.readFileSync(licensePath, 'utf8'))) {
+      failures.push(`${OPENRB338_DIST_LICENSE} (the GPL-3.0 text) is missing`);
+    }
+    if (!hasNotice) failures.push('THIRD_PARTY_NOTICES.md lacks the openrb-338 section');
+  } else {
+    if (openrbWasm.length) failures.push(`the stub dist contains the openrb-338 module: ${openrbWasm.join(', ')}`);
+    if (fs.existsSync(licensePath)) failures.push(`the stub dist contains ${OPENRB338_DIST_LICENSE}`);
+    if (hasNotice) failures.push('the stub dist\'s THIRD_PARTY_NOTICES.md carries the openrb-338 section');
+  }
+  if (failures.length) {
+    console.error(`[check-release-dist] openrb-338 ${flavour ? 'default build' : 'stub build (HYPHON_OPENRB338=0)'}:`);
+    for (const f of failures) console.error(`  ${f}`);
+    console.error('  See docs/audio-engine/openrb338-licensing.md and scripts/openrb338-flavour.mjs.');
+    process.exit(1);
+  }
+}
+
 // Worklets that must ship in every production bundle (imported from reachable code paths).
 const REQUIRED_WORKLET_PROCESSORS = [
   'clock-processor',
@@ -215,12 +262,20 @@ const REQUIRED_WORKLET_PROCESSORS = [
   'dwgs-osc-processor',
   // The "WASM OSC filter" stage (#1663): selected filters have no other implementation to run.
   'wam-filter-processor',
+  // The "WASM OSC distortion" stage: the same module, a post-filter waveshaper node.
+  'wam-distortion-processor',
   // The "Rust filter" stage (#1672), in the same module as the rust-* oscillator.
   'rust-filter-processor',
+  // The "Rust distortion" stage (#1663): a post-filter waveshaper node in that same module.
+  'rust-distortion-processor',
   // The "C++ filter" stage (#1673), in the same module as the cpp-* oscillator.
   'cpp-filter-processor',
+  // The "C++ distortion" stage (#1663): a post-filter tanh waveshaper node in that same module.
+  'cpp-distortion-processor',
   // The "DWGS filter" stage (#1674), in the same module as the dwgs-* oscillator.
   'dwgs-filter-processor',
+  // The "DWGS distortion" stage (#1663): a post-filter diode saturation node in that same module.
+  'dwgs-distortion-processor',
   'drumkit-processor',
   'sustain-processor',
   'RubberBandProcessor',
