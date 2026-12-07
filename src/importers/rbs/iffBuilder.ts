@@ -9,6 +9,8 @@ import {
   TB303_FLAG_ACCENT,
   TB303_FLAG_NOTE,
   TB303_FLAG_SLIDE,
+  TB303_FLAG_TRANSPOSE_DOWN,
+  TB303_FLAG_TRANSPOSE_UP,
   TB303_PATTERN_COUNT,
   TB303_PATTERN_DATA_OFFSET,
   TB303_PATTERN_SIZE,
@@ -60,11 +62,18 @@ export function wrapNestedCat(formType: string, innerChunks: Uint8Array[]): Uint
   return cat;
 }
 
-/** Encode one TB-303 step for DEVL "303 " chunk (pitch + RBS42 flags). */
+/**
+ * Encode one TB-303 step for DEVL "303 " chunk (pitch + RBS42 flags). A rest
+ * writes the pitch byte it was imported with (`restPitch`) and its transpose,
+ * so ReBirth plays the same rest note-on; one without writes 0.
+ */
 export function encodeDevlTb303Step(step: Tb303Step): [number, number] {
   if (step.note < 0) {
-    const flags = (step.accent ? TB303_FLAG_ACCENT : 0) | (step.slide ? TB303_FLAG_SLIDE : 0);
-    return [0, flags];
+    let flags = (step.accent ? TB303_FLAG_ACCENT : 0) | (step.slide ? TB303_FLAG_SLIDE : 0);
+    if (step.restPitch === undefined) return [0, flags];
+    if (step.octave > 3) flags |= TB303_FLAG_TRANSPOSE_UP;
+    if (step.octave < 3) flags |= TB303_FLAG_TRANSPOSE_DOWN;
+    return [step.restPitch & 0xff, flags];
   }
   const flags =
     TB303_FLAG_NOTE |

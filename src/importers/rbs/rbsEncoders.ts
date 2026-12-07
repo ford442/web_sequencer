@@ -2,7 +2,7 @@
  * Hyphon → ReBirth RBS encoders (inverse of RbsImporter mapping).
  */
 
-import type { Note, PartSequence, SynthParams, Bass2Params } from '../../types';
+import type { Note, PartSequence, RestStep, SynthParams, Bass2Params } from '../../types';
 import type { DrumPattern, HyphonSong, PcfSettings, Tb303PatternA, Tb303Step } from './types';
 import { noteToMidi } from '../../utils/musicTheory';
 import type { Tb303DeviceParams } from './iffBuilder';
@@ -70,10 +70,29 @@ export function collapseHyphonStepsTo16(steps: (Note | null)[]): (Note | null)[]
  * (`note: -1`), never as note 0. A non-blank name that does not parse is added
  * to `skipped` (`name → steps`) so the export can say it left the note out.
  */
-export function hyphonNoteToTb303Step(note: Note | null, index: number, skipped?: Map<string, number>): Tb303Step {
+export function hyphonNoteToTb303Step(
+  note: Note | null,
+  index: number,
+  skipped?: Map<string, number>,
+  rest?: RestStep | null,
+): Tb303Step {
   const midi = note ? noteToMidi(note.note) : null;
   if (!note || midi === null) {
     if (note && skipped && note.note && note.note.trim() !== '') skipped.set(note.note, (skipped.get(note.note) ?? 0) + 1);
+    // An imported rest (PartSequence.rests) on an empty step keeps its pitch byte.
+    const restMidi = !note && rest ? noteToMidi(rest.note) : null;
+    if (rest && restMidi !== null) {
+      return {
+        index,
+        note: -1,
+        octave: Math.max(1, Math.min(5, Math.floor(restMidi / 12) - 1)),
+        accent: rest.velocity >= 0.9,
+        slide: false,
+        tie: false,
+        gate: 100,
+        restPitch: restMidi % 12,
+      };
+    }
     return {
       index,
       note: -1,
@@ -105,7 +124,13 @@ export function partSequenceToTb303Steps(
   skipped?: Map<string, number>,
 ): Tb303Step[] {
   const raw = collapse32 ? collapseHyphonStepsTo16(seq.steps) : seq.steps.slice(0, 16);
-  return raw.map((note, index) => hyphonNoteToTb303Step(note, index, skipped));
+  // The rest kept for each written step: the first sub-step of a collapsed 32-step pattern.
+  const restAt = (index: number): RestStep | null => {
+    const rests = seq.rests;
+    if (!rests) return null;
+    return (collapse32 && seq.steps.length === 32 ? rests[index * 2] : rests[index]) ?? null;
+  };
+  return raw.map((note, index) => hyphonNoteToTb303Step(note, index, skipped, restAt(index)));
 }
 
 export function partSequenceToDrumBooleans(
