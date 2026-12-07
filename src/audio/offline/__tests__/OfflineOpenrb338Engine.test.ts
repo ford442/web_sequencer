@@ -60,6 +60,76 @@ describe('openrb338PatternScript', () => {
   });
 });
 
+describe('openrb338PatternScript: rests, gates and exact step timing (stem export)', () => {
+  const SR = 44100;
+  /** 120 BPM: a step is 5512.5 frames, so the grid's rounding shows. */
+  const pattern = (steps: Offline303PatternData['steps'], extra: Partial<Offline303PatternData> = {}): Offline303PatternData => ({
+    tempo: 120, stepDurationSec: 0.125, params: { cutoff: 0.4 }, steps, ...extra,
+  });
+  const noteEvents = (p: Offline303PatternData) => openrb338PatternScript(p, SR).events.filter((e) => e.kind !== 'param');
+  const REST = { note: 0, rest: true } as const;
+
+  it('a rest plays nothing, and the note before it is released where its gate ends', () => {
+    expect(noteEvents(pattern([{ note: 36 }, REST, { note: 38 }, { note: 40 }], { exactStepTiming: true }))).toEqual([
+      { frame: 0, kind: 'on', note: 36, velocity: 90 },
+      { frame: 5513, kind: 'off', note: 36 },
+      { frame: 11025, kind: 'on', note: 38, velocity: 90 },
+      { frame: 16538, kind: 'off', note: 38 },
+      { frame: 16538, kind: 'on', note: 40, velocity: 90 },
+    ]);
+  });
+
+  it('a gate holds the note for that many steps, and a gate shorter than a step releases inside it', () => {
+    const events = noteEvents(pattern([{ note: 36, gate: 2 }, REST, { note: 40, gate: 0.5 }, REST, REST], { exactStepTiming: true }));
+    expect(events).toEqual([
+      { frame: 0, kind: 'on', note: 36, velocity: 90 },
+      { frame: 11025, kind: 'off', note: 36 },
+      { frame: 11025, kind: 'on', note: 40, velocity: 90 },
+      { frame: 13781, kind: 'off', note: 40 }, // round(2.5 * 5512.5)
+    ]);
+  });
+
+  it('a slide glides into the held note and carries no gate close of its own; the next plain note closes it', () => {
+    expect(noteEvents(pattern([{ note: 36 }, { note: 38, slide: true }, { note: 40, slide: true, gate: 4 }, { note: 43 }], { exactStepTiming: true }))).toEqual([
+      { frame: 0, kind: 'on', note: 36, velocity: 90 },
+      { frame: 5513, kind: 'on', note: 38, velocity: 90 },
+      { frame: 11025, kind: 'on', note: 40, velocity: 90 },
+      { frame: 16538, kind: 'off', note: 40 },
+      { frame: 16538, kind: 'on', note: 43, velocity: 90 },
+    ]);
+  });
+
+  it('a slide needs a note before it, and not one that has already been released', () => {
+    expect(noteEvents(pattern([{ note: 36, slide: true }, { note: 38 }]))).toEqual([
+      { frame: 0, kind: 'on', note: 36, velocity: 90 },
+      { frame: 5513, kind: 'off', note: 36 },
+      { frame: 5513, kind: 'on', note: 38, velocity: 90 },
+    ]);
+    // The note is off by step 2, so the "slide" is a plain note-on.
+    expect(noteEvents(pattern([{ note: 36 }, REST, { note: 38, slide: true }]))).toEqual([
+      { frame: 0, kind: 'on', note: 36, velocity: 90 },
+      { frame: 5513, kind: 'off', note: 36 },
+      { frame: 11026, kind: 'on', note: 38, velocity: 90 },
+    ]);
+  });
+
+  it('exactStepTiming places step i at round(i * step * rate) instead of i * round(step * rate)', () => {
+    const steps: Offline303PatternData['steps'] = [{ note: 36 }, { note: 38 }, { note: 40 }, { note: 43 }];
+    const exact = openrb338PatternScript(pattern(steps, { exactStepTiming: true }), SR);
+    const grid = openrb338PatternScript(pattern(steps), SR);
+    expect(exact.totalFrames).toBe(22050);
+    expect(grid.totalFrames).toBe(4 * 5513);
+    expect(exact.events.filter((e) => e.kind === 'on').map((e) => e.frame)).toEqual([0, 5513, 11025, 16538]);
+    expect(grid.events.filter((e) => e.kind === 'on').map((e) => e.frame)).toEqual([0, 5513, 11026, 16539]);
+  });
+
+  it('keeps a rest step\'s parameter changes, and never schedules the close that falls on the end', () => {
+    const script = openrb338PatternScript(pattern([{ note: 36 }, REST, { note: 38 }], { exactStepTiming: true, paramSteps: [null, { cutoff: 0.9 }] }), SR);
+    expect(script.events.filter((e) => e.kind === 'param' && e.frame === 5513)).toEqual([{ frame: 5513, kind: 'param', id: PARAM.cutoff, value: 0.9 }]);
+    expect(script.events.filter((e) => e.kind === 'off').map((e) => e.frame)).toEqual([5513]);
+  });
+});
+
 describe('render303OfflineWithMeta for openrb voices', () => {
   it('renders Stock Open303 and says so when the module is not available', async () => {
     loadVoiceModule.mockResolvedValue({ module: null, reason: 'not bundled' });
