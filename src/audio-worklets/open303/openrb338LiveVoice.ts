@@ -136,11 +136,6 @@ export class Openrb338LiveVoice {
         this.restFn = typeof rest === 'function' ? (rest as (h: number, n: number, v: number) => void) : null;
     }
 
-    /** Whether the module plays rest steps (the optional `openrb303_rest` export). */
-    get playsRests(): boolean {
-        return this.restFn !== null;
-    }
-
     /** A voice at `sampleRate` in `mode`, or `null` when the module refuses (rate, 16 voices in use). */
     static create(x: Openrb338Exports, sampleRate: number, mode: Openrb338Mode): Openrb338LiveVoice | null {
         try {
