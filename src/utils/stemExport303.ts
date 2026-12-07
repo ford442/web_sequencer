@@ -1,0 +1,345 @@
+/**
+ * The 303 parts of a stem export render through the voice they selected.
+ *
+ * A part is a 303 when the live path routes it to the 303 worklet: SYNTH A /
+ * SYNTH B on a `303-saw` / `303-sqr` waveform, and BASS 2 always. Its stem is
+ * `render303FreezeOffline` of the part's `model303` (the freeze resolver:
+ * `normalizeTB303Model` plus the high-fid freeze rule) at the export's rate,
+ * instead of the generic per-hit synth, which never read the voice.
+ *
+ * The 303 offline engines are not a drop-in for the generic path, so each part
+ * is checked first: if the engine that would sound cannot play something the
+ * part uses — rests, note lengths, a note FX chain, a filter / distortion
+ * source the 303 has no stage for — the part keeps today's path and says why
+ * (`Stem303PartReport`). A render that fails does the same. Nothing is dropped
+ * quietly, and nothing here can end the export.
+ *
+ * Notes and knobs follow what `playSynth` + `Open303Manager` hand the live
+ * voice: TUNE transposes, the cutoff / resonance knobs are `Hz / 8000` and
+ * `Q / 20`, velocity is `round(v × 127)` with an accent above 100, a slid-into
+ * note has no gate of its own.
+ */
+import type { Bass2Params, PartSequence, SynthParams } from '../types';
+import {
+    render303FreezeOffline,
+    type Offline303PatternData,
+    type Offline303Step,
+} from '../audio/OfflineRenderer';
+import { bufferHasNonFinite, type Offline303Params } from '../audio/offline/OfflineOpen303Engine';
+import { loadOfflineOpenrb338 } from '../audio/offline/OfflineOpenrb338Engine';
+import {
+    resolveOffline303Automation,
+    type OfflineAutomationReport,
+} from '../audio/offline/offlineLaneAutomation';
+import { createOfflineBuffer } from '../audio/offline/createOfflineContext';
+import type { LaneTimeline, Open303LaneTarget } from '../audio/automation/laneResolver';
+import { isOpenrb338Model } from '../audio-worklets/openrb338';
+import { DEFAULT_303_PARAMS } from '../engines/Open303Params';
+import { resolveTB303FreezeJob } from '../engines/tb303VoiceExtra';
+import { normalizeTB303Model } from '../engines/TB303Models';
+import {
+    DEFAULT_FILTER_SOURCE,
+    DEFAULT_FILTER_TYPE,
+    resolveFilterSource,
+    resolveFilterType,
+} from '../engines/backends/filterSource';
+import { DEFAULT_DISTORTION_SOURCE, resolveDistortionSource } from '../engines/backends/distortionSource';
+import type { UnifiedAutomationLane } from '../types';
+import { engineTelemetry } from './engineTelemetry';
+import { clamp } from './math';
+import { noteToMidi } from './musicTheory';
+import { getPitchOffsetSemitones, transposeMidi } from './pitchOffset';
+import { stepDurationSeconds } from './songTimeline';
+import { throwIfAborted } from './stemExportBuffers';
+import type { Stem303PartReport } from './stemExportTypes';
+
+export type Stem303Track = Stem303PartReport['track'];
+
+const LANE_TARGET: Record<Stem303Track, Open303LaneTarget> = {
+    partA: 'synthA',
+    partB: 'synthB',
+    bass2: 'bass2',
+};
+
+/** What `Open303Manager.apply*Params` divides the part's Hz / Q by to get the knob. */
+const CUTOFF_KNOB_HZ = 8000;
+const RESONANCE_KNOB_Q = 20;
+/** `playSynth`'s velocity when the caller sent none: 0.8 → 102, which is an accent. */
+const PLAYSYNTH_DEFAULT_VELOCITY = 0.8;
+const MIDI_VELOCITY_SCALE = 127;
+/** The rate openrb-338 runs its core at; only here is it bit-exact. */
+const OPENRB_BIT_EXACT_RATE = 44100;
+
+type Part303Params = SynthParams | Bass2Params;
+
+export interface Stem303Options {
+    tempo: number;
+    sampleRate: number;
+    signal?: AbortSignal;
+    /** The song's lanes and their timeline — the ones the stem renderer resolves. */
+    lanes: readonly UnifiedAutomationLane[];
+    laneTimeline: LaneTimeline;
+}
+
+export interface Stem303Request {
+    track: Stem303Track;
+    params: Part303Params;
+    /** The part's steps across the whole timeline. */
+    sequence: PartSequence;
+    /** The track's note FX chain is active: the events are the chain's, not the steps. */
+    noteFxActive: boolean;
+    /** Today's renderer for this part: the fallback, and the whole path for a part that is not a 303. */
+    generic: () => Promise<AudioBuffer>;
+}
+
+export interface Stem303Renderer {
+    render(request: Stem303Request): Promise<AudioBuffer>;
+    /** One row per 303 part that had notes, in render order. */
+    readonly reports: Stem303PartReport[];
+    /** The lanes each routed part played through the 303 engine, by lane target. */
+    readonly automation: Map<Open303LaneTarget, OfflineAutomationReport>;
+}
+
+/** The live path's 303 routing: a `303-*` waveform on SYNTH A / B, always on BASS 2. */
+export function is303Part(track: Stem303Track, params: Part303Params): boolean {
+    return track === 'bass2' || params.waveform === '303-saw' || params.waveform === '303-sqr';
+}
+
+/** The knobs the live voice has when this part plays, as `Offline303Params`. */
+function offlineParams(track: Stem303Track, params: Part303Params): Partial<Offline303Params> {
+    const square = params.waveform === '303-sqr';
+    if (track === 'bass2') {
+        const b = params as Bass2Params;
+        return {
+            waveform: square ? 1 : 0,
+            cutoff: clamp(b.cutoff / CUTOFF_KNOB_HZ, 0, 1),
+            resonance: clamp(b.resonance / RESONANCE_KNOB_Q, 0, 1),
+            decay: clamp(b.decay, 0, 1),
+            accent: b.accent,
+            envMod: b.envMod,
+            volume: b.volume,
+        };
+    }
+    const s = params as SynthParams;
+    return {
+        waveform: square ? 1 : 0,
+        cutoff: clamp(s.filterCutoff / CUTOFF_KNOB_HZ, 0, 1),
+        resonance: clamp(s.filterResonance / RESONANCE_KNOB_Q, 0, 1),
+        decay: clamp(s.decay, 0, 1),
+        // SYNTH A / B never set these (`applyBass1Params` / `applyLead303Params`), so the voice keeps its defaults.
+        accent: DEFAULT_303_PARAMS.accent,
+        envMod: DEFAULT_303_PARAMS.envMod,
+        volume: s.volume,
+    };
+}
+
+/** Set on a synth part that asks for a filter or distortion stage the 303 voice has none of. */
+function foreignStageReason(track: Stem303Track, params: Part303Params): string | null {
+    if (track === 'bass2') return null; // Bass2Params carries none of them
+    const s = params as SynthParams;
+    const stages: string[] = [];
+    const filterType = resolveFilterType(s.filterType);
+    const filterSource = resolveFilterSource(s.filterSource);
+    const distortion = resolveDistortionSource(s.distortionSource);
+    if (filterType !== DEFAULT_FILTER_TYPE) stages.push(`filter type ${filterType}`);
+    if (filterSource !== DEFAULT_FILTER_SOURCE) stages.push(`filter source ${filterSource}`);
+    if (distortion !== DEFAULT_DISTORTION_SOURCE) stages.push(`distortion ${distortion}`);
+    return stages.length === 0
+        ? null
+        : `the part sets ${stages.join(', ')}; the 303 engines have their own filter and no such stage `
+            + '(live 303 playback ignores them too), so this part keeps the generic synth that applies them';
+}
+
+interface Capabilities {
+    /** Rests and note lengths: the engine has its own amplitude gate. */
+    gate: boolean;
+}
+
+function capabilitiesOf(engine: string): Capabilities {
+    return { gate: isOpenrb338Model(engine) };
+}
+
+type PatternPlan =
+    | { ok: true; steps: Offline303Step[] }
+    | { ok: false; reason: string };
+
+/**
+ * The part's steps as an `Offline303Step` grid, or why the engine cannot play
+ * them. `engine` decides whether rests and lengths are expressible at all.
+ */
+function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSequence, caps: Capabilities, engine: string): PatternPlan {
+    const pitchOffset = getPitchOffsetSemitones(params);
+    const steps: Offline303Step[] = [];
+    // `Note.length` and the step each note sits at, for the overlap check below.
+    const played: Array<{ index: number; length: number; slide: boolean }> = [];
+    let playedAny = false;
+    for (let i = 0; i < sequence.steps.length; i++) {
+        const source = sequence.steps[i];
+        const midi = source ? noteToMidi(source.note) : null;
+        if (!source || midi === null) {
+            // No note, or a name that does not parse: silent live, so a rest.
+            if (!caps.gate) {
+                return { ok: false, reason: `step ${i + 1} is a rest, and the offline ${engine} engine has no amplitude gate (a rest would sustain)` };
+            }
+            steps.push({ note: 0, rest: true });
+            continue;
+        }
+        if (source.microtiming !== undefined && source.microtiming !== 0) {
+            return { ok: false, reason: `step ${i + 1} has microtiming, which the step grid cannot place` };
+        }
+        if (source.retrigger !== undefined && source.retrigger > 1) {
+            return { ok: false, reason: `step ${i + 1} retriggers, which the step grid cannot play` };
+        }
+        const length = source.length ?? 1;
+        if (!(length > 0) || !Number.isFinite(length)) {
+            return { ok: false, reason: `step ${i + 1} has a note length of ${String(length)}` };
+        }
+        if (length !== 1 && !caps.gate) {
+            return { ok: false, reason: `step ${i + 1} has a note length of ${length} steps, and the offline ${engine} engine has no amplitude gate` };
+        }
+        const slide = source.slide === true && playedAny;
+        // BASS 2 never sends a step velocity to the voice (`bass2NoteParamsFor`), so it plays every note at playSynth's default.
+        const velocity = Math.round((track === 'bass2' ? PLAYSYNTH_DEFAULT_VELOCITY : source.velocity ?? PLAYSYNTH_DEFAULT_VELOCITY) * MIDI_VELOCITY_SCALE);
+        const step: Offline303Step = { note: transposeMidi(midi, pitchOffset), velocity };
+        if (source.slide === true) step.slide = true;
+        if (length !== 1) step.gate = length;
+        steps.push(step);
+        played.push({ index: i, length, slide });
+        playedAny = true;
+    }
+    // A note that is still sounding when the next plain note starts would be
+    // closed by it live, and its own gate close would arrive later: not a grid.
+    for (let n = 0; n + 1 < played.length; n++) {
+        const a = played[n];
+        const b = played[n + 1];
+        if (!a.slide && !b.slide && a.index + a.length > b.index) {
+            return { ok: false, reason: `the note at step ${a.index + 1} is still held when the note at step ${b.index + 1} starts` };
+        }
+    }
+    return { ok: true, steps };
+}
+
+/** Mono samples as the stereo buffer every stem is. */
+function monoToStereoBuffer(mono: Float32Array, sampleRate: number): AudioBuffer {
+    const out = createOfflineBuffer({ channels: 2, length: Math.max(1, mono.length), sampleRate });
+    out.getChannelData(0).set(mono);
+    out.getChannelData(1).set(mono);
+    return out;
+}
+
+function reportFallback(track: Stem303Track, voice: string, reason: string): void {
+    const message = `[stem export] ${track}: 303 voice "${voice}" not rendered offline — generic synth used: ${reason}`;
+    console.warn(message);
+    try {
+        engineTelemetry.registerResolution(`stem-export-${track}-303`, 'generic-synth', `${voice}: ${reason}`);
+    } catch {
+        /* telemetry optional */
+    }
+}
+
+export function createStem303Renderer(options: Stem303Options): Stem303Renderer {
+    const reports: Stem303PartReport[] = [];
+    const automation = new Map<Open303LaneTarget, OfflineAutomationReport>();
+
+    const genericRow = (track: Stem303Track, voice: string, reason: string): Stem303PartReport => ({
+        track,
+        voice,
+        route: 'generic-synth',
+        renderedBy: 'generic-synth',
+        degraded: true,
+        notes: [reason],
+    });
+
+    async function render(request: Stem303Request): Promise<AudioBuffer> {
+        const { track, params, sequence } = request;
+        const { tempo, sampleRate, signal } = options;
+        // Not a 303, or nothing to voice: the generic call, untouched.
+        if (!is303Part(track, params) || !sequence.steps.some(Boolean)) return request.generic();
+        throwIfAborted(signal);
+
+        const voiceFields = { model303: params.model303, engine303: params.engine303, model303Extra: params.model303Extra };
+        const voice = normalizeTB303Model(params.model303, params.engine303);
+        const fallBack = (reason: string): Promise<AudioBuffer> => {
+            reportFallback(track, voice, reason);
+            reports.push(genericRow(track, voice, reason));
+            return request.generic();
+        };
+
+        if (request.noteFxActive) {
+            return fallBack('a note FX chain is active: its events (arp, ratchet, chord, humanize) are not a one-note-per-step grid');
+        }
+        const foreign = foreignStageReason(track, params);
+        if (foreign) return fallBack(foreign);
+
+        // The engine that will sound: what a freeze of this voice renders, and
+        // Stock Open303 when the openrb-338 module is not here (as live plays).
+        const job = resolveTB303FreezeJob(voiceFields);
+        let engine: string = job.modelId;
+        const notes: string[] = [];
+        let degraded = false;
+        if (job.modelId !== voice) notes.push(`${voice} freezes through ${job.modelId}`);
+        if (isOpenrb338Model(engine)) {
+            const loaded = await loadOfflineOpenrb338();
+            if ('reason' in loaded) {
+                engine = 'stock-open303';
+                degraded = true;
+                notes.push(`the openrb-338 module is unavailable (${loaded.reason}): rendered with Stock Open303, which is what the live part plays then too`);
+            } else if (sampleRate !== OPENRB_BIT_EXACT_RATE) {
+                notes.push(`openrb-338 is bit-exact at 44.1 kHz only; at ${sampleRate} Hz it is resampled`);
+            }
+        } else if (engine === 'jc303') {
+            engine = 'stock-open303';
+            degraded = true;
+            notes.push('the offline render has no authentic jc303 (rosic) engine: it runs the Open303-family engine at Stock coefficients');
+        } else if (engine === 'gpu-highfid') {
+            engine = 'highfid-cpu';
+            notes.push('sample-exact step timing renders gpu-highfid through highfid-cpu');
+        }
+
+        const plan = planSteps(track, params, sequence, capabilitiesOf(engine), engine);
+        if (!plan.ok) return fallBack(plan.reason);
+
+        const target = LANE_TARGET[track];
+        const lanes303 = resolveOffline303Automation(options.lanes, options.laneTimeline, target);
+        const pattern: Offline303PatternData = {
+            steps: plan.steps,
+            tempo,
+            stepDurationSec: stepDurationSeconds(tempo),
+            exactStepTiming: true,
+            params: offlineParams(track, params),
+            ...(lanes303.paramSteps ? { paramSteps: lanes303.paramSteps } : {}),
+        };
+
+        try {
+            const rendered = await render303FreezeOffline(voiceFields, pattern, { sampleRate });
+            throwIfAborted(signal);
+            if (bufferHasNonFinite(rendered.buffer)) throw new Error('non-finite samples in the render');
+            automation.set(target, lanes303.report);
+            reports.push({ track, voice, route: '303-offline', renderedBy: engine, degraded, notes });
+            return monoToStereoBuffer(rendered.buffer, sampleRate);
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            return fallBack(`the 303 render failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    return { render, reports, automation };
+}
+
+/**
+ * The generic stem renderer reports every lane as if it played them; a part
+ * that went through the 303 engine played its own set. Swap those rows.
+ */
+export function mergeRoutedAutomation(
+    report: OfflineAutomationReport,
+    routed: ReadonlyMap<Open303LaneTarget, OfflineAutomationReport>,
+): OfflineAutomationReport {
+    if (routed.size === 0) return report;
+    const owned = (lane: string) => [...routed.keys()].some((target) => lane.startsWith(`${target}.`));
+    const rows = [...routed.values()];
+    return {
+        applied: [...report.applied.filter((lane) => !owned(lane)), ...rows.flatMap((r) => r.applied)].sort(),
+        notRendered: [...report.notRendered.filter((skip) => !owned(skip.lane)), ...rows.flatMap((r) => r.notRendered)]
+            .sort((a, b) => a.lane.localeCompare(b.lane)),
+    };
+}

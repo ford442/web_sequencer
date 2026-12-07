@@ -17,7 +17,9 @@ import {
 } from '../../audio-worklets/liveHighFidCoefficients';
 import type { OversampleFactor } from './OfflineOpen303Engine';
 import {
+  assertGridPattern,
   clampOversample,
+  stepStartFrame,
   type Offline303Params,
   type Offline303PatternData,
   DEFAULT_OFFLINE_303_PARAMS,
@@ -417,6 +419,7 @@ export function renderOfflineHighFid303Pattern(
     blockSize?: number;
   } = {},
 ): Float32Array {
+  assertGridPattern(pattern, 'highfid-cpu');
   const sampleRate = options.sampleRate ?? 44100;
   const oversample = clampOversample(options.oversample);
   const blockSize = options.blockSize ?? 128;
@@ -427,8 +430,8 @@ export function renderOfflineHighFid303Pattern(
   engine.setOversample(oversample);
   if (pattern.highFidCoefficients) engine.setCoefficients(pattern.highFidCoefficients);
 
-  const framesPerStep = Math.max(1, Math.round(stepDur * sampleRate));
-  const totalFrames = framesPerStep * pattern.steps.length;
+  const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
+  const totalFrames = startOf(pattern.steps.length);
   const out = new Float32Array(totalFrames);
   const block = new Float32Array(blockSize);
 
@@ -444,7 +447,7 @@ export function renderOfflineHighFid303Pattern(
     engine.noteOn(step.note, vel);
     prevNote = step.note;
 
-    let remaining = framesPerStep;
+    let remaining = startOf(i + 1) - startOf(i);
     while (remaining > 0) {
       const n = Math.min(blockSize, remaining);
       engine.process(block, n);

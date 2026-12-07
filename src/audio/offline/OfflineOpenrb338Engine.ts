@@ -23,7 +23,7 @@ import { OPEN303_PARAM_IDS } from '../../audio-worklets/open303/shared';
 import { loadOpenrb338VoiceModule } from '../../engines/Openrb338ModuleLink';
 import { renderOpenrb338 } from './compare303/openrb338Voice';
 import type { Voice303Event, Voice303Script } from './compare303/script';
-import type { Offline303Params, Offline303PatternData } from './OfflineOpen303Engine';
+import { stepStartFrame, type Offline303Params, type Offline303PatternData } from './OfflineOpen303Engine';
 
 /** Offline303Params keys the ReBirth model has a control for → shared 303 param ids. */
 const PARAM_IDS: Partial<Record<keyof Offline303Params, number>> = {
@@ -70,22 +70,60 @@ function paramEvents(frame: number, params: Partial<Offline303Params> | null | u
   }
 }
 
-/** The step pattern as an event script at `sampleRate`. */
+/**
+ * The step pattern as an event script at `sampleRate`.
+ *
+ * A grid of plain notes is `renderOffline303Pattern`'s script (a non-slide step
+ * closes the held note, a slide's note-on lands while it is held). Beyond that
+ * the module has the gate the soft engines lack, so a `rest` step is silence
+ * and a note's `gate` closes it that many steps after it starts — the live
+ * rules of `playSynth` + the worklet:
+ *
+ * - a note slid into has no gate close, and runs until the next note-on;
+ * - a slide drops the previous note's pending gate close, so the note-on lands
+ *   while it is held and glides — but only when that close has not fired yet
+ *   (a gate shorter than the step, or a rest, closed it: plain note-on);
+ * - a slide needs a note played before it (live: `lastFreq > 0`);
+ * - a plain note-on closes whatever is still held.
+ */
 export function openrb338PatternScript(pattern: Offline303PatternData, sampleRate: number): Voice303Script {
   const tempo = pattern.tempo ?? 120;
   const stepDur = pattern.stepDurationSec ?? (60 / tempo) / 4;
-  const framesPerStep = Math.max(1, Math.round(stepDur * sampleRate));
+  const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
+  const totalFrames = startOf(pattern.steps.length);
   const events: Voice303Event[] = [];
   paramEvents(0, pattern.params, events);
-  let prevNote = -1;
-  pattern.steps.forEach((step, i) => {
-    const frame = i * framesPerStep;
+  let held = -1;
+  let pendingOff: { frame: number; note: number } | null = null;
+  let playedAny = false;
+  for (let i = 0; i < pattern.steps.length; i++) {
+    const step = pattern.steps[i];
+    const frame = startOf(i);
     paramEvents(frame, pattern.paramSteps?.[i], events);
-    if (!step.slide && prevNote >= 0) events.push({ frame, kind: 'off', note: prevNote });
+    if (step.rest) continue;
+    const slide = step.slide === true && playedAny;
+    if (pendingOff) {
+      if (slide && pendingOff.frame >= frame) {
+        pendingOff = null;
+      } else if (pendingOff.frame <= frame) {
+        events.push({ frame: pendingOff.frame, kind: 'off', note: pendingOff.note });
+        held = -1;
+        pendingOff = null;
+      }
+    }
+    if (held >= 0 && !slide) {
+      events.push({ frame, kind: 'off', note: held });
+      held = -1;
+      pendingOff = null;
+    }
     events.push({ frame, kind: 'on', note: step.note, velocity: step.velocity ?? (step.accent ? 120 : 90) });
-    prevNote = step.note;
-  });
-  return { sampleRate, totalFrames: framesPerStep * pattern.steps.length, events };
+    held = step.note;
+    playedAny = true;
+    pendingOff = slide ? null : { frame: startOf(i + (step.gate ?? 1)), note: step.note };
+  }
+  // A gate close inside the render (the one at its very end is never heard).
+  if (pendingOff && pendingOff.frame < totalFrames) events.push({ frame: pendingOff.frame, kind: 'off', note: pendingOff.note });
+  return { sampleRate, totalFrames, events };
 }
 
 /** Render an openrb voice's step pattern (mono, at `sampleRate`, default 44.1 kHz). */

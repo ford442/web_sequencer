@@ -1,4 +1,5 @@
 import type { TrackKey } from '../constants/appDefaults';
+import type { Bass2Params, SynthParams } from '../types';
 import { audioBufferToWav } from './audioExport';
 import { resolveSongTimeline, timelineDurationSeconds } from './songTimeline';
 import { describeOfflineVocalSupport } from '../audio/offline/vocalOfflineSupport';
@@ -44,6 +45,7 @@ import {
     type StemId,
 } from './stemExportBuffers';
 import { renderAudioTrackStems } from './stemExportAudioTracks';
+import { createStem303Renderer, mergeRoutedAutomation, type Stem303Track } from './stemExport303';
 import {
     createMixBus,
     type MixBusEngine,
@@ -216,6 +218,33 @@ export async function renderStemFiles(
         { masterPcf: masterChain === 'live-patch' },
     );
 
+    // The 303 parts render through the voice they selected where its offline
+    // engine can play them; the rest keep the generic synth, with the reason
+    // in `report.voices303` (stemExport303.ts).
+    const stem303 = createStem303Renderer({
+        tempo: input.tempo,
+        sampleRate,
+        signal,
+        lanes: automationLanes,
+        laneTimeline,
+    });
+    const renderSynthStem = (
+        track: Stem303Track,
+        part: SynthParams | Bass2Params,
+        synth: SynthParams,
+        target: 'synthA' | 'synthB' | 'bass2',
+    ) => {
+        const sequence = timeline.sequences[track];
+        const noteFx = noteFxFor(track);
+        return stem303.render({
+            track,
+            params: part,
+            sequence,
+            noteFxActive: noteFx !== undefined,
+            generic: () => renderSynthPattern(synth, { ...renderOpts, sequence, noteFx, automation: automation.byTarget[target] }),
+        });
+    };
+
     const stems = new Map<StemId, AudioBuffer>();
     /** Stretch banks the offline vocal host could not render: no stem, never dry. */
     const vocalUnsupported = new Map<number, string>();
@@ -258,34 +287,19 @@ export async function renderStemFiles(
                 case 'partA':
                     audible = isAudible('partA');
                     buffer = audible
-                        ? await renderSynthPattern(input.params.synthA, {
-                              ...renderOpts,
-                              sequence: timeline.sequences.partA,
-                              noteFx: noteFxFor('partA'),
-                              automation: automation.byTarget.synthA,
-                          })
+                        ? await renderSynthStem('partA', input.params.synthA, input.params.synthA, 'synthA')
                         : silentBuffer(targetLength, sampleRate);
                     break;
                 case 'partB':
                     audible = isAudible('partB');
                     buffer = audible
-                        ? await renderSynthPattern(input.params.synthB, {
-                              ...renderOpts,
-                              sequence: timeline.sequences.partB,
-                              noteFx: noteFxFor('partB'),
-                              automation: automation.byTarget.synthB,
-                          })
+                        ? await renderSynthStem('partB', input.params.synthB, input.params.synthB, 'synthB')
                         : silentBuffer(targetLength, sampleRate);
                     break;
                 case 'bass2':
                     audible = isAudible('bass2');
                     buffer = audible
-                        ? await renderSynthPattern(bass2ToSynthParams(input.params.bass2), {
-                              ...renderOpts,
-                              sequence: timeline.sequences.bass2,
-                              noteFx: noteFxFor('bass2'),
-                              automation: automation.byTarget.bass2,
-                          })
+                        ? await renderSynthStem('bass2', input.params.bass2, bass2ToSynthParams(input.params.bass2), 'bass2')
                         : silentBuffer(targetLength, sampleRate);
                     break;
                 case 'drums': {
@@ -356,6 +370,9 @@ export async function renderStemFiles(
         masterMix.discard();
         if (ownsBus) bus.dispose();
     }
+
+    // A part that went through the 303 engine played its own lanes, not the pattern renderer's.
+    automation.report = mergeRoutedAutomation(automation.report, stem303.automation);
 
     const mixBusReport: StemMixBusReport = {
         engine: dryMaster?.engine ?? bus.status().engine,
@@ -553,6 +570,8 @@ export async function renderStemFiles(
         mixBus: mixBusReport,
         /** Automation lanes the stems play, and the routed ones they cannot (#1384). */
         automation: automation.report,
+        /** How each 303 part was rendered: through its voice, or the generic synth and why. */
+        voices303: stem303.reports,
         stems: Array.from(stems.keys()),
         /** Channel count each stem WAV was written with. */
         stemChannels: Object.fromEntries(
@@ -581,6 +600,7 @@ export async function renderStemFiles(
         mixBus: mixBusReport,
         automation: automation.report,
         master: masterReport,
+        voices303: stem303.reports,
     };
     options.onReport?.(report);
 

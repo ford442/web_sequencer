@@ -129,6 +129,30 @@ export interface StemExportReport {
     automation: OfflineAutomationReport;
     /** What `master.wav` holds: channel count, ceiling, and the measured true peak. */
     master: MasterStemReport;
+    /** One row per 303 part that had notes: the voice it rendered through, or why not. */
+    voices303: Stem303PartReport[];
+}
+
+/**
+ * How one 303 part (SYNTH A / SYNTH B with a `303-*` waveform, BASS 2) was
+ * rendered: through the offline 303 engine of the voice it selected, or — with
+ * the reason — through the generic per-hit synth the stems used before.
+ */
+export interface Stem303PartReport {
+    track: 'partA' | 'partB' | 'bass2';
+    /** The voice the part selected (`normalizeTB303Model`; what a freeze of it renders). */
+    voice: string;
+    route: '303-offline' | 'generic-synth';
+    /** The engine that produced the stem: an offline 303 engine id, or `generic-synth`. */
+    renderedBy: string;
+    /**
+     * The stem is not what the part plays live: the generic synth stood in, or
+     * the voice's own engine was unavailable offline (openrb-338 module missing,
+     * jc303 has no rosic engine offline).
+     */
+    degraded: boolean;
+    /** Why `route` is `generic-synth`, what was substituted, and limits that still apply. */
+    notes: string[];
 }
 
 export interface StemMixBusReport {
