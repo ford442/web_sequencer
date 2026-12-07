@@ -56,6 +56,21 @@ export interface AudioEngine {
     noteParams?: any
   ) => void;
 
+  /**
+   * A ReBirth rest step of an RBS-imported 303 part: a rest at `time`, its
+   * note-off `durationSteps` later. Only the openrb-338 voice plays it.
+   * Optional: test doubles and engines without a 303 route leave it out.
+   */
+  playRest303?: (
+    params: SynthParams,
+    note: string,
+    time: number,
+    durationSteps: number,
+    stepTime: number,
+    track: 'partA' | 'partB' | 'bass2',
+    noteParams?: import('../hooks/audioEngine/audioPlayback/types').SynthNoteParams
+  ) => void;
+
   playDrum: (
     sound: DrumSound,
     params: KickParams | SnareParams | HatParams,

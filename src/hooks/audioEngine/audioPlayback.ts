@@ -7,7 +7,7 @@ export type {
   PlaybackRefs,
 } from "./audioPlayback/types";
 
-export { createPlaySynth } from "./audioPlayback/playSynth";
+export { createPlayRest303, createPlaySynth } from "./audioPlayback/playSynth";
 export { createPlayDrum } from "./audioPlayback/playDrum";
 export {
   createNoteOnSynth,

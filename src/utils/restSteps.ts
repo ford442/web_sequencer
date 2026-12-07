@@ -3,13 +3,18 @@
  * the scheduler, drop them where a step is edited.
  */
 
-import type { PartSequence, RestStep } from '../types';
+import type { Note, PartSequence, RestStep } from '../types';
 
 /** The rest step at `index`, only while the step itself is empty. */
 export function restStepAt(seq: PartSequence, index: number): RestStep | null {
     const rest = seq.rests?.[index];
     if (!rest || seq.steps[index]) return null;
     return rest;
+}
+
+/** A rest as the note it would be, for the per-step param builders (pitch, velocity, length). */
+export function restAsNote(rest: RestStep): Note {
+    return { note: rest.note, velocity: rest.velocity, length: rest.length };
 }
 
 /**

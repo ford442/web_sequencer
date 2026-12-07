@@ -76,6 +76,7 @@ import type { FxNoteEvent, NoteFxTrack } from '../sequencer/noteFx/types';
 import { MACRO_AUTOMATION_PARAMS, MACRO_AUTOMATION_TARGETS, macroControlValue } from '../engines/MacroParams';
 import { liveProject } from '../collab/liveProject';
 import { audioClips } from '../audio/audioTracks/audioClips';
+import { restAsNote, restStepAt } from '../utils/restSteps';
 
 // Module-level scratch buffers for single-threaded main-thread use to avoid GC on hot path
 const _liveValuesKeys: string[] = [];
@@ -552,7 +553,15 @@ export const useStepHandler = ({
             }
 
             const stepData = seq.steps[tStep];
-            if (!stepData) return;
+            if (!stepData) {
+                // An RBS-imported rest step: ReBirth still runs its note-on (openrb-338 only).
+                const rest = restStepAt(seq, tStep);
+                if (rest && !getWamHost()?.takesOverTrack(trackKey)) {
+                    const restParams = buildSynthNoteParams(trackKey, restAsNote(rest), tStep, false);
+                    audioEngine.playRest303?.(params, rest.note, time, rest.length, stepTime, trackKey, restParams);
+                }
+                return;
+            }
 
             if (stepData.probability !== undefined && Math.random() > stepData.probability) return;
 
@@ -647,7 +656,17 @@ export const useStepHandler = ({
             }
 
             const stepData = p.bass2.steps[tStep];
-            if (!stepData) return;
+            if (!stepData) {
+                // An RBS-imported rest step (openrb-338 only), with BASS 2's params and
+                // its notes' velocity mapping (none: playSynth's default).
+                const rest = restStepAt(p.bass2, tStep);
+                if (rest && !getWamHost()?.takesOverTrack('bass2')) {
+                    applyBass2Params();
+                    const restParams = bass2NoteParamsFor(restAsNote(rest));
+                    audioEngine.playRest303?.(bass2SynthParams(rest.length), rest.note, time, rest.length, stepTime, 'bass2', restParams);
+                }
+                return;
+            }
             if (stepData.probability !== undefined && Math.random() > stepData.probability) return;
 
             let rawNotes: string | string[] = stepData.note;
