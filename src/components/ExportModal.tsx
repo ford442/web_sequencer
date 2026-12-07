@@ -75,7 +75,22 @@ function describeExportWarning(report: StemExportReport | null): string | null {
     const vocal = formatOfflineVocalWarning(report.vocalOffline);
     const master = describeMasterWarning(report) ?? describeUnlimitedWarning(report);
     const lanes = describeAutomationWarning(report);
-    return [vocal, master, lanes].filter(Boolean).join(' ') || null;
+    const voices = describeVoiceWarning(report);
+    return [vocal, master, lanes, voices].filter(Boolean).join(' ') || null;
+}
+
+const PART_303_LABELS = { partA: 'SYNTH A', partB: 'SYNTH B', bass2: 'BASS 2' } as const;
+
+/** A 303 part that did not sound through the voice it selected: said here, with the reason in metadata.json. */
+function describeVoiceWarning(report: StemExportReport): string | null {
+    const degraded = report.voices303?.filter((part) => part.degraded) ?? [];
+    if (degraded.length === 0) return null;
+    const parts = degraded.map((part) => {
+        const label = `${PART_303_LABELS[part.track]} (${part.voice})`;
+        return part.route === 'generic-synth' ? `${label} used the generic synth` : `${label} rendered as ${part.renderedBy}`;
+    });
+    return `${degraded.length} 303 part${degraded.length === 1 ? ' was' : 's were'} not rendered through the selected voice: `
+        + `${parts.join(', ')} — see metadata.json.`;
 }
 
 function describeAutomationWarning(report: StemExportReport): string | null {
