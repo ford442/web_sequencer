@@ -13,10 +13,17 @@ live output equal to the reference render bit for bit at a 44.1 kHz context.
 A stub build (`HYPHON_OPENRB338=0`) leaves it out, and the voices there play
 **Stock Open303**, as they do when the module fails to load at runtime.
 
-Open gaps: the stem / WAV export renders the 303 parts with the generic
-per-hit synth for **every** 303 voice (it ignores `model303`), so it matches
-neither openrb nor any other voice bit for bit; and the owner listening check
-below is still to do.
+The stem / WAV export renders SYNTH A / B (on `303-saw` / `303-sqr`) and
+BASS 2 through the voice `model303` selects, openrb-338 included
+([Stem export](#stem--wav-export) below); the XM export still renders every
+303 part with the generic synth.
+
+Open gaps: a stem part falls back to the generic per-hit synth, and says so in
+the export report, when the engine cannot play what the part uses (a note FX
+chain on any voice; rests and note lengths on every voice but openrb-338; see
+below), and every non-openrb voice renders on a soft engine with no VCA decay;
+the stem is bit-exact with live only for openrb-338 at 44.1 kHz; and the owner
+listening check below is still to do.
 
 openrb-338 is a bit-exact reimplementation
 of the ReBirth 2.01 TB-303, written in Rust, covering both of ReBirth's sound
@@ -126,10 +133,48 @@ in `src/audio/OfflineRenderer.ts`) renders an openrb voice through the same
 module (`src/audio/offline/OfflineOpenrb338Engine.ts`, main thread, the
 reference driver `compare303/openrb338Voice.ts`), at 44.1 kHz by default, so
 it is bit-exact. Without the module it renders Stock Open303 and reports it,
-which is what the live part plays then too. The stem / WAV / XM export and
-`freezeThroughPatch` do not use any 303 engine model today: they render every
-303 part, whatever its voice, through the generic synth path
-(`utils/patternRenderer.ts`). That is not openrb-specific and is unchanged.
+which is what the live part plays then too. The XM export and
+`freezeThroughPatch` do not use any 303 engine model: they render every 303
+part, whatever its voice, through the generic synth path
+(`utils/patternRenderer.ts`). The stem / WAV export does, below.
+
+### Stem / WAV export
+
+`renderStemFiles` (`src/utils/stemExport.ts`) hands each 303 part to
+`src/utils/stemExport303.ts`: SYNTH A / B whose waveform is `303-saw` /
+`303-sqr`, and BASS 2, which is always a 303. It resolves the voice with
+`resolveTB303FreezeJob` (`normalizeTB303Model` for the id and legacy
+`engine303`, then the freeze tail: `live-highfid` / `highfid-cpu` render on
+highfid-cpu), maps the notes the way `playSynth` does (TUNE in semitones, knob
+scaling, accent above velocity 100, a slide needs a note before it, and BASS 2
+always at `playSynth`'s default velocity, so always accented) and renders with
+`render303FreezeOffline` at the export's sample rate. SYNTH A / B keep the
+live accent / env-mod defaults; BASS 2 sends its own. The part's `volume` now
+applies (the generic path ignored it), velocity is the accent flag rather than
+a gain, and the song's automation lanes reach the voice as `paramSteps`.
+
+The pattern gained three fields for this (`Offline303Step.rest`, `.gate`,
+`Offline303PatternData.exactStepTiming`). openrb-338 is the only voice that
+honours rests and note lengths, because its event script is frame-addressed
+and the module has a real amplitude gate; every other engine throws on them
+rather than sustain a note (the soft Open303 engine has no VCA decay, so a held
+step drones). Exact step timing places step *i* at `round(i · step · rate)`
+instead of `i · round(step · rate)`, which drifted 5.8 ms over 512 steps at
+120 BPM / 44.1 kHz; the freeze path's grid is unchanged.
+
+A part keeps the generic render, and `StemExportReport.voices303` (and
+`metadata.json`, the console and the engine telemetry, and a toast in the
+dialog) says why, when it uses what its engine cannot play: any active note FX
+chain, a filter type / filter source / distortion source other than the
+defaults (the 303 voice has none of those stages), microtiming or ratchets,
+a note still held when the next plain note starts, and, on every voice but
+openrb-338, a rest or a note length. A render that throws or returns
+non-finite samples falls back the same way; the rest of the export continues,
+and an abort still aborts. `jc303` offline is Stock Open303's coefficients
+(`resolveOffline303Model`), and a missing openrb-338 module is Stock Open303,
+as live: both are rendered and reported as degraded. openrb-338 is bit-exact
+at 44.1 kHz only; at other rates the module's output is resampled and the row
+says so.
 
 ### Memory and the audio thread
 
@@ -430,7 +475,9 @@ note; real module: live output equals the reference render bit for bit at
 - [x] Offline render (`render303Offline*`) through the same module.
 - [x] Bundling and notices (#1727); on by default, `HYPHON_OPENRB338=0` for a stub build.
 - [x] Licence decision signed off (#1726, [openrb338-licensing.md](openrb338-licensing.md)): GPL-3.0-or-later, bundled by default.
-- [ ] Stem / WAV export through the selected 303 voice (today it ignores `model303` for every voice).
+- [x] Stem / WAV export through the selected 303 voice: the 303 parts render
+  through `render303FreezeOffline` and fall back, reported, per part
+  ([Stem / WAV export](#stem--wav-export)). The XM export is still generic.
 - [ ] Owner listening check on the default build (a person, not CI).
 - [x] A/B harness against the current voices on RBS patterns (#1543):
       `pnpm run compare:303`, results and priority in

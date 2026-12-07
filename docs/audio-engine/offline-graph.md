@@ -144,6 +144,18 @@ the historical unlimited dry sum (`'dry-exclusive'`). `metadata.json` records
 `routing`, `sampleRate`, `sampleRatePref`, `liveSampleRate` and the whole
 `offlineGraph` report.
 
+**303 parts.** SYNTH A / B on a `303-*` waveform and BASS 2 render through the
+offline 303 engines at the export's rate, in the voice `model303` selects
+(`src/utils/stemExport303.ts` → `render303FreezeOffline`), on the exact step
+timeline, with the part's song-automation lanes as `paramSteps`. A part the
+engine cannot play (note FX, a non-default filter / distortion stage, rests or
+note lengths on a voice with no amplitude gate, microtiming, ratchets) or a
+render that fails keeps the generic per-hit synth, and `StemExportReport.voices303`
+/ `metadata.json` → `voices303` records the route, the engine that sounded and
+the reason per part. Details and the per-voice limits:
+[openrb338-voice.md](openrb338-voice.md#stem--wav-export). The XM export still
+renders 303 parts with the generic synth.
+
 **Master ceiling.** A bounced master holds −1 dBTP (`loudness.ceilingDbtp`, or
 the user's own lower ceiling) whatever the live limiter is set to: the graph's
 loudness stage is always asked for an enabled, non-monitor-only limiter, and
@@ -202,8 +214,8 @@ Pyodide freezer, which takes one param set per track, and renders per hit.
 Real WebGPU high-fid renders an automated pattern through highfid-cpu. The
 stem renderer's biquad also maps cutoff linearly (`× 8000` Hz), where the 303
 worklet uses an exponential curve. That gap exists for static knob values too.
-Rendering `303-*` stems through the offline 303 engines closes it, and the
-`paramSteps` plumbing for that is already in place. Details:
+The 303 stem parts now render through the offline 303 engines, which closes it
+for them; a part that falls back (see Stem export) still has it. Details:
 [automation.md](../automation.md#offline-renders-stems-ai-preview-303-freeze).
 
 ## Not in this phase
