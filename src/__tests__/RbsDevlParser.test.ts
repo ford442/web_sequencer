@@ -9,7 +9,12 @@ import {
   TB303_FLAG_ACCENT,
   TB303_FLAG_NOTE,
   TB303_FLAG_SLIDE,
+  TB303_FLAG_TRANSPOSE_DOWN,
+  TB303_FLAG_TRANSPOSE_UP,
   TB303_PATTERN_COUNT,
+  TB303_PATTERN_DATA_OFFSET,
+  TB303_PATTERN_SIZE,
+  TB303_STEP_OFFSET_IN_PATTERN,
 } from '../importers/rbs/devlLayout';
 import { DEVL_LAYOUT } from '../importers/rbs/parser-types';
 import {
@@ -62,6 +67,28 @@ describe('devlLayout TB-303 step codec', () => {
     expect(step.slide).toBe(false);
     expect(step.tie).toBe(false);
     expect(step.gate).toBe(100);
+  });
+
+  it('keeps a rest step\'s pitch byte and transpose (ReBirth plays it as a rest note-on)', () => {
+    const rest = parseDevlTb303Step(2, 7, TB303_FLAG_ACCENT | TB303_FLAG_TRANSPOSE_UP);
+    expect(rest).toMatchObject({ note: -1, restPitch: 7, octave: 4, accent: true });
+    expect(parseDevlTb303Step(2, 3, TB303_FLAG_TRANSPOSE_DOWN)).toMatchObject({ note: -1, restPitch: 3, octave: 2 });
+    // A note step has no rest pitch.
+    expect(parseDevlTb303Step(2, 7, TB303_FLAG_NOTE).restPitch).toBeUndefined();
+  });
+
+  it('drops the rest pitch of steps past the pattern length', () => {
+    const payload = buildDevl303ChunkPayload([]);
+    const pattern0 = TB303_PATTERN_DATA_OFFSET;
+    payload[pattern0 + 1] = 4; // pattern length 4
+    for (let s = 0; s < 16; s++) {
+      payload[pattern0 + TB303_STEP_OFFSET_IN_PATTERN + s * 2] = 9;
+      payload[pattern0 + TB303_STEP_OFFSET_IN_PATTERN + s * 2 + 1] = TB303_FLAG_TRANSPOSE_UP;
+    }
+    const steps = parseTb303DeviceChunk(payload, 0)[0].steps;
+    expect(steps.slice(0, 4).map((s) => s.restPitch)).toEqual([9, 9, 9, 9]);
+    expect(steps.slice(4).every((s) => s.restPitch === undefined && s.octave === 3)).toBe(true);
+    expect(TB303_PATTERN_SIZE).toBe(34);
   });
 
   it('round-trips all 16 steps through encode → parseTb303DeviceChunk', () => {
