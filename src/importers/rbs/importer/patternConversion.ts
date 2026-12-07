@@ -53,7 +53,7 @@ export function convertTb303ToPartSequence(
   _isBassTrack: boolean,
 ): PartSequence {
   const steps: (Note | null)[] = Array(numSteps).fill(null);
-  const rests: (RestStep | null)[] = Array(numSteps).fill(null);
+  const rests = new Array<RestStep | null>(numSteps).fill(null);
 
   for (let i = 0; i < tb303.steps.length && i < numSteps; i++) {
     const step = tb303.steps[i];
@@ -102,7 +102,7 @@ export function expandPattern16To32(
   _isBassTrack: boolean,
 ): PartSequence {
   const steps32: (Note | null)[] = Array(32).fill(null);
-  const rests32: (RestStep | null)[] = Array(32).fill(null);
+  const rests32 = new Array<RestStep | null>(32).fill(null);
 
   for (let i = 0; i < 16; i++) {
     const sourceStep = steps16[i];

@@ -11,7 +11,7 @@ import {
   OPEN303_CUTOFF_FULL_SCALE_HZ,
   OPEN303_RESONANCE_FULL_SCALE,
 } from "../../../audio/automation/laneResolver";
-import { SYNTH_TRACK_TO_LED, type PlayRest303Fn, type PlaySynthFn, type PlaybackRefs, type SynthNoteParams } from "./types";
+import { SYNTH_TRACK_TO_LED, type PlaySynthFn, type PlaybackRefs, type SynthNoteParams } from "./types";
 
 const _synthParamsScratchKeys: string[] = [];
 const _synthParamsScratch: SynthParams = {} as SynthParams;
@@ -26,7 +26,7 @@ function asRecord(obj: SynthParams): Record<string, unknown> {
  * `params` itself when there are none, else a reused scratch object (hot path:
  * no allocation), valid until the next call.
  */
-function resolveEffectiveParams(params: SynthParams, noteParams: SynthNoteParams | undefined): SynthParams {
+export function resolveEffectiveParams(params: SynthParams, noteParams: SynthNoteParams | undefined): SynthParams {
   let effectiveParams = params;
   if (
     noteParams?.pan !== undefined ||
@@ -410,45 +410,6 @@ export function createPlaySynth(
         if (typeof (voice as any).setReverbSend === "function") {
           (voice as any).setReverbSend(reverbSendAmount, noteTime);
         }
-      }
-    }
-  };
-}
-
-/**
- * A ReBirth rest step of an RBS-imported 303 part (divergence 2,
- * docs/audio-engine/openrb338-voice.md): a rest at `time`, its note-off
- * `durationSteps` steps later, both from the tempo, swing and step length the
- * notes use. The pitch and velocity map as `playSynth` maps a note's (TUNE in
- * semitones, `round(velocity * 127)`), and the part's params apply first as
- * they would for a note on that step. Only the 303 route takes it: BASS 2, and
- * SYNTH A / B on `303-saw` / `303-sqr`; there it reaches the openrb-338 voice
- * alone (Open303Oscillator.rest). Every other voice hears nothing, as before.
- */
-export function createPlayRest303(
-  refs: Pick<PlaybackRefs, "open303ManagerRef">,
-): PlayRest303Fn {
-  return (params, note, time, durationSteps, stepTime, track, noteParams) => {
-    const manager = refs.open303ManagerRef.current;
-    if (!manager) return;
-    const midi = noteToMidi(note);
-    if (midi === null) return;
-    const effectiveParams = resolveEffectiveParams(params, noteParams);
-    const engineMidi = transposeMidi(midi, getPitchOffsetSemitones(effectiveParams));
-    const velocity = Math.round((noteParams?.velocity ?? 0.8) * 127);
-    const offTime = time + durationSteps * stepTime;
-    const wave = params.waveform === "303-sqr" ? "sqr" : params.waveform === "303-saw" ? "saw" : null;
-    if (track === "bass2") {
-      if (manager.isBass2Ready()) manager.restBass2(engineMidi, velocity, time, offTime);
-    } else if (track === "partB" && wave) {
-      if (manager.isBass1Ready()) {
-        manager.applyBass1Params(effectiveParams, wave);
-        manager.restBass1(engineMidi, velocity, time, offTime);
-      }
-    } else if (track === "partA" && wave) {
-      if (manager.isLead303Ready()) {
-        manager.applyLead303Params(effectiveParams, wave);
-        manager.restLead303(engineMidi, velocity, time, offTime);
       }
     }
   };

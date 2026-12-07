@@ -30,6 +30,8 @@ export function dropRests(seq: PartSequence, low: number, high: number = low): P
     if (!changed) return seq;
     const next = rests.slice();
     for (let i = Math.max(0, low); i <= high && i < next.length; i++) next[i] = null;
-    const { rests: _dropped, ...rest } = seq;
-    return next.some((r) => r != null) ? { ...rest, rests: next } : rest;
+    if (next.some((r) => r != null)) return { ...seq, rests: next };
+    const out = { ...seq };
+    delete out.rests;
+    return out;
 }

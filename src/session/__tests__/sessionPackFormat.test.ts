@@ -152,7 +152,7 @@ describe('session pack: RBS rest steps (format v3)', () => {
   it('a 303 pattern\'s rests survive export → import', () => {
     const base = getSessionPack('acid-live-set') ?? SESSION_PACKS[0];
     const storage = structuredClone(base.trackStorage);
-    const slot = (storage.bass2?.[0] ?? { steps: Array(16).fill(null) }) as PartSequence;
+    const slot = (storage.bass2?.[0] ?? { steps: new Array<null>(16).fill(null) }) as PartSequence;
     slot.rests = slot.steps.map((st, i) => (st === null && i % 4 === 1 ? rest : null));
     storage.bass2 = [slot, ...(storage.bass2 ?? []).slice(1)];
     const out = exportSessionPack({ ...packInput(base), trackStorage: storage });

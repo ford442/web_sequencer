@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createPlayRest303 } from '../playSynth';
+import { createPlayRest303 } from '../playRest303';
 import type { SynthParams } from '../../../../types';
 
 function setup() {

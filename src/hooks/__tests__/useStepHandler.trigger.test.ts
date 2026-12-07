@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { useStepHandler } from '../useStepHandler';
 import type { Note, Pattern, PartSequence } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
+import type { PlayRest303Fn } from '../audioEngine/audioPlayback/types';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { resolveSongMeter } from '../../utils/songMeter';
 import { createArrangement, songStructureToArrangement } from '@/arrangement/model';
@@ -224,7 +225,7 @@ describe('useStepHandler imported rest steps (divergence 2)', () => {
   }
 
   it('an empty step with rest data sends its rest at the step\'s time, with the step length', () => {
-    const engine = { ...makeEngine(), playRest303: vi.fn() };
+    const engine = { ...makeEngine(), playRest303: vi.fn<PlayRest303Fn>() };
     const { result } = renderHook(() => useStepHandler(makeOptions(engine, restPattern())));
     result.current.onStep(1, 2.5);
     const calls = engine.playRest303.mock.calls.map((c) => [c[1], c[2], c[3], c[4], c[5]]);
@@ -239,7 +240,7 @@ describe('useStepHandler imported rest steps (divergence 2)', () => {
   });
 
   it('a note drawn over the rest plays instead; a step without rest data sends nothing', () => {
-    const engine = { ...makeEngine(), playRest303: vi.fn() };
+    const engine = { ...makeEngine(), playRest303: vi.fn<PlayRest303Fn>() };
     const pattern = restPattern();
     pattern.partA.steps[1] = { note: 'C3', velocity: 1, length: 1 };
     const { result } = renderHook(() => useStepHandler(makeOptions(engine, pattern)));
@@ -251,7 +252,7 @@ describe('useStepHandler imported rest steps (divergence 2)', () => {
 
   it('a 12-step pattern loops its rests on its own length', () => {
     transportMixStore.applyMeter(resolveSongMeter({ stepCount: 12 }));
-    const engine = { ...makeEngine(), playRest303: vi.fn() };
+    const engine = { ...makeEngine(), playRest303: vi.fn<PlayRest303Fn>() };
     const { result } = renderHook(() => useStepHandler(makeOptions(engine, restPattern())));
     for (let abs = 0; abs < 26; abs++) result.current.onStep(abs % 12, abs, abs);
     expect(engine.playRest303.mock.calls.filter((c) => c[5] === 'bass2').map((c) => c[2])).toEqual([1, 13, 25]);

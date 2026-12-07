@@ -408,32 +408,22 @@ export interface Tb303PatternB {
 export interface Tb303Step {
   /** Step index (0-15 or 0-31) */
   index: number;
-  
   /** Note: 0=C, 1=C#, ... 11=B, or -1 for rest */
   note: number;
-  
   /** Octave: 1-5 (where 3 is middle C) */
   octave: number;
-  
   /** Whether this step has accent */
   accent: boolean;
-  
   /** Whether this step slides from previous */
   slide: boolean;
-  
   /** Whether this step is tied/sustained */
   tie: boolean;
-  
   /** Gate time as percentage (default 100%) */
   gate?: number;
-
   /**
-   * A rest step's pitch byte, as a DEVL "303 " chunk stores it (flag bit 4
-   * clear, the byte still there). ReBirth runs note-on for a rest too, with
-   * this pitch and the step's accent and transpose (`octave`), so the
-   * openrb-338 voice can replay it (docs/audio-engine/openrb338-voice.md,
-   * divergence 2). Undefined on a note step, on a legacy-format rest (no
-   * pitch in the file) and on a step past the pattern's length.
+   * A DEVL rest step's pitch byte (NOTE flag clear, byte kept): ReBirth plays a rest as a
+   * note-on with it, which the openrb-338 voice replays (openrb338-voice.md, divergence 2).
+   * Undefined on a note, a legacy-format rest (no pitch in the file) and past the pattern length.
    */
   restPitch?: number;
 }
