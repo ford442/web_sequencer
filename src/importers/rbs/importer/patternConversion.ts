@@ -1,5 +1,5 @@
 import type { RawRbsData, Tb303Step } from '../types';
-import type { Pattern, PartSequence, Note } from '../../../types';
+import type { Pattern, PartSequence, Note, RestStep } from '../../../types';
 import { midiToNote } from '../../../utils/musicTheory';
 import { convertAccentToBoost } from './parameterCurves';
 import type { ImporterContext } from './importerContext';
@@ -25,6 +25,26 @@ function getDefaultDrumNote(drumType: string): string {
   }
 }
 
+/**
+ * A DEVL rest step (one with a kept pitch byte) as the rest the openrb-338
+ * voice replays: the pitch with the step's transpose, the accent as a note's
+ * velocity, and its note-off `length` steps later (half a ReBirth step).
+ * Null for a note, a tie, or a rest with no pitch (legacy format).
+ */
+function restStepFor(step: Tb303Step, velocity: number, length: number): RestStep | null {
+  if (step.note !== -1 || step.tie || step.restPitch === undefined) return null;
+  return {
+    note: midiToNote((step.octave + 1) * 12 + (step.restPitch % 12)),
+    velocity,
+    length,
+  };
+}
+
+/** `rests` for a part sequence: omitted when there is none, so a song without them is unchanged. */
+function withRests(seq: PartSequence, rests: (RestStep | null)[]): PartSequence {
+  return rests.some((r) => r !== null) ? { ...seq, rests } : seq;
+}
+
 /** Convert TB-303 pattern steps to Hyphon PartSequence. */
 export function convertTb303ToPartSequence(
   ctx: ImporterContext,
@@ -33,12 +53,14 @@ export function convertTb303ToPartSequence(
   _isBassTrack: boolean,
 ): PartSequence {
   const steps: (Note | null)[] = Array(numSteps).fill(null);
+  const rests: (RestStep | null)[] = Array(numSteps).fill(null);
 
   for (let i = 0; i < tb303.steps.length && i < numSteps; i++) {
     const step = tb303.steps[i];
 
     if (step.note === -1 || step.tie) {
       steps[i] = null;
+      rests[i] = restStepFor(step, step.accent ? 1.0 : 0.8, 0.5);
       continue;
     }
 
@@ -64,11 +86,13 @@ export function convertTb303ToPartSequence(
       if (sourceStep) {
         steps[i] = { ...sourceStep };
       }
+      const sourceRest = rests[i - 16];
+      if (sourceRest) rests[i] = { ...sourceRest };
     }
   }
 
   ctx.stepStats.totalSteps += steps.length;
-  return { steps };
+  return withRests({ steps }, rests);
 }
 
 /** Expand 16-step RBS pattern to 32-step Hyphon pattern. */
@@ -78,6 +102,7 @@ export function expandPattern16To32(
   _isBassTrack: boolean,
 ): PartSequence {
   const steps32: (Note | null)[] = Array(32).fill(null);
+  const rests32: (RestStep | null)[] = Array(32).fill(null);
 
   for (let i = 0; i < 16; i++) {
     const sourceStep = steps16[i];
@@ -88,6 +113,9 @@ export function expandPattern16To32(
     }
 
     if (sourceStep.note === -1) {
+      // Half a ReBirth step is one step at the doubled resolution.
+      const accentBoost = sourceStep.accent ? convertAccentToBoost(127) : 0;
+      rests32[i * 2] = restStepFor(sourceStep, Math.min(1.0, 0.8 + accentBoost), 1);
       continue;
     }
 
@@ -132,7 +160,7 @@ export function expandPattern16To32(
   }
 
   ctx.stepStats.totalSteps += 32;
-  return { steps: steps32 };
+  return withRests({ steps: steps32 }, rests32);
 }
 
 /** Convert drum pattern boolean array to PartSequence. */

@@ -8,6 +8,7 @@ import type { TrackKey } from '@/constants/appDefaults'
 import type { PropertyChangeKey } from '@/components/note-selector/types'
 import { updateSamplerStep, updateTrackStep, updateSamplerRange, updateTrackRange } from './patternUpdates'
 import { pasteSteps } from '@/utils/clipboardUtils'
+import { dropRests } from '@/utils/restSteps'
 
 type TrackStorage = Record<TrackKey, (PartSequence | PartSequence[] | null)[]>;
 /** Minimal event shape handleStepToggle needs — real pointer events and test mocks both satisfy it. */
@@ -85,6 +86,8 @@ export function usePatternHandlers(deps: {
                     if (updates.length !== undefined) { for (let k = 1; k < updates.length; k++) { const nextStepIdx = i + k; if (nextStepIdx < steps.length) { steps[nextStepIdx] = null; } } }
                 }
             } else { if (existing) { steps[i] = null; } else { const defaultNote = rowKey.startsWith('part') ? (rowKey === 'partA' ? 'C4' : 'C3') : 'C4'; steps[i] = { note: defaultNote, velocity: 1, length: 1, slide: false }; } }
+            // An edited step is the user's now: its imported rest goes (and the steps a new length covers).
+            copy[rowKey] = dropRests(copy[rowKey], i, i + Math.max(1, updates?.length ?? 1) - 1);
             changedSequence = copy[rowKey];
         }
         setPattern(copy);

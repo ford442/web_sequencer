@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { convertTb303ToPartSequence, expandPattern16To32 } from '../patternConversion';
+import { parseDevlTb303Step, TB303_FLAG_ACCENT, TB303_FLAG_NOTE, TB303_FLAG_TRANSPOSE_UP } from '../../devlLayout';
+import type { ImporterContext } from '../importerContext';
+import type { RbsImportOptions, Tb303Step } from '../../types';
+
+function ctx(): ImporterContext {
+    return {
+        options: {} as RbsImportOptions,
+        stepStats: { slideCount: 0, accentCount: 0, tieCount: 0, totalSteps: 0 },
+    };
+}
+
+/** 16 DEVL steps: a note at 0, a rest with pitch 7 (transpose up, accent) at 1, a note at 2, plain rests after. */
+function devlSteps(): Tb303Step[] {
+    return Array.from({ length: 16 }, (_, s) => {
+        if (s === 0 || s === 2) return parseDevlTb303Step(s, 0, TB303_FLAG_NOTE);
+        if (s === 1) return parseDevlTb303Step(s, 7, TB303_FLAG_ACCENT | TB303_FLAG_TRANSPOSE_UP);
+        return parseDevlTb303Step(s, 4, 0);
+    });
+}
+
+describe('RBS rest steps → PartSequence.rests', () => {
+    it('16 steps: a rest keeps its pitch, transpose and accent; note-off half a step on', () => {
+        const seq = convertTb303ToPartSequence(ctx(), { steps: devlSteps() }, 16, false);
+        expect(seq.steps[1]).toBeNull();
+        expect(seq.rests?.[0]).toBeNull();
+        expect(seq.rests?.[1]).toEqual({ note: 'G4', velocity: 1, length: 0.5 });
+        expect(seq.rests?.[3]).toEqual({ note: 'E3', velocity: 0.8, length: 0.5 });
+        expect(seq.rests).toHaveLength(16);
+    });
+
+    it('32 steps from a 16-step pattern repeat the rests with the notes', () => {
+        const seq = convertTb303ToPartSequence(ctx(), { steps: devlSteps() }, 32, false);
+        expect(seq.rests).toHaveLength(32);
+        expect(seq.rests?.[17]).toEqual(seq.rests?.[1]);
+        expect(seq.rests?.[17]).not.toBe(seq.rests?.[1]);
+    });
+
+    it('16 → 32 expansion puts a rest on the first sub-step, note-off one sub-step on', () => {
+        const seq = expandPattern16To32(ctx(), devlSteps(), false);
+        expect(seq.rests?.[2]).toMatchObject({ note: 'G4', length: 1 });
+        expect(seq.rests?.[3]).toBeNull();
+        expect(seq.rests?.[6]).toMatchObject({ note: 'E3', velocity: 0.8, length: 1 });
+    });
+
+    it('a pattern without kept rest pitches (legacy format) has no rests field', () => {
+        const legacy = devlSteps().map((s) => ({ ...s, restPitch: undefined }));
+        expect('rests' in convertTb303ToPartSequence(ctx(), { steps: legacy }, 16, false)).toBe(false);
+        expect('rests' in expandPattern16To32(ctx(), legacy, false)).toBe(false);
+    });
+
+    it('a tie step is not a rest', () => {
+        const steps = devlSteps();
+        steps[1] = { ...steps[1], tie: true };
+        expect(convertTb303ToPartSequence(ctx(), { steps }, 16, false).rests?.[1]).toBeNull();
+    });
+});
