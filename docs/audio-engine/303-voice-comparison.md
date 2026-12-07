@@ -90,10 +90,12 @@ A pattern loops at the song tempo. A slide step is a `noteOn` while the previous
 note is still held; every other note gets its `noteOff` after `--gate` of a step;
 ties extend the note. That is the ReBirth form the openrb voice needs
 ([divergence 4](openrb338-voice.md#divergences-from-rebirth)), and the other
-voices accept it. **Rest steps send nothing:** the importer keeps no note byte
-for a rest, so `openrb303_rest` cannot be sent
-([divergence 2](openrb338-voice.md#divergences-from-rebirth)). No knob
-automation, shuffle or per-song mixer is applied.
+voices accept it. **Rest steps send nothing here.** The importer now keeps a
+DEVL rest step's pitch byte (`Tb303Step.restPitch`) and live playback sends it
+to the openrb voice ([divergence 2](openrb338-voice.md#divergences-from-rebirth)),
+but this offline harness does not send `openrb303_rest` yet (a follow-up, with
+the other offline renders). No knob automation, shuffle or per-song mixer is
+applied.
 
 ### Metrics
 
@@ -218,7 +220,8 @@ already built and bit-exact against upstream. That argues for prioritising the
 worklet integration ([integration plan](openrb338-voice.md#integration-plan-open303manager--voicemanager-path)),
 including the two items this harness depends on being approximated:
 [divergence 4](openrb338-voice.md#divergences-from-rebirth) (holding the previous
-note over a slide) and sending rest steps from the importer.
+note over a slide) and sending rest steps from the importer (both now done
+live; the harness itself still sends no rests).
 
 What this does **not** show: that openrb sounds better, or closer to a ReBirth
 recording. It treats openrb as ReBirth because upstream validates it against
@@ -254,7 +257,8 @@ paths) is covered against the same reference in
   flags `rosic_MipMappedWaveTable.cpp:70` (index 2048 out of bounds of
   `double[2048]`) while the tables are built. Whether the wasm build is affected
   was not checked, so `jc303` means above are over its 8 saw patterns only.
-- Rest steps send nothing and slide-time / filter-mode are ignored by openrb, as
+- Rest steps send nothing in this harness (live playback sends them to the
+  openrb voice), and slide-time / filter-mode are ignored by openrb, as
   [documented](openrb338-voice.md#divergences-from-rebirth); the gate length (0.6)
   is a choice, not ReBirth's.
 - The null test only discriminates close voices. For different synths read the

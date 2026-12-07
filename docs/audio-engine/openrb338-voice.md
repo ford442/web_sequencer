@@ -65,7 +65,7 @@ is per-voice on the TypeScript side:
 | note | MIDI 36 (C2, 65.4 Hz) is ReBirth's pitch origin, so pitches match the other 303 voices. Notes outside the pitch table (−48…+47 semitones around C2, tune included) are folded by octaves. |
 | slide | Live: a `noteOn` record with `a0 = OPENRB338_SLIDE_ARG` (1), which `playSynth` sets for a step slid into. The worklet drops the previous note's pending `noteOff` on that frame, so the note-on lands while it is held and the module glides (no envelope retrigger, ReBirth's fixed glide). A `noteOn` without the flag over a held note retriggers, and a note held 8 s is released, as the native `MonoNoteEngine` does for the other 303 voices. The ABI itself reads any `noteOn` while a note is held as a slide; a `noteOff` for any other note while one is held is dropped as stale. |
 | accent (per step) | Velocity > 100, the same as `ACCENT_VELOCITY_THRESHOLD` in `open303_wrapper.cpp`. |
-| rest step (optional) | `openrb303_rest(note, velocity)`, then `noteOff(note)` half a step later. This is how ReBirth plays a rest step; see [Divergences](#divergences-from-rebirth). |
+| rest step (optional) | `openrb303_rest(note, velocity)`, then `noteOff(note)` half a step later. This is how ReBirth plays a rest step; see [Divergences](#divergences-from-rebirth). Live: a `noteOn` / `noteOff` pair with `a0 = OPENRB338_REST_ARG` (2), sent only to an openrb voice; the worklet passes the `noteOff` on only while no note is held, and drops both if the module lacks the export. |
 | slide time knob (`portamento` / `slideTime`) | **Ignored.** ReBirth's slide time is fixed, and a bit-exact model has no knob for it. |
 | filter mode (`OPEN303_FILTER_MODE`) | Ignored. ReBirth has no equivalent. |
 
@@ -309,13 +309,34 @@ accuracy.
    offline render paths (freeze, export) can always render at 44.1 kHz.
 2. **Rest steps.** ReBirth runs note-on for a rest step too. That moves the
    pitch, decay and accent state that a released note's tail and the next
-   note hear, and the half-step note-off loads the release constants. If the
-   host sends nothing for rests, as Hyphon's sequencer does today, the output
-   is bit-exact up to the first rest step. After that, in the scenarios
-   above, a sounding step's energy is off by 0.9–5.8 dB at worst, and most
-   steps stay within 1 dB (`host_without_rests_differs_only_in_rest_step_tails`).
-   Sending `openrb303_rest` + `noteOff` removes the difference. An RBS import
-   has the rest steps and their note bytes, so it should send them.
+   note hear, and the half-step note-off loads the release constants. A host
+   that sends nothing for rests is bit-exact only up to the first rest step;
+   after that, in the scenarios above, a sounding step's energy is off by
+   0.9–5.8 dB at worst, and most steps stay within 1 dB
+   (`host_without_rests_differs_only_in_rest_step_tails`).
+
+   **RBS imports now send them live.** The DEVL parser keeps a rest step's
+   pitch byte (`Tb303Step.restPitch`, with its transpose and accent); the
+   importer puts it on the part as `PartSequence.rests`, parallel to `steps`
+   (a note name, the velocity a note with that accent gets, and the steps to
+   the note-off: 0.5, or 1 when expanded to 32 steps). Where the step handler
+   skips an empty step, a rest there goes through `playRest303` →
+   `Open303Manager.rest*` → `Open303Oscillator.rest`, which sends it only
+   while the part's voice is openrb-338: a `noteOn` / `noteOff` pair tagged
+   `a0 = OPENRB338_REST_ARG` (2), timed from the same step time and step
+   length as the notes. The worklet keeps those records from every native
+   voice; `Openrb338LiveVoice` calls `openrb303_rest` on the rest's frame and
+   passes its `noteOff` on only while no note is held, and a slide does not
+   drop it. An imported DEVL pattern with rests, played through the
+   processor at 44.1 kHz, equals the module driven directly with the same
+   calls, bit for bit (`open303Processor.openrb338.test.ts`). Export writes
+   the kept byte back, and a session pack carries the rests (format v3).
+
+   Still not sent: rests of legacy-format songs (the file has no pitch for
+   them), rests drawn by hand, and rests in the offline renders (freeze,
+   stem / WAV export, the comparison harness). Editing a step drops its rest.
+   A whole song is still not ReBirth's render: Hyphon gates imported notes for
+   a full step, where ReBirth closes them half a step in.
 3. **Sliding rest step.** A rest step with its slide flag set cannot be
    expressed: the host has no note to hold over it.
 4. **Hyphon's slide scheduling.** `playSynth` gives a note that is *slid
@@ -470,7 +491,8 @@ note; real module: live output equals the reference render bit for bit at
       route in `open303-processor.ts` (#1729).
 - [x] Hold the previous note over a slide step for the openrb route
       (divergence 4): the slide arg on the note-on.
-- [ ] Send rest steps from RBS-imported patterns (divergence 2).
+- [x] Send rest steps from RBS-imported patterns (divergence 2), live. The
+      offline renders (freeze, stems, comparison harness) do not send them yet.
 - [x] `isOpenrb338ModuleBundled()` is a build define (#1727 / #1730).
 - [x] Offline render (`render303Offline*`) through the same module.
 - [x] Bundling and notices (#1727); on by default, `HYPHON_OPENRB338=0` for a stub build.
