@@ -386,6 +386,19 @@ export interface Offline303Step {
   accent?: boolean;
   /** Legato / slide into this step (no note-off first) */
   slide?: boolean;
+  /**
+   * No note-on on this step: silence (a note still held from an earlier step
+   * keeps its gate). Only an engine with its own amplitude gate can render
+   * one — openrb-338 today; every other engine refuses the pattern
+   * ({@link assertGridPattern}) rather than drop the rest.
+   */
+  rest?: boolean;
+  /**
+   * Gate length in steps (default 1: the note closes where the next step
+   * starts). A note slid into has no gate of its own, as live (`playSynth`).
+   * Same engine restriction as `rest`.
+   */
+  gate?: number;
 }
 
 export interface Offline303PatternData {
@@ -407,6 +420,42 @@ export interface Offline303PatternData {
    * means the canonical preset. Ignored by every other engine.
    */
   highFidCoefficients?: HighFidCoefficients;
+  /**
+   * Place step `i` at frame `round(i * stepDur * sampleRate)` instead of
+   * `i * round(stepDur * sampleRate)`. The default is the freeze grid; this is
+   * for a render that is mixed against other tracks on the exact timeline (the
+   * stem export), where the default's per-step rounding drifts — 5.8 ms over 32
+   * bars at 120 BPM / 44.1 kHz. Absent: byte-identical to before.
+   */
+  exactStepTiming?: boolean;
+}
+
+/**
+ * The frame step `step` starts at (`step` may be fractional, for a gate end).
+ * Integer steps with `exact` unset are `step * max(1, round(stepDur * sr))`,
+ * what every offline 303 loop has always used.
+ */
+export function stepStartFrame(step: number, stepDur: number, sampleRate: number, exact: boolean | undefined): number {
+  if (exact) return Math.round(step * stepDur * sampleRate);
+  const framesPerStep = Math.max(1, Math.round(stepDur * sampleRate));
+  return Number.isInteger(step) ? step * framesPerStep : Math.round(step * framesPerStep);
+}
+
+/** True when a step carries a `rest` or a `gate`, which only an engine with its own gate can play. */
+export function patternUsesRestOrGate(pattern: Offline303PatternData): boolean {
+  return pattern.steps.some((step) => step.rest === true || step.gate !== undefined);
+}
+
+/**
+ * Refuse a pattern the grid engines cannot play. They give every step a
+ * note-on and have no amplitude gate, so a rest or a gate would silently
+ * become a sustained note; callers must route those patterns to an engine
+ * that has one (or to another renderer), never get a quietly wrong buffer.
+ */
+export function assertGridPattern(pattern: Offline303PatternData, engine: string): void {
+  if (patternUsesRestOrGate(pattern)) {
+    throw new Error(`${engine} cannot render rest or gate steps (Offline303Step.rest / .gate): it has no amplitude gate`);
+  }
 }
 
 /**
@@ -422,6 +471,7 @@ export function renderOffline303Pattern(
     blockSize?: number;
   } = {},
 ): Float32Array {
+  assertGridPattern(pattern, 'The Open303-family offline engine');
   const sampleRate = options.sampleRate ?? 44100;
   const oversample = clampOversample(options.oversample);
   const blockSize = options.blockSize ?? 128;
@@ -432,8 +482,8 @@ export function renderOffline303Pattern(
   const engine = new OfflineOpen303Engine(sampleRate, modelId, pattern.params);
   engine.setOversample(oversample);
 
-  const framesPerStep = Math.max(1, Math.round(stepDur * sampleRate));
-  const totalFrames = framesPerStep * pattern.steps.length;
+  const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
+  const totalFrames = startOf(pattern.steps.length);
   const out = new Float32Array(totalFrames);
   const block = new Float32Array(blockSize);
 
@@ -453,7 +503,7 @@ export function renderOffline303Pattern(
     engine.noteOn(step.note, vel);
     prevNote = step.note;
 
-    let remaining = framesPerStep;
+    let remaining = startOf(i + 1) - startOf(i);
     while (remaining > 0) {
       const n = Math.min(blockSize, remaining);
       engine.process(block, n);
