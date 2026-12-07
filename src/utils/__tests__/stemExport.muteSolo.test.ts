@@ -128,7 +128,7 @@ describe('exportStemsToZip mute/solo', () => {
     });
 
     it('renders every track when nothing is muted or soloed', async () => {
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         expect(renderSynthPattern).toHaveBeenCalledTimes(3); // partA, partB, bass2
         expect(renderDrumPattern).toHaveBeenCalledTimes(4);
@@ -138,7 +138,7 @@ describe('exportStemsToZip mute/solo', () => {
     it('skips a muted track and writes silence in its place', async () => {
         trackMuteSoloStore.toggleMute('partA');
 
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         // partB and bass2 still render; partA does not.
         expect(renderSynthPattern).toHaveBeenCalledTimes(2);
@@ -149,7 +149,7 @@ describe('exportStemsToZip mute/solo', () => {
         trackMuteSoloStore.toggleMute('kick');
         trackMuteSoloStore.toggleMute('openHat');
 
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         const rendered = renderDrumPattern.mock.calls.map((c) => c[0]);
         expect(rendered).toEqual(['snare', 'closedHat']);
@@ -158,7 +158,7 @@ describe('exportStemsToZip mute/solo', () => {
     it('renders only the soloed track', async () => {
         trackMuteSoloStore.toggleSolo('bass2');
 
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         expect(renderSynthPattern).toHaveBeenCalledTimes(1);
         expect(renderDrumPattern).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe('exportStemsToZip mute/solo', () => {
         trackMuteSoloStore.toggleMute('partA');
         trackMuteSoloStore.toggleSolo('partA');
 
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         expect(renderSynthPattern).toHaveBeenCalledTimes(1);
     });
@@ -177,7 +177,7 @@ describe('exportStemsToZip mute/solo', () => {
     it('takes an explicit audibility snapshot over the live store', async () => {
         trackMuteSoloStore.toggleMute('partA');
 
-        await exportStemsToZip(makeInput(() => true), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(() => true), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         expect(renderSynthPattern).toHaveBeenCalledTimes(3);
     });
@@ -185,7 +185,7 @@ describe('exportStemsToZip mute/solo', () => {
     it('silences the sampler stems when the sampler track is muted', async () => {
         trackMuteSoloStore.toggleMute('sampler');
 
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         expect(renderSamplerBankPattern).not.toHaveBeenCalled();
     });
@@ -195,7 +195,7 @@ describe('exportStemsToZip mute/solo', () => {
         (['partA', 'partB', 'bass2', 'kick', 'snare', 'closedHat', 'openHat', 'sampler'] as TrackKey[])
             .forEach((t) => trackMuteSoloStore.toggleMute(t));
 
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         expect(renderSynthPattern).not.toHaveBeenCalled();
         expect(renderDrumPattern).not.toHaveBeenCalled();
@@ -217,7 +217,7 @@ describe('exportStemsToZip mute/solo', () => {
     });
 
     it('produces a non-silent stem for a track that is rendered', async () => {
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
 
         // Sanity check on the fixture: the mocked renderer really does return signal.
         expect(peak(await renderSynthPattern.mock.results[0].value as AudioBuffer)).toBeGreaterThan(0);
@@ -245,15 +245,20 @@ describe('exportStemsToZip mix bus (#1341)', () => {
         trackMuteSoloStore.toggleMute('kick');
         const onReport = vi.fn();
 
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE, onReport });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, onReport });
 
         // partB + bass2 + drums (snare, closedHat, openHat) + 8 banks, all at 0.5.
         const expected = 0.5 * (2 + 3 + 8);
         const master = vi.mocked(audioBufferToWav).mock.calls.at(-1)![0];
+        // An explicit dry-exclusive master stays an unlimited sum (6.5 ≈ +16 dBFS) …
         expect(master.getChannelData(0)[0]).toBeCloseTo(expected, 6);
-        expect(master.getChannelData(1)[LENGTH - 1]).toBeCloseTo(expected, 6);
+        expect(master.getChannelData(0)[LENGTH - 1]).toBeCloseTo(expected, 6);
+        // … and both sides of this sum are identical, so it is written as one channel.
+        expect(master.numberOfChannels).toBe(1);
 
         const report = onReport.mock.calls[0][0] as import('../stemExport').StemExportReport;
+        expect(report.master).toMatchObject({ channels: 1, dualMono: true, ceilingDbtp: null, ceilingAction: 'unlimited' });
+        expect(report.master.encoded.clippedSamples).toBeGreaterThan(0);
         expect(report.mixBus.engine).toBe('js');
         expect(report.mixBus.dryMasterPeaks.map((p) => +p.toFixed(5))).toEqual([expected, expected]);
     });
@@ -268,7 +273,7 @@ describe('exportStemsToZip mix bus (#1341)', () => {
         };
         const { createZipBlob } = await import('../zipStore');
 
-        await exportStemsToZip(makeInput(), { sampleRate: SAMPLE_RATE, mixBus: bus });
+        await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, mixBus: bus });
 
         expect(bus.begin).toHaveBeenCalledTimes(2); // master + drum stem
         expect(bus.dispose).not.toHaveBeenCalled();

@@ -4,6 +4,7 @@ import type { Pattern, SynthParams, KickParams, SnareParams, HatParams, SamplerP
 import type { TrackKey } from '../constants/appDefaults';
 import {
     exportStemsDownload,
+    masterNeedsAnnouncement,
     type StemExportOptions,
     type StemExportReport,
     type StemMasterChain,
@@ -24,6 +25,7 @@ import {
     formatOfflineVocalWarning,
 } from '../audio/offline/vocalOfflineSupport';
 import { transportMixStore } from '../stores/transportMixStore';
+import { formatTruePeak } from '../utils/stemMasterGuard';
 
 export interface ExportModalProps {
     isOpen: boolean;
@@ -55,20 +57,23 @@ export interface ExportModalProps {
     vocal?: StemVocalInput;
 }
 
-type ExportPhase = 'idle' | 'exporting' | 'done' | 'cancelled' | 'error';
+/** `confirm`: rendered, not yet downloaded — the user is reading what the master is. */
+type ExportPhase = 'idle' | 'exporting' | 'confirm' | 'done' | 'cancelled' | 'error';
 
 /** Success toast: what the ZIP actually contains. */
 function describeExport(report: StemExportReport | null): string {
     if (!report) return 'Stem ZIP downloaded';
     const master = report.routing === 'live-patch' ? 'live-patch master' : 'dry master';
-    return `Stem ZIP downloaded · ${report.sampleRate} Hz · ${master}`;
+    const shape = report.master.channels === 1 ? 'mono' : 'stereo';
+    const peak = formatTruePeak(report.master.encoded.truePeakDbtp);
+    return `Stem ZIP downloaded · ${report.sampleRate} Hz · ${master} · ${shape} · ${peak}`;
 }
 
 /** Follow-up toast for anything the bounce could not honour. */
 function describeExportWarning(report: StemExportReport | null): string | null {
     if (!report) return null;
     const vocal = formatOfflineVocalWarning(report.vocalOffline);
-    const master = describeMasterWarning(report);
+    const master = describeMasterWarning(report) ?? describeUnlimitedWarning(report);
     const lanes = describeAutomationWarning(report);
     return [vocal, master, lanes].filter(Boolean).join(' ') || null;
 }
@@ -80,8 +85,17 @@ function describeAutomationWarning(report: StemExportReport): string | null {
         + `(${skipped.map((skip) => skip.lane).join(', ')}) — see metadata.json.`;
 }
 
+/** A deliberate unlimited master that is hot enough to clip in the file. */
+function describeUnlimitedWarning(report: StemExportReport): string | null {
+    const { ceilingDbtp, encoded } = report.master;
+    if (ceilingDbtp !== null || encoded.clippedSamples === 0) return null;
+    return `The unlimited dry master peaks at ${formatTruePeak(encoded.truePeakDbtp)}; `
+        + `${encoded.clippedSamples.toLocaleString('en-US')} samples are clipped in master.wav.`;
+}
+
 function describeMasterWarning(report: StemExportReport): string | null {
-    if (report.routing === 'dry-exclusive-fallback') return report.routingNote;
+    // A dry fallback was announced before the download; it is not repeated after.
+    if (report.routing === 'dry-exclusive-fallback') return null;
 
     const bypassed = report.offlineGraph?.slots.filter((slot) => slot.status === 'bypassed') ?? [];
     if (bypassed.length === 0) return null;
@@ -120,6 +134,9 @@ export const ExportModal = React.memo(function ExportModal({
     const [masterChain, setMasterChain] = useState<StemMasterChain>('live-patch');
     const sampleRate = resolveExportSampleRate(sampleRatePref, preferredSampleRate);
     const abortRef = useRef<AbortController | null>(null);
+    // The master announcement waiting on the user (see `beforeDownload`).
+    const [announcement, setAnnouncement] = useState<StemExportReport | null>(null);
+    const answerRef = useRef<((proceed: boolean) => void) | null>(null);
     const modalRef = useFocusTrap(isOpen, onClose);
 
     // Sampler banks the bounce cannot render as heard (live vocal chain only).
@@ -134,8 +151,22 @@ export const ExportModal = React.memo(function ExportModal({
         });
     }, [isOpen, songStructure, arrangement, trackStorage, currentPattern, useSongMode, params.sampler, harmonizerActive]);
 
+    const answerAnnouncement = useCallback((proceed: boolean) => {
+        const answer = answerRef.current;
+        answerRef.current = null;
+        setAnnouncement(null);
+        if (proceed) {
+            setPhase('exporting');
+            setStatusLabel('Creating ZIP…');
+        }
+        answer?.(proceed);
+    }, []);
+
     useEffect(() => {
         if (!isOpen) {
+            answerRef.current?.(false);
+            answerRef.current = null;
+            setAnnouncement(null);
             abortRef.current?.abort();
             abortRef.current = null;
             setPhase('idle');
@@ -145,6 +176,9 @@ export const ExportModal = React.memo(function ExportModal({
     }, [isOpen]);
 
     const handleCancel = useCallback(() => {
+        answerRef.current?.(false);
+        answerRef.current = null;
+        setAnnouncement(null);
         abortRef.current?.abort();
         abortRef.current = null;
         setPhase('cancelled');
@@ -171,6 +205,16 @@ export const ExportModal = React.memo(function ExportModal({
             bitDepth,
             useSongMode,
             masterChain,
+            // A dry fallback is shown with its measured true peak before the
+            // ZIP is handed to the browser, and downloads only if accepted.
+            beforeDownload: (rendered) => {
+                if (!masterNeedsAnnouncement(rendered)) return true;
+                return new Promise<boolean>((resolve) => {
+                    answerRef.current = resolve;
+                    setAnnouncement(rendered);
+                    setPhase('confirm');
+                });
+            },
             signal: controller.signal,
             onProgress: (pct, label) => {
                 setProgress(pct);
@@ -245,7 +289,7 @@ export const ExportModal = React.memo(function ExportModal({
 
     if (!isOpen) return null;
 
-    const isExporting = phase === 'exporting';
+    const isExporting = phase === 'exporting' || phase === 'confirm';
 
     return (
         <div
@@ -280,9 +324,15 @@ export const ExportModal = React.memo(function ExportModal({
                     <p className="text-xs text-gray-400">
                         Dry per-track WAVs (partA, partB, bass2, drums, 8 sampler banks, master) packaged as a ZIP.
                         {masterChain === 'live-patch'
-                            ? ' Master is the dry sum bounced through the live patch bay (master FX + loudness stage).'
+                            ? ' Master is the dry sum bounced through the live patch bay (master FX + loudness stage) and held to −1 dBTP.'
                             : ' Master is the sum of dry stems without master FX.'}
                     </p>
+                    {masterChain !== 'live-patch' && (
+                        <p role="note" className="text-[10px] text-amber-400/90">
+                            Unlimited master: no limiter and no ceiling, so a mix hotter than full scale is clipped
+                            in the WAV. Turn the bounce back on for a master that holds −1 dBTP.
+                        </p>
+                    )}
 
                     <label htmlFor="export-use-song-mode" className="flex items-center gap-2 text-xs text-gray-300">
                         <input
@@ -384,7 +434,28 @@ export const ExportModal = React.memo(function ExportModal({
                         </div>
                     )}
 
-                    {(isExporting || phase === 'cancelled' || phase === 'error') && (
+                    {announcement && (
+                        <div
+                            role="alert"
+                            aria-label="Master stem is a dry fallback"
+                            className="rounded-md border border-amber-700/60 bg-amber-950/40 px-3 py-2 space-y-1.5"
+                        >
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                                Master is the dry sum, not the live patch
+                            </p>
+                            <p className="text-[11px] text-amber-100/90">{announcement.routingNote}</p>
+                            <dl className="grid grid-cols-2 gap-x-3 text-[10px] font-mono text-amber-200/90">
+                                <dt>Dry sum true peak</dt>
+                                <dd>{formatTruePeak(announcement.master.incoming.truePeakDbtp)}</dd>
+                                <dt>master.wav true peak</dt>
+                                <dd>{formatTruePeak(announcement.master.encoded.truePeakDbtp)}</dd>
+                                <dt>master.wav channels</dt>
+                                <dd>{announcement.master.channels === 1 ? 'mono' : 'stereo'}</dd>
+                            </dl>
+                        </div>
+                    )}
+
+                    {(isExporting || phase === 'cancelled' || phase === 'error') && !announcement && (
                         <div className="space-y-2">
                             <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
                                 <div
@@ -400,7 +471,24 @@ export const ExportModal = React.memo(function ExportModal({
                 </div>
 
                 <div className="px-5 py-4 border-t border-gray-800 flex justify-end gap-2">
-                    {isExporting ? (
+                    {phase === 'confirm' ? (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => answerAnnouncement(false)}
+                                className="px-4 py-2 text-xs font-bold rounded-lg border border-red-700/50 text-red-300 hover:bg-red-900/30"
+                            >
+                                Don’t download
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => answerAnnouncement(true)}
+                                className="px-4 py-2 text-xs font-bold rounded-lg bg-gradient-to-r from-amber-900/60 to-amber-800/60 text-amber-200 border border-amber-700/50 hover:from-amber-800/80 hover:to-amber-700/80"
+                            >
+                                Download with dry master
+                            </button>
+                        </>
+                    ) : isExporting ? (
                         <button
                             type="button"
                             onClick={handleCancel}

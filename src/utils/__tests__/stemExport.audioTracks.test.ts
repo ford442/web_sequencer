@@ -139,7 +139,7 @@ describe('exportStemsToZip audio tracks', () => {
     });
 
     it('writes a stem per audio track, before the master, and sums it into the master', async () => {
-        const entries = await exportStemsToZip(input(), { sampleRate: SAMPLE_RATE }) as unknown as { path: string; data: Uint8Array }[];
+        const entries = await exportStemsToZip(input(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE }) as unknown as { path: string; data: Uint8Array }[];
         const paths = entries.map((e) => e.path);
         expect(paths.indexOf('stems/audio-1.wav')).toBeGreaterThan(paths.indexOf('stems/sampler-bank-8.wav'));
         expect(paths.indexOf('stems/audio-1.wav')).toBeLessThan(paths.indexOf('stems/master.wav'));
@@ -154,14 +154,14 @@ describe('exportStemsToZip audio tracks', () => {
 
     it('writes a muted audio track as silence and keeps it out of the master', async () => {
         trackMuteSoloStore.toggleMute('audio-1');
-        const entries = await exportStemsToZip(input(), { sampleRate: SAMPLE_RATE }) as unknown as { path: string }[];
+        const entries = await exportStemsToZip(input(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE }) as unknown as { path: string }[];
         const paths = entries.map((e) => e.path);
         expect(peak(encoded[paths.indexOf('stems/audio-1.wav')])).toBe(0);
         expect(peak(encoded[paths.indexOf('stems/master.wav')])).toBe(0);
     });
 
     it('exports a pattern-mode song without audio stems', async () => {
-        const entries = await exportStemsToZip(input(), { sampleRate: SAMPLE_RATE, useSongMode: false }) as unknown as { path: string }[];
+        const entries = await exportStemsToZip(input(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: false }) as unknown as { path: string }[];
         expect(entries.map((e) => e.path).some((p) => p.includes('audio-'))).toBe(false);
     });
 });

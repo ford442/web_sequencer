@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Stem export: the default master holds −1 dBTP, a dry fallback is announced before download, a dual-mono sum is a mono file
+- **The master no longer ships clipped.** A bounced master is held to −1 dBTP (the user's lower ceiling wins) whatever the live limiter was set to: the offline loudness stage always gets an enabled, non-monitor-only limiter, and a guard (`enforceMasterCeiling`, `stemMasterGuard.ts`) measures the result at 8× true-peak oversampling, limits it if it is still over and trims any leftover overshoot. `master.wav` is encoded from those post-limiter samples.
+- **Dry sum is no longer the default master.** `renderStemFiles` / `exportStemsToZip` default to `masterChain: 'live-patch'` (the dialog already did). `'dry-exclusive'` stays available as an explicit, unlimited choice; the dialog labels it as unlimited and the success toast reports how many samples clip in `master.wav`.
+- **The fallback is announced, with numbers, before anything downloads.** If the live-patch bounce fails, the master is the dry sum under the same ceiling; the dialog stops with the failure, the measured true peak of the dry sum and of the file, and the file's channel layout, and downloads only on "Download with dry master" (`beforeDownload` option of `exportStemsDownload`; `masterNeedsAnnouncement`). Before, the notice was a toast after the ZIP had already downloaded.
+- **Dual mono is labelled mono.** A master whose left and right agree to within one LSB of the chosen bit depth is written as a one-channel WAV; `metadata.json` gains `master` (channels, ceiling, action, true peak before/after, clipped samples) and `stemChannels`, and `StemExportReport` gains `master`.
+- **Refactor:** the export's option/input/report types moved to `stemExportTypes.ts` (re-exported from `stemExport.ts`) to stay inside the module-size budget.
+
 ### 303 voices: openrb-338 bundled by default — builds, tests and docs follow (#1725, #1730)
 - **Tests and the dev server no longer need the module built.** With openrb-338 on by default, the Vite plugin threw whenever `openrb338/pkg/openrb338.wasm` was missing, which stopped every Vitest run and `vite preview` on a fresh checkout. Now only `vite build` fails without it (with the command to run); the dev server warns and runs the stub; Vitest never resolves it.
 - **Every bundle builds it first.** `dev` runs `build:wasm:openrb338` (as `build:release` / `build:release:changed` already do), and CI's release-dist gate builds it before `build:web`.

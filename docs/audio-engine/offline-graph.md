@@ -138,12 +138,31 @@ to the live part for the same events. See
 ### Stem export
 
 `exportStemsToZip` renders per-track stems at the resolved rate. The master stem
-is either the historical dry sum (`masterChain: 'dry-exclusive'`, the library
-default) or that sum bounced through the live patch (`'live-patch'`, what the
-export dialog asks for). `metadata.json` records `routing`, `sampleRate`,
-`sampleRatePref`, `liveSampleRate` and the whole `offlineGraph` report. If the
-bounce fails the export still completes as a dry sum and says so in
-`routingNote` — a degraded master is never silent about being degraded.
+is that sum bounced through the live patch (`masterChain: 'live-patch'`, the
+default for the library and for the export dialog), or — only when asked for —
+the historical unlimited dry sum (`'dry-exclusive'`). `metadata.json` records
+`routing`, `sampleRate`, `sampleRatePref`, `liveSampleRate` and the whole
+`offlineGraph` report.
+
+**Master ceiling.** A bounced master holds −1 dBTP (`loudness.ceilingDbtp`, or
+the user's own lower ceiling) whatever the live limiter is set to: the graph's
+loudness stage is always asked for an enabled, non-monitor-only limiter, and
+`enforceMasterCeiling` (`src/utils/stemMasterGuard.ts`) then measures the result
+at 8× oversampling, limits it if it is still over, and trims any remaining
+overshoot with a linear gain. `master.wav` is encoded from those post-limiter
+samples; `metadata.json` → `master` (and `StemExportReport.master`) records
+the true peak before and after, the clipped-sample count of the incoming sum,
+the ceiling and the action taken. A dual-mono sum (left and right within one LSB
+of the chosen bit depth) is written as a one-channel WAV (`stemChannels`).
+
+**Fallback.** If the bounce fails the master is the dry sum under the same
+ceiling, `routing` is `dry-exclusive-fallback`, and `routingNote` carries the
+failure and the measured true peaks. `exportStemsDownload` takes a
+`beforeDownload(report)` hook that runs after rendering and before the browser
+download; the export dialog uses it to show the fallback — with the measured
+true peak of the dry sum and of the file — and download only once the user
+accepts. An explicit `'dry-exclusive'` master stays unlimited (`ceilingDbtp:
+null`, `ceilingAction: 'unlimited'`), and the dialog labels it as such.
 
 ### Track freeze
 
