@@ -1,4 +1,5 @@
 import type { Note, Pattern, PartSequence } from '../../types'
+import { dropRests } from '../../utils/restSteps'
 
 type StepUpdater = (s: Note | null) => Note | null;
 type NonSamplerTrackKey = Exclude<keyof Pattern, 'sampler'>;
@@ -32,10 +33,8 @@ export const updateTrackStep = (prev: Pattern, trackKey: keyof Pattern, step: nu
     newSteps[step] = updater(newSteps[step]);
     return {
         ...prev,
-        [trackKey]: {
-            ...track,
-            steps: newSteps,
-        },
+        // An edited step drops its imported rest (PartSequence.rests).
+        [trackKey]: dropRests({ ...track, steps: newSteps }, step),
     };
 };
 
@@ -61,9 +60,6 @@ export const updateTrackRange = (prev: Pattern, trackKey: keyof Pattern, low: nu
     }
     return {
         ...prev,
-        [trackKey]: {
-            ...track,
-            steps: newSteps,
-        },
+        [trackKey]: dropRests({ ...track, steps: newSteps }, low, high),
     };
 };

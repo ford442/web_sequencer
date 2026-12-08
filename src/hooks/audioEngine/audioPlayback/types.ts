@@ -76,6 +76,17 @@ export type PlaySynthFn = (
   tuning?: ScaleDefinition | null,
 ) => void;
 
+/** `createPlayRest303`: a ReBirth rest step on a 303 part (openrb-338 only). */
+export type PlayRest303Fn = (
+  params: SynthParams,
+  note: string,
+  time: number,
+  durationSteps: number,
+  stepTime: number,
+  track: SynthTrack,
+  noteParams?: SynthNoteParams,
+) => void;
+
 export type NoteOnSynthFn = (
   params: SynthParams,
   note: string,

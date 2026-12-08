@@ -11,6 +11,7 @@ import {
     createAmbianceControls,
     createNoteOnSynth,
     createPlayDrum,
+    createPlayRest303,
     createPlaySynth,
     createStopAllNotes,
     createStopTrackNotes,
@@ -59,6 +60,7 @@ export function buildAudioEngine(
     const playSynth: AudioEngine['playSynth'] = (params, note, time, durationSteps, stepTime, slideFromFreq, track, tuning, noteParams) => {
         playSynthImpl(params, note, time, durationSteps, stepTime, slideFromFreq, track, noteParams, tuning);
     };
+    const playRest303 = createPlayRest303(refs);
     const playDrum = createPlayDrum(context, refs);
     const noteOnSynth = createNoteOnSynth(context, refs);
     const noteOffSynthById = (id: number) => noteOffSynth(refs.activeSynthNotes.current, id);
@@ -129,6 +131,7 @@ export function buildAudioEngine(
         pcfEffect: getMasterPcf(),
         singingVoice: undefined,
         playSynth,
+        playRest303,
         playDrum,
         playSampler: playbackFns.playSampler,
         noteOnSampler: playbackFns.noteOnSampler,

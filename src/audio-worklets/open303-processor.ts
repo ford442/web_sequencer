@@ -26,10 +26,13 @@ import { Open303EngineSession } from './open303/engineSession';
 import { Open303EngineSelection } from './open303/engineSelection';
 import { OPEN303_PARAM_IDS, getTime, type RequestedEngineFamily } from './open303/shared';
 import type { Openrb338LiveVoice } from './open303/openrb338LiveVoice';
-import { OPENRB338_SLIDE_ARG } from './openrb338';
+import { OPENRB338_REST_ARG, OPENRB338_SLIDE_ARG } from './openrb338';
 
 // jc303_set* message name → Open303Param id. The message protocol predates
 // the native API; every engine shares these ids.
+/** No native voice: what a rest-step record is routed to. */
+const NO_VOICES: readonly NativeVoiceRef[] = [];
+
 const JC303_PARAM_MAP: Record<string, number> = Object.fromEntries(
     Object.entries(OPEN303_PARAM_IDS).map(([setter, id]) => [`jc303_${setter}`, id]),
 );
@@ -199,7 +202,10 @@ class Open303Processor extends NativeVoiceProcessor {
 
     private pushNote(type: number, note: number, velocity: number, audioTime: number | undefined, a0 = 0): void {
         const frame = this.frameAt(audioTime);
-        for (const voice of this.renderedVoices()) this.pushEvent(voice, frame, type, note, velocity, a0);
+        // A rest step is the openrb voice's alone: a native voice would play it as a note.
+        if (a0 !== OPENRB338_REST_ARG) {
+            for (const voice of this.renderedVoices()) this.pushEvent(voice, frame, type, note, velocity, a0);
+        }
         this.openrb()?.push(frame, type, note, velocity, a0);
     }
 
@@ -253,7 +259,11 @@ class Open303Processor extends NativeVoiceProcessor {
                 type === VoiceEvent.NoteOn || type === VoiceEvent.NoteOff ||
                 type === VoiceEvent.CancelNotes || type === VoiceEvent.AllNotesOff
             ) {
-                const voices = this.renderedVoices();
+                // A rest step (openrb route only) never reaches a native voice, which
+                // would play it as a note; with no openrb voice sounding it is dropped.
+                const rest = (type === VoiceEvent.NoteOn || type === VoiceEvent.NoteOff) &&
+                    f[EventField.a0] === OPENRB338_REST_ARG;
+                const voices = rest ? NO_VOICES : this.renderedVoices();
                 for (let i = 0; i < voices.length; i++) {
                     this.pushEvent(voices[i], f[0], type, f[2], f[3], f[4], f[5], f[6], f[7]);
                 }

@@ -6,9 +6,6 @@
 import type { Tb303Step } from '../../importers/rbs/types';
 import {
   TB303_CHUNK_PAYLOAD_SIZE,
-  TB303_FLAG_ACCENT,
-  TB303_FLAG_NOTE,
-  TB303_FLAG_SLIDE,
   TB303_PATTERN_DATA_OFFSET,
   TB303_PATTERN_SIZE,
   TB303_STEP_OFFSET_IN_PATTERN,
@@ -20,6 +17,7 @@ import {
   TR808_STEP_OFFSET_IN_PATTERN,
   TR909_CHUNK_PAYLOAD_SIZE,
 } from '../../importers/rbs/devlLayout';
+import { encodeDevlTb303Step } from '../../importers/rbs/iffBuilder';
 
 // ── Binary helpers ───────────────────────────────────────────────────────────
 
@@ -307,18 +305,8 @@ export function buildPatternSelectEventsForRange(maxPattern: number): Array<{ de
   return events;
 }
 
-/** Encode one TB-303 step for DEVL "303 " chunk (pitch + RBS42 flags). */
-export function encodeDevlTb303Step(step: Tb303Step): [number, number] {
-  if (step.note < 0) {
-    const flags = (step.accent ? TB303_FLAG_ACCENT : 0) | (step.slide ? TB303_FLAG_SLIDE : 0);
-    return [0, flags];
-  }
-  const flags =
-    TB303_FLAG_NOTE |
-    (step.slide ? TB303_FLAG_SLIDE : 0) |
-    (step.accent ? TB303_FLAG_ACCENT : 0);
-  return [step.note % 12, flags];
-}
+/** Encode one TB-303 step for DEVL "303 " chunk: the exporter's own encoder. */
+export { encodeDevlTb303Step };
 
 /** Build RBS42-aligned "303 " device chunk payload (1097 bytes). */
 export function buildDevl303ChunkPayload(

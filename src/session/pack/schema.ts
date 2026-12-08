@@ -178,10 +178,22 @@ function stepSchema(): Json {
   });
 }
 
+/** A ReBirth rest step (`RestStep`), or null where the step has none. */
+function restStepSchema(): Json {
+  return nullable({
+    ...closed({ note: noteName(), velocity: num(0, 1), length: num(0, 256) }, ['note', 'velocity', 'length']),
+    description:
+      'A ReBirth rest step kept from an RBS import: the pitch and velocity of the note-on ReBirth runs ' +
+      'for a rest, and the steps to its note-off. Played by the openrb-338 voice only.',
+  });
+}
+
 function patternSchema(orNull: boolean): Json {
   const schema = closed(
     {
       steps: { type: 'array', minItems: 1, maxItems: PACK_LIMITS.maxSteps, items: ref('Step') },
+      // v3: ReBirth rest steps of an RBS-imported 303 part, parallel to `steps`.
+      rests: { type: 'array', maxItems: PACK_LIMITS.maxSteps, items: ref('RestStep') },
       automation: {
         type: 'object',
         maxProperties: PACK_LIMITS.maxAutomationLanes,
@@ -335,6 +347,7 @@ export function buildSessionPackSchema(): Json {
         items: ref('Pattern'),
       },
       Step: stepSchema(),
+      RestStep: restStepSchema(),
       Phoneme: phonemeSchema(),
       SynthSettings: synthSettingsSchema(),
     },

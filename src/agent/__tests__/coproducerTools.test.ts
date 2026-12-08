@@ -279,6 +279,19 @@ describe('edit_pattern', () => {
         expect((host.song.trackStorage.partA as PartSequence[])[0].steps).toEqual(live);
     });
 
+    it('drops the imported rests (PartSequence.rests) of the steps it edits, and only those', async () => {
+        const song = songOf(minimal);
+        const rest = { note: 'G2', velocity: 0.8, length: 0.5 };
+        const slot = (song.trackStorage.bass2 as PartSequence[])[0];
+        slot.rests = slot.steps.map(() => rest);
+        song.pattern.bass2 = slot;
+        const host = hostFor(song);
+        await run(host, 'edit_pattern', { track: 'bass2', slot: 0, edits: [{ step: 2, action: 'set', note: 'C1' }, { step: 5, action: 'clear' }] });
+        const rests = host.song.pattern.bass2.rests!;
+        expect([rests[1], rests[2], rests[5], rests[6]]).toEqual([rest, null, null, rest]);
+        expect((host.song.trackStorage.bass2 as PartSequence[])[0].rests).toEqual(rests);
+    });
+
     it('writes drum hits and clears the steps a long note covers', async () => {
         const host = hostFor(songOf(minimal));
         await run(host, 'edit_pattern', { track: 'snare', slot: 0, edits: [{ step: 4, action: 'set', velocity: 0.6 }] });

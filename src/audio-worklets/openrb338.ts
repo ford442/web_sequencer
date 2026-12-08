@@ -49,6 +49,15 @@ export const OPENRB338_MODE_IDS: Readonly<Record<Openrb338Mode, number>> = {
  */
 export const OPENRB338_SLIDE_ARG = 1;
 
+/**
+ * NOTE_ON / NOTE_OFF `a0` that marks a ReBirth rest step (divergence 2): the
+ * note-on is `openrb303_rest` (pitch, decay and accent state, no gate) and
+ * the note-off half a step later is passed on while nothing is held. Only
+ * the openrb route sends it; the worklet keeps it from the native voices,
+ * which would play it as a note.
+ */
+export const OPENRB338_REST_ARG = 2;
+
 /** ABI revision the worklet speaks. The module reports its own via `openrb303_abi_version`. */
 export const OPENRB338_ABI_VERSION = 1;
 
@@ -121,6 +130,8 @@ export interface Openrb338Exports {
     openrb303_buffer(handle: number, maxFrames: number): number;
     /** Render `frames` mono samples into the voice's buffer. */
     openrb303_render(handle: number, frames: number): void;
+    /** Optional: a ReBirth rest step (probe before use). */
+    readonly openrb303_rest?: (handle: number, note: number, velocity: number) => void;
 }
 
 /** The functions ABI 1 requires (the main thread checks a compiled module against them). */

@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { useStepHandler } from '../useStepHandler';
 import type { Note, Pattern, PartSequence } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
+import type { PlayRest303Fn } from '../audioEngine/audioPlayback/types';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { resolveSongMeter } from '../../utils/songMeter';
 import { createArrangement, songStructureToArrangement } from '@/arrangement/model';
@@ -206,5 +207,61 @@ describe('useStepHandler pattern length and per-track loops', () => {
     const { result } = renderHook(() => useStepHandler(options as unknown as Parameters<typeof useStepHandler>[0]));
     const { hats } = drive(result.current.onStep, engine, 16, 32);
     expect(hats).toEqual([0, 12, 16, 28]);
+  });
+});
+
+describe('useStepHandler imported rest steps (divergence 2)', () => {
+  afterEach(() => transportMixStore.reset());
+
+  const rest = { note: 'G2', velocity: 1, length: 0.5 };
+
+  function restPattern(): Pattern {
+    const withRests = (): PartSequence => ({ ...emptySeq(), rests: emptySeq().steps.map((_, i) => (i === 1 ? rest : null)) });
+    return {
+      partA: withRests(), partB: emptySeq(), bass2: withRests(), kick: emptySeq(),
+      snare: emptySeq(), closedHat: emptySeq(), openHat: emptySeq(),
+      sampler: Array.from({ length: 8 }, () => emptySeq()),
+    } as unknown as Pattern;
+  }
+
+  it('an empty step with rest data sends its rest at the step\'s time, with the step length', () => {
+    const engine = { ...makeEngine(), playRest303: vi.fn<PlayRest303Fn>() };
+    const { result } = renderHook(() => useStepHandler(makeOptions(engine, restPattern())));
+    result.current.onStep(1, 2.5);
+    const calls = engine.playRest303.mock.calls.map((c) => [c[1], c[2], c[3], c[4], c[5]]);
+    expect(calls).toEqual(expect.arrayContaining([
+      ['G2', 2.5, 0.5, 60 / 120 / 4, 'partA'],
+      ['G2', 2.5, 0.5, 60 / 120 / 4, 'bass2'],
+    ]));
+    expect(calls).toHaveLength(2);
+    // partA's velocity rides with the step params, as a note's does.
+    expect(engine.playRest303.mock.calls.find((c) => c[5] === 'partA')?.[6]).toMatchObject({ velocity: 1 });
+    expect(engine.playSynth).not.toHaveBeenCalled();
+  });
+
+  it('a note drawn over the rest plays instead; a step without rest data sends nothing', () => {
+    const engine = { ...makeEngine(), playRest303: vi.fn<PlayRest303Fn>() };
+    const pattern = restPattern();
+    pattern.partA.steps[1] = { note: 'C3', velocity: 1, length: 1 };
+    const { result } = renderHook(() => useStepHandler(makeOptions(engine, pattern)));
+    result.current.onStep(1, 1);
+    expect(engine.playRest303.mock.calls.map((c) => c[5])).toEqual(['bass2']);
+    result.current.onStep(2, 1);
+    expect(engine.playRest303).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 12-step pattern loops its rests on its own length', () => {
+    transportMixStore.applyMeter(resolveSongMeter({ stepCount: 12 }));
+    const engine = { ...makeEngine(), playRest303: vi.fn<PlayRest303Fn>() };
+    const { result } = renderHook(() => useStepHandler(makeOptions(engine, restPattern())));
+    for (let abs = 0; abs < 26; abs++) result.current.onStep(abs % 12, abs, abs);
+    expect(engine.playRest303.mock.calls.filter((c) => c[5] === 'bass2').map((c) => c[2])).toEqual([1, 13, 25]);
+  });
+
+  it('an engine without playRest303 (no 303 route) is unaffected', () => {
+    const engine = makeEngine();
+    const { result } = renderHook(() => useStepHandler(makeOptions(engine, restPattern())));
+    expect(() => result.current.onStep(1, 1)).not.toThrow();
+    expect(engine.playSynth).not.toHaveBeenCalled();
   });
 });

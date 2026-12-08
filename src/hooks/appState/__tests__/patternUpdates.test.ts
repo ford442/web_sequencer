@@ -80,3 +80,22 @@ describe('updateSamplerRange', () => {
         expect(next.sampler[1]).toBe(prev.sampler[1]);
     });
 });
+
+describe('imported rest steps (PartSequence.rests)', () => {
+    const rest = { note: 'G3', velocity: 0.8, length: 0.5 };
+
+    it('drawing over a rest drops it; the previous pattern (undo) keeps it', () => {
+        const prev = makePattern();
+        prev.bass2 = { steps: [null, null, null, null], rests: [rest, rest, null, null] };
+        const next = updateTrackStep(prev, 'bass2', 0, () => makeNote());
+        expect(next.bass2.rests).toEqual([null, rest, null, null]);
+        expect(prev.bass2.rests).toEqual([rest, rest, null, null]);
+    });
+
+    it('a range edit drops every rest in the range', () => {
+        const prev = makePattern();
+        prev.partA = { steps: [null, null, null, null], rests: [rest, rest, rest, null] };
+        const next = updateTrackRange(prev, 'partA', 0, 2, () => null);
+        expect('rests' in next.partA).toBe(false);
+    });
+});

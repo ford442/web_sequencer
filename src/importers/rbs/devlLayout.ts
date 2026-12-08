@@ -71,21 +71,24 @@ export function parseDevlTb303Step(stepIndex: number, pitch: number, flags: numb
   const transposeUp = (flags & TB303_FLAG_TRANSPOSE_UP) !== 0;
   const transposeDown = (flags & TB303_FLAG_TRANSPOSE_DOWN) !== 0;
 
+  let octave = 3;
+  if (transposeUp) octave = clamp(octave + 1, 1, 5);
+  if (transposeDown) octave = clamp(octave - 1, 1, 5);
+
   if (!isNote) {
+    // A rest: no note, but the pitch byte is kept (ReBirth plays it as a rest
+    // step's note-on; see Tb303Step.restPitch).
     return {
       index: stepIndex,
       note: -1,
-      octave: 3,
+      octave,
       accent,
       slide,
       tie: false,
       gate: 100,
+      restPitch: pitch,
     };
   }
-
-  let octave = 3;
-  if (transposeUp) octave = clamp(octave + 1, 1, 5);
-  if (transposeDown) octave = clamp(octave - 1, 1, 5);
 
   return {
     index: stepIndex,
@@ -128,6 +131,8 @@ export function parseTb303DeviceChunk(
         step.tie = false;
         step.slide = false;
         step.accent = false;
+        step.octave = 3;
+        delete step.restPitch;
       }
       steps.push(step);
     }

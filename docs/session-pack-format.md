@@ -21,7 +21,7 @@ This file is a test fixture: `sessionPackFormat.test.ts` imports it with the rea
 ```json
 {
   "format": "hyphon-session-pack",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "id": "four-on-the-floor",
   "name": "Four on the Floor",
   "description": "One kick clip, one scene.",
@@ -82,7 +82,7 @@ Every object is **closed**: a field that is not listed here is an error, not ign
 | Field | Type | Notes |
 | --- | --- | --- |
 | `format` | `"hyphon-session-pack"` | Required. Any other value is "not a pack". |
-| `formatVersion` | integer | Required. `2` today (`1` files are read and upgraded). See [Versions](#versions-and-migrations). |
+| `formatVersion` | integer | Required. `3` today (`1` and `2` files are read and upgraded). See [Versions](#versions-and-migrations). |
 | `id` | string | Required. A slug: `^[a-z0-9]+(-[a-z0-9]+)*$`, ≤ 64. Collisions are resolved on import ([Ids](#ids-and-collisions)). |
 | `name` | string | Required, 1–80 characters. |
 | `description`, `author` | string | Optional, ≤ 500 / ≤ 80 characters. |
@@ -114,11 +114,12 @@ A clip is `{ "id", "name", "slotIndex", "launchMode", "followAction", "followRep
 
 An object keyed by track; each value is an array of up to 32 **slots**, index = slot number, `null` or missing = empty. Missing tracks are empty.
 
-- Every track except the sampler: a slot is a *pattern* `{ "steps": [...], "automation"?: {...} }`.
+- Every track except the sampler: a slot is a *pattern* `{ "steps": [...], "automation"?: {...}, "rests"?: [...] }`.
 - `sampler`: a slot is an array of 1–8 patterns, one per sampler **bank**.
 - `steps` has 1–64 entries (32 is the default grid). An entry is `null` (empty step) or a note.
 - A note needs `note` (a pitch name `C-1`…`G9` — letter `A`–`G`, an optional `#`/`b`, octave; `G#9` is spelled right but above the MIDI range and is refused) and `velocity` (0–1). Everything else is optional: `length` (steps, 0–256), `chord` (up to 16 more pitch names), `slide`, `probability` (0–1), `microtiming` (−2…2 of a step), `retrigger`, `reverse`, `sliceIndex`, `phonemes` (≤ 64) and the other per-note parameters of the app's `Note` type (numbers within ±1e6, booleans, ≤ 512-point curves). A note field the app adds later must also be added to `src/session/pack/schema.ts`; it will not compile otherwise.
 - `automation` maps a parameter name (`^[A-Za-z][A-Za-z0-9]{0,47}$`, never `__proto__`, `constructor` or `prototype`) to an array of ≤ 64 numbers or `null`s; ≤ 64 lanes per pattern.
+- `rests` (v3) holds the ReBirth rest steps of an RBS-imported 303 part, parallel to `steps`: each is `null` or `{ "note", "velocity" (0–1), "length" (steps to its note-off, 0–256) }`, ≤ 64 entries. Only the openrb-338 voice plays them ([openrb338-voice.md](audio-engine/openrb338-voice.md), divergence 2).
 
 ### `instruments`
 
@@ -188,7 +189,7 @@ The Session Launcher then shows a **preview** — name, scenes, tracks (clips, p
 
 ## Versions and migrations
 
-`formatVersion` is an integer. This build reads versions up to `SESSION_PACK_FORMAT_VERSION` and refuses newer ones with an `unsupported-version` message naming both. Migrations are pure functions in `PACK_MIGRATIONS` (`src/session/pack/migrate.ts`), keyed by the version they upgrade *from*; each runs on a deep copy and is stamped with the next version. Version 1 is the first format. **1 → 2** (#1663) adds the optional `filterType` / `filterSource` instrument fields; the migration is the identity, and the bump exists so that an older build refuses a version-2 file as newer instead of as a schema error. To change the format: bump `SESSION_PACK_FORMAT_VERSION`, add the migration for the old version, regenerate the schema, and keep a fixture of the old format in the tests.
+`formatVersion` is an integer. This build reads versions up to `SESSION_PACK_FORMAT_VERSION` and refuses newer ones with an `unsupported-version` message naming both. Migrations are pure functions in `PACK_MIGRATIONS` (`src/session/pack/migrate.ts`), keyed by the version they upgrade *from*; each runs on a deep copy and is stamped with the next version. Version 1 is the first format. **1 → 2** (#1663) adds the optional `filterType` / `filterSource` instrument fields; the migration is the identity, and the bump exists so that an older build refuses a version-2 file as newer instead of as a schema error. **2 → 3** adds the optional pattern field `rests`, the same way (identity migration). To change the format: bump `SESSION_PACK_FORMAT_VERSION`, add the migration for the old version, regenerate the schema, and keep a fixture of the old format in the tests.
 
 ## Starter library
 

@@ -11,7 +11,7 @@ import {
   OPEN303_CUTOFF_FULL_SCALE_HZ,
   OPEN303_RESONANCE_FULL_SCALE,
 } from "../../../audio/automation/laneResolver";
-import { SYNTH_TRACK_TO_LED, type PlaySynthFn, type PlaybackRefs } from "./types";
+import { SYNTH_TRACK_TO_LED, type PlaySynthFn, type PlaybackRefs, type SynthNoteParams } from "./types";
 
 const _synthParamsScratchKeys: string[] = [];
 const _synthParamsScratch: SynthParams = {} as SynthParams;
@@ -19,6 +19,78 @@ const _synthParamsScratch: SynthParams = {} as SynthParams;
 /** Typed view for the scratch-object key copy below — avoids `any` on the hot path. */
 function asRecord(obj: SynthParams): Record<string, unknown> {
   return obj as unknown as Record<string, unknown>;
+}
+
+/**
+ * `params` with a step's per-note overrides (timbre, lanes, pan, ...) applied:
+ * `params` itself when there are none, else a reused scratch object (hot path:
+ * no allocation), valid until the next call.
+ */
+export function resolveEffectiveParams(params: SynthParams, noteParams: SynthNoteParams | undefined): SynthParams {
+  let effectiveParams = params;
+  if (
+    noteParams?.pan !== undefined ||
+    noteParams?.timbre !== undefined ||
+    noteParams?.envMod !== undefined ||
+    noteParams?.filterCutoff !== undefined ||
+    noteParams?.filterResonance !== undefined ||
+    noteParams?.vowel !== undefined ||
+    noteParams?.portamento !== undefined ||
+    noteParams?.formantShift !== undefined ||
+    noteParams?.macro !== undefined
+  ) {
+    for (let i = 0; i < _synthParamsScratchKeys.length; i++) {
+      asRecord(_synthParamsScratch)[_synthParamsScratchKeys[i]] = undefined;
+    }
+    _synthParamsScratchKeys.length = 0;
+    effectiveParams = _synthParamsScratch;
+    // Reuse a module-level object to prevent allocations on hot path
+    for (const k in params) {
+      asRecord(effectiveParams)[k] = asRecord(params)[k];
+      _synthParamsScratchKeys.push(k);
+    }
+
+    if (noteParams?.timbre !== undefined) {
+      const mod = 0.5 + noteParams.timbre;
+      effectiveParams.filterCutoff = Math.min(
+        20000,
+        params.filterCutoff * mod,
+      );
+    }
+    // Step / lane values are 0-1 knob positions. They scale with the same
+    // full-scale the CUTOFF / RES knobs use (8000 Hz, 20), so a lane at 0.4
+    // lands where the knob would at 0.4 instead of past the end of its range.
+    if (noteParams?.filterCutoff !== undefined) {
+      effectiveParams.filterCutoff = Math.max(
+        20,
+        noteParams.filterCutoff * OPEN303_CUTOFF_FULL_SCALE_HZ,
+      );
+    }
+    if (noteParams?.filterResonance !== undefined) {
+      effectiveParams.filterResonance =
+        noteParams.filterResonance * OPEN303_RESONANCE_FULL_SCALE;
+    }
+    if (noteParams?.pan !== undefined) {
+      effectiveParams.pan = noteParams.pan;
+    }
+    if (noteParams?.envMod !== undefined) {
+      // @ts-expect-error envMod may not exist on SynthParams directly, but gets mapped correctly to Bass2/Open303 overrides
+      effectiveParams.envMod = noteParams.envMod;
+    }
+    if (noteParams?.vowel !== undefined) {
+      effectiveParams.vowel = noteParams.vowel;
+    }
+    if (noteParams?.portamento !== undefined) {
+      effectiveParams.portamento = noteParams.portamento;
+    }
+    if (noteParams?.formantShift !== undefined) {
+      effectiveParams.formantShift = noteParams.formantShift;
+    }
+    if (noteParams?.macro !== undefined) {
+      effectiveParams.macro = { ...params.macro, ...noteParams.macro };
+    }
+  }
+  return effectiveParams;
 }
 
 export function createPlaySynth(
@@ -54,70 +126,7 @@ export function createPlaySynth(
 
     const actualTime =
       time + (noteParams?.microtiming ? noteParams.microtiming * stepTime : 0);
-    let effectiveParams = params;
-
-    if (
-      noteParams?.pan !== undefined ||
-      noteParams?.timbre !== undefined ||
-      noteParams?.envMod !== undefined ||
-      noteParams?.filterCutoff !== undefined ||
-      noteParams?.filterResonance !== undefined ||
-      noteParams?.vowel !== undefined ||
-      noteParams?.portamento !== undefined ||
-      noteParams?.formantShift !== undefined ||
-      noteParams?.macro !== undefined
-    ) {
-      for (let i = 0; i < _synthParamsScratchKeys.length; i++) {
-        asRecord(_synthParamsScratch)[_synthParamsScratchKeys[i]] = undefined;
-      }
-      _synthParamsScratchKeys.length = 0;
-      effectiveParams = _synthParamsScratch;
-      // Reuse a module-level object to prevent allocations on hot path
-      for (const k in params) {
-        asRecord(effectiveParams)[k] = asRecord(params)[k];
-        _synthParamsScratchKeys.push(k);
-      }
-
-      if (noteParams?.timbre !== undefined) {
-        const mod = 0.5 + noteParams.timbre;
-        effectiveParams.filterCutoff = Math.min(
-          20000,
-          params.filterCutoff * mod,
-        );
-      }
-      // Step / lane values are 0-1 knob positions. They scale with the same
-      // full-scale the CUTOFF / RES knobs use (8000 Hz, 20), so a lane at 0.4
-      // lands where the knob would at 0.4 instead of past the end of its range.
-      if (noteParams?.filterCutoff !== undefined) {
-        effectiveParams.filterCutoff = Math.max(
-          20,
-          noteParams.filterCutoff * OPEN303_CUTOFF_FULL_SCALE_HZ,
-        );
-      }
-      if (noteParams?.filterResonance !== undefined) {
-        effectiveParams.filterResonance =
-          noteParams.filterResonance * OPEN303_RESONANCE_FULL_SCALE;
-      }
-      if (noteParams?.pan !== undefined) {
-        effectiveParams.pan = noteParams.pan;
-      }
-      if (noteParams?.envMod !== undefined) {
-        // @ts-expect-error envMod may not exist on SynthParams directly, but gets mapped correctly to Bass2/Open303 overrides
-        effectiveParams.envMod = noteParams.envMod;
-      }
-      if (noteParams?.vowel !== undefined) {
-        effectiveParams.vowel = noteParams.vowel;
-      }
-      if (noteParams?.portamento !== undefined) {
-        effectiveParams.portamento = noteParams.portamento;
-      }
-      if (noteParams?.formantShift !== undefined) {
-        effectiveParams.formantShift = noteParams.formantShift;
-      }
-      if (noteParams?.macro !== undefined) {
-        effectiveParams.macro = { ...params.macro, ...noteParams.macro };
-      }
-    }
+    let effectiveParams = resolveEffectiveParams(params, noteParams);
 
     const retrigger = Math.max(1, Math.floor(noteParams?.retrigger || 1));
     const subDurationSteps = durationSteps / retrigger;

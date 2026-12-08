@@ -125,6 +125,31 @@ describe('RbsExporter', () => {
     }
   });
 
+  it.each([false, true])('round-trips rest pitch bytes and transpose (expandTo32Steps %s)', async (expand) => {
+    // Rests at 3, 7, 11, 15 with pitches 0, 7, 9, 11; 7 transposed up, 11 down.
+    const tb303ASteps: Tb303Step[] = Array.from({ length: 16 }, (_, index) => {
+      if (index % 4 !== 3) return { index, note: index % 12, octave: 3, accent: index % 2 === 0, slide: false, tie: false };
+      const pitch = [0, 7, 9, 11][(index - 3) / 4];
+      const octave = pitch === 7 ? 4 : pitch === 11 ? 2 : 3;
+      return { index, note: -1, octave, accent: pitch === 9, slide: false, tie: false, restPitch: pitch };
+    });
+    const parser = new RbsParser();
+    const source = await parser.parseBytes(buildSyntheticIffFile({ includeDevl: true, playMode: 0, trakEvents: [], tb303ASteps }));
+    expect(source.success).toBe(true);
+    if (!source.success) return;
+    const sourceRests = source.data.tb303PatternA.steps.map((st) => [st.restPitch, st.octave, st.accent]);
+    expect(sourceRests[7]).toEqual([7, 4, false]);
+
+    const imported = new RbsImporter({ expandTo32Steps: expand, tb303BTarget: 'partB' }).convertToHyphonSong(source.data);
+    expect(imported.success).toBe(true);
+    expect(imported.song.pattern.partA.rests?.filter(Boolean)).toHaveLength(4);
+
+    const { bytes: exported } = new RbsExporter({ tb303BSource: 'partB', collapse32Steps: true }).exportToBytes(imported.song);
+    const exportedSteps = extract303PatternsFromDevl(exported)[0];
+    expect(exportedSteps.map((st) => [st.restPitch, st.octave, st.accent])).toEqual(sourceRests);
+    expect(exportedSteps.map((st) => st.note)).toEqual(source.data.tb303PatternA.steps.map((st) => st.note));
+  });
+
   it('writes a step whose name is not a note as a rest and says it was left out', async () => {
     const parser = new RbsParser();
     const sourceParsed = await parser.parseBytes(buildSyntheticIffFile({ includeDevl: true, playMode: 0, trakEvents: [], tempo: 128_000 }));

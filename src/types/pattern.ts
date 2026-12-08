@@ -121,9 +121,30 @@ export interface Note {
  */
 export type SamplerNoteParams = Partial<Omit<Note, 'note' | 'chord'>>;
 
+/**
+ * A ReBirth rest step kept from an RBS import: the step sounds nothing, but
+ * ReBirth still runs its note-on (pitch, decay and accent state, no gate) and
+ * a note-off half a step later. Only the openrb-338 voice plays it
+ * (docs/audio-engine/openrb338-voice.md, divergence 2).
+ */
+export interface RestStep {
+  /** The rest's pitch, as a note name (the `Note.note` convention). */
+  note: string;
+  /** 0..1, as `Note.velocity`: the accent flag maps the way a note's does. */
+  velocity: number;
+  /** Steps from the rest to its note-off: half a ReBirth step. */
+  length: number;
+}
+
 export interface PartSequence {
   steps: (Note | null)[];
   automation?: { [param: string]: (number | null)[] };
+  /**
+   * Rest steps of an RBS-imported 303 part, parallel to `steps`. A rest plays
+   * only where its step is `null`; editing a step drops its entry. Absent on
+   * every part that has none.
+   */
+  rests?: (RestStep | null)[];
 }
 
 export interface Pattern {

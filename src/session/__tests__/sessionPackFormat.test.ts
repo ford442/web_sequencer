@@ -146,6 +146,40 @@ describe('session pack round trip', () => {
   });
 });
 
+describe('session pack: RBS rest steps (format v3)', () => {
+  const rest = { note: 'G2', velocity: 1, length: 0.5 };
+
+  it('a 303 pattern\'s rests survive export → import', () => {
+    const base = getSessionPack('acid-live-set') ?? SESSION_PACKS[0];
+    const storage = structuredClone(base.trackStorage);
+    const slot = (storage.bass2?.[0] ?? { steps: new Array<null>(16).fill(null) }) as PartSequence;
+    slot.rests = slot.steps.map((st, i) => (st === null && i % 4 === 1 ? rest : null));
+    storage.bass2 = [slot, ...(storage.bass2 ?? []).slice(1)];
+    const out = exportSessionPack({ ...packInput(base), trackStorage: storage });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.file.formatVersion).toBe(3);
+    const parsed = parseSessionPackText(out.text);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect((parsed.pack.trackStorage.bass2?.[0] as PartSequence).rests).toEqual(slot.rests);
+  });
+
+  it('a malformed rest is refused with its path', () => {
+    const file = fixture();
+    set(file, 'trackStorage.kick.0.rests', [{ note: 'H9', velocity: 1, length: 0.5 }]);
+    expect(reject(file).path).toMatch(/^trackStorage\.kick\[0\]\.rests\[0\]/);
+  });
+
+  it('a v2 file (no rests) still reads, migrated to v3', () => {
+    const file = fixture();
+    file.formatVersion = 2;
+    const parsed = parseSessionPackText(asText(file));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.pack.formatVersion).toBe(3);
+  });
+});
+
 describe('session pack filter matrix (#1663)', () => {
   const withFilters = (synthA: Json, synthB?: Json) => {
     const base = getSessionPack('macro-palette')!;

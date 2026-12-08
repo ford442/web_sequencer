@@ -9,8 +9,10 @@
  * ReBirth step form that the openrb-338 voice needs (and the other voices
  * accept): a slide step is a `noteOn` while the previous note is still held,
  * and every other note gets its own `noteOff` after `gate` of a step. Rest
- * steps send nothing (the importer does not keep a rest step's note byte, so
- * openrb's `openrb303_rest` cannot be sent; see docs/audio-engine/303-voice-comparison.md).
+ * steps send nothing here. The importer keeps a DEVL rest step's pitch byte
+ * (`Tb303Step.restPitch`) and live playback sends `openrb303_rest` for it
+ * (docs/audio-engine/openrb338-voice.md, divergence 2); this harness does not
+ * yet (see docs/audio-engine/303-voice-comparison.md).
  */
 
 import { mapTb303PatternToSynthParams } from '../../../importers/rbs/importer/synthParams';

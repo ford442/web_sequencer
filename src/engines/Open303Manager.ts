@@ -297,6 +297,11 @@ export class Open303Manager {
         }
     }
 
+    /** A ReBirth rest step (RBS import): only an openrb-338 voice plays it (Open303Oscillator.rest). */
+    restBass1(midi: number, velocity: number, at: number, offAt: number): void { if (this.bass1Ready) this.bass1?.rest(midi, velocity, at, offAt); }
+    restBass2(midi: number, velocity: number, at: number, offAt: number): void { if (this.bass2Ready) this.bass2?.rest(midi, velocity, at, offAt); }
+    restLead303(midi: number, velocity: number, at: number, offAt: number): void { if (this.lead303Ready) this.lead303?.rest(midi, velocity, at, offAt); }
+
     /**
      * Release every note on a voice and cancel the ones still scheduled
      * (transport stop, mute, session flush).

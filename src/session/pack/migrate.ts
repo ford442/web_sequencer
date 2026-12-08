@@ -26,6 +26,12 @@ export const PACK_MIGRATIONS: Readonly<Record<number, PackMigration>> = {
    * refuses a v2 file as "newer" instead of as a schema error.
    */
   1: (raw) => raw,
+  /**
+   * v2 → v3: a 303 pattern may carry `rests` (ReBirth rest steps kept from an RBS
+   * import, played by the openrb-338 voice). Additive like v2; the bump makes an
+   * older build refuse a v3 file as newer rather than as a schema error.
+   */
+  2: (raw) => raw,
 };
 
 export interface MigrateOptions {

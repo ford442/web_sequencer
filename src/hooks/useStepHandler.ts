@@ -17,7 +17,7 @@ import { applyInversion } from '../sequencer/chordInversion';
 import type { ScaleDefinition } from '../utils/musicTheory';
 import { EMPTY_SEQ, EMPTY_SAMPLER_SEQUENCE } from '../constants/appDefaults';
 import { TRACK_KEYS } from '../constants';
-import type { SynthNoteParams } from './audioEngine/audioPlayback';
+import { sendRestStep, type SynthNoteParams } from './audioEngine/audioPlayback';
 import { automationStore } from '../stores/automationStore';
 import { transportMixStore } from '../stores/transportMixStore';
 import { trackStepFor, transportGrid } from '../utils/songMeter';
@@ -552,7 +552,7 @@ export const useStepHandler = ({
             }
 
             const stepData = seq.steps[tStep];
-            if (!stepData) return;
+            if (!stepData) return void (seq.rests && sendRestStep(audioEngine, trackKey, seq, tStep, time, stepTime, getWamHost(), () => params, (n) => buildSynthNoteParams(trackKey, n, tStep, false)));
 
             if (stepData.probability !== undefined && Math.random() > stepData.probability) return;
 
@@ -647,7 +647,7 @@ export const useStepHandler = ({
             }
 
             const stepData = p.bass2.steps[tStep];
-            if (!stepData) return;
+            if (!stepData) return void (p.bass2.rests && sendRestStep(audioEngine, 'bass2', p.bass2, tStep, time, stepTime, getWamHost(), (len) => (applyBass2Params(), bass2SynthParams(len)), bass2NoteParamsFor));
             if (stepData.probability !== undefined && Math.random() > stepData.probability) return;
 
             let rawNotes: string | string[] = stepData.note;

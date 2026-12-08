@@ -1,10 +1,19 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetHyphonNativeSessionForTests } from '../hyphonNativeSession';
 import { OPENRB338_ABI_VERSION, OPENRB338_MODE_IDS, OPENRB338_UNAVAILABLE_REASON } from '../openrb338';
 import { instantiateOpenrb338 as referenceInstance, renderOpenrb338 } from '../../audio/offline/compare303/openrb338Voice';
 import { ACCENT_VELOCITY, NORMAL_VELOCITY, PARAM, sortEvents, type Voice303Script } from '../../audio/offline/compare303/script';
+import {
+  BLOCK,
+  OPENRB_WASM,
+  bootProcessor,
+  emptyModule,
+  installOpen303Processor,
+  registered,
+  renderBlock,
+  type Voice,
+} from './open303ProcessorHarness';
 
 /**
  * #1729: open303-processor plays the openrb-338 voice from the module the
@@ -18,117 +27,7 @@ import { ACCENT_VELOCITY, NORMAL_VELOCITY, PARAM, sortEvents, type Voice303Scrip
  * checks the output equals the verified offline reference render, bit for bit.
  */
 
-const OPEN303 = 1;
-const BLOCK = 128;
-const ROOT = resolve(__dirname, '../../..');
-const OPENRB_WASM = resolve(ROOT, 'openrb338/pkg/openrb338.wasm');
-
-class FakePort {
-  onmessage: ((e: MessageEvent) => unknown) | null = null;
-  readonly posted: Array<{ type: string; data?: Record<string, unknown> }> = [];
-  postMessage(msg: { type: string; data?: Record<string, unknown> }) {
-    this.posted.push(structuredClone(msg));
-  }
-  addEventListener() {}
-  removeEventListener() {}
-  deliver(data: unknown) {
-    return this.onmessage?.({ data } as MessageEvent);
-  }
-}
-
-type Voice = {
-  port: FakePort;
-  process: (inputs: Float32Array[][], outputs: Float32Array[][], params: Record<string, Float32Array>) => boolean;
-};
-type VoiceCtor = new () => Voice;
-const registered = new Map<string, VoiceCtor>();
-const g = globalThis as unknown as {
-  currentFrame?: number;
-  sampleRate?: number;
-  AudioWorkletProcessor?: new () => { port: FakePort };
-  registerProcessor?: (name: string, ctor: VoiceCtor) => void;
-};
-
-/** A real, empty compiled module: `instanceof WebAssembly.Module` holds. */
-function emptyModule(): WebAssembly.Module {
-  return new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
-}
-
-beforeAll(async () => {
-  g.AudioWorkletProcessor = class {
-    readonly port = new FakePort();
-  };
-  g.registerProcessor = (name, ctor) => registered.set(name, ctor);
-  await import('../open303-processor');
-});
-
-afterAll(() => {
-  delete g.currentFrame;
-  delete g.sampleRate;
-});
-
-/** The processor on a fake hyphon_native session at `rate`. */
-async function bootProcessor(rate: number): Promise<{ voice: Voice; calls: string[] }> {
-  resetHyphonNativeSessionForTests();
-  g.sampleRate = rate;
-  const calls: string[] = [];
-  const RealMemory = WebAssembly.Memory;
-  let memory: WebAssembly.Memory;
-  const memorySpy = vi.spyOn(WebAssembly, 'Memory').mockImplementation(function (desc: WebAssembly.MemoryDescriptor) {
-    memory = new RealMemory({ initial: 1, maximum: 4, shared: desc.shared });
-    return memory;
-  } as unknown as typeof WebAssembly.Memory);
-  vi.spyOn(WebAssembly, 'compile').mockResolvedValue({} as WebAssembly.Module);
-  vi.spyOn(WebAssembly.Module, 'imports').mockReturnValue([{ module: 'a', name: 'a', kind: 'memory' }]);
-  const instantiateSpy = vi.spyOn(WebAssembly, 'instantiate').mockImplementation(((_m: WebAssembly.Module, imports: WebAssembly.Imports) => {
-    const api = (prefix: string, handle: number) => ({
-      [`${prefix}_create`]: () => handle,
-      [`${prefix}_destroy`]: () => {},
-      [`${prefix}_init`]: () => 1,
-      [`${prefix}_push_event`]: () => { calls.push(`${prefix}_push_event`); return 1; },
-      [`${prefix}_cancel_notes`]: () => calls.push(`${prefix}_cancel_notes`),
-      [`${prefix}_flush`]: () => calls.push(`${prefix}_flush`),
-      [`${prefix}_all_notes_off`]: () => calls.push(`${prefix}_all_notes_off`),
-      [`${prefix}_set_param`]: () => calls.push(`${prefix}_set_param`),
-      [`${prefix}_render`]: (h: number, _start: number, frames: number) => {
-        calls.push(`${prefix}_render`);
-        const ptr = 4096 + h * 1024;
-        new Float32Array(memory.buffer, ptr, frames).fill(h / 10);
-        return ptr;
-      },
-    });
-    const exports = {
-      memory: (imports as { a: { a: WebAssembly.Memory } }).a.a,
-      malloc: () => 1024,
-      free: () => {},
-      __wasm_call_ctors: () => {},
-      ...api('open303', OPEN303),
-      ...api('jc303', 2),
-    };
-    return Promise.resolve({ exports } as unknown as WebAssembly.Instance);
-  }) as unknown as typeof WebAssembly.instantiate);
-  vi.spyOn(console, 'log').mockImplementation(() => {});
-
-  const voice = new (registered.get('open303-processor')!)();
-  await voice.port.deliver({
-    type: 'init-wasm',
-    data: { wasmBytes: new ArrayBuffer(8), sampleRate: rate, isThreaded: false, variant: 'st', memoryPages: 256, exportMap: {} },
-  });
-  expect(voice.port.posted.map((m) => m.type)).toContain('ready');
-  // The openrb module is real wasm: put the real Memory / instantiate back.
-  memorySpy.mockRestore();
-  instantiateSpy.mockRestore();
-  voice.port.posted.length = 0;
-  calls.length = 0;
-  return { voice, calls };
-}
-
-function renderBlock(voice: Voice, frame: number): Float32Array[] {
-  g.currentFrame = frame;
-  const out = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
-  voice.process([], [out, [new Float32Array(BLOCK), new Float32Array(BLOCK)]], {});
-  return out;
-}
+installOpen303Processor();
 
 describe('open303-processor openrb-338 voice (stub module)', () => {
   let voice: Voice;
