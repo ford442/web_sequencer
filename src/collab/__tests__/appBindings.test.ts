@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { liveProject } from '../liveProject';
 import { startLiveProject, stopLiveProject } from '../liveProjectRuntime';
-import { applySongToBoundStores, readBoundStores } from '../appBindings';
+import { applySongToBoundStores, createAppBindings, readBoundStores } from '../appBindings';
 import { patternStore } from '@/stores/patternStore';
 import { instrumentStore } from '@/stores/instrumentStore';
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
@@ -229,5 +229,34 @@ describe('app bindings: loads', () => {
         liveProject.edit('load', () => applySongToBoundStores(song));
         expect(automationStore.getState().lanes).toEqual([]);
         expect(liveProject.readField('automationLanes')).toBeUndefined();
+    });
+});
+
+describe('app bindings: sampler banks', () => {
+    const binding = () => createAppBindings().find((b) => b.name === 'samplerBanks')!;
+
+    it('versions only the bound fields, so UI writes to the store are not doc edits', () => {
+        const b = binding();
+        const before = b.version();
+        const steps = liveProject.getSnapshot().entries.length;
+        // Store state the doc does not hold: the active bank and its alignment.
+        samplerBanksStore.setActiveSamplerBank((i) => (i + 1) % 8);
+        samplerBanksStore.setActiveAlignment({ words: [], phonemes: [] } as never);
+        expect(b.version()).toBe(before);
+        expect(liveProject.getSnapshot().entries.length).toBe(steps);
+        samplerBanksStore.setActiveAlignment(null);
+        samplerBanksStore.setActiveSamplerBank(0);
+    });
+
+    it('a phrase edit is a doc edit, and undo puts the phrase back', () => {
+        const b = binding();
+        const before = b.version();
+        const phrases = samplerBanksStore.getSnapshot().ttsPhrases;
+        liveProject.beginGesture();
+        samplerBanksStore.setTtsPhrases(['Sing this', ...phrases.slice(1)]);
+        expect(b.version()).not.toBe(before);
+        expect((liveProject.readField('ttsPhrases') as string[])[0]).toBe('Sing this');
+        liveProject.undo();
+        expect(samplerBanksStore.getSnapshot().ttsPhrases[0]).toBe(phrases[0]);
     });
 });

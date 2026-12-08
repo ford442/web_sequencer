@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { AudioEngine } from '../../types'
 import { samplerBanksStore, useSamplerBanksStore } from '../../stores/samplerBanksStore'
 
@@ -29,14 +29,20 @@ export function useSamplerBanksState(audioEngine: AudioEngine | null) {
     const setSampleBuffers = samplerBanksStore.setSampleBuffers;
     const setTtsPhrases = samplerBanksStore.setTtsPhrases;
 
-    // Mimic the previous behavior of syncing alignment from engine on bank change
-    const [alignmentBank, setAlignmentBank] = useState(activeSamplerBank);
-    if (alignmentBank !== activeSamplerBank) {
-        setAlignmentBank(activeSamplerBank);
-        if (audioEngine && audioEngine.getAlignment) {
+    // When the active bank changes, show that bank's alignment from the engine.
+    // This writes to the sampler-banks store, so it runs after commit rather
+    // than during render: a store write in render notifies every subscriber
+    // (other components, the collab runtime) mid-render and can feed a
+    // nested-update loop (React #185). Only bank changes sync; a phrase edit
+    // re-renders here without touching the alignment.
+    const alignmentBankRef = useRef(activeSamplerBank);
+    useEffect(() => {
+        if (alignmentBankRef.current === activeSamplerBank) return;
+        alignmentBankRef.current = activeSamplerBank;
+        if (audioEngine?.getAlignment) {
             setActiveAlignment(audioEngine.getAlignment(activeSamplerBank));
         }
-    }
+    }, [audioEngine, activeSamplerBank, setActiveAlignment]);
 
     // Derived state
     const loadedBanks = useMemo(() => sampleBuffers.map(b => !!b), [sampleBuffers]);

@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { useAppStateSlice } from '../../contexts/AppStateContext';
 import { HardwareChassis } from '../chassis/HardwareChassis';
 import { OscillatorSignatureIcon } from '../chassis/OscillatorSignatureIcon';
@@ -84,11 +84,16 @@ export const ChassisNode = React.memo(({ isCompact, sequencer, rack, keyboard, m
     const [samplerMode, setSamplerMode] = useState<SamplerChassisMode>(DEFAULT_SAMPLER_CHASSIS_MODE);
     // An open panel mode (PCF) and the track it was opened over. It only shows
     // while that track stays selected, so picking a track anywhere collapses it.
-    const [panel, setPanel] = useState<OpenChassisPanel | null>(null);
-    // Another track was selected: drop the panel for good (adjusting state
-    // during render, so the collapsed mode lands in this same pass), so coming
-    // back to the original track does not reopen it.
-    if (panel && panel.track !== selectedTrack) setPanel(null);
+    const [openPanel, setPanel] = useState<OpenChassisPanel | null>(null);
+    // Another track was selected: the panel stops showing in this same pass
+    // (derived, not set during render), and the effect below drops it for
+    // good, so coming back to the original track does not reopen it.
+    const panel = openPanel && openPanel.track === selectedTrack ? openPanel : null;
+    const stalePanel = openPanel !== null && panel === null;
+    useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot reset after a track change while a panel is open; setting it during render is what this replaced
+        if (stalePanel) setPanel(null);
+    }, [stalePanel]);
     // PCF node the filter plate drives (null = the master PCF).
     const [pcfNode, setPcfNode] = useState<string | null>(null);
     const mode = resolveChassisMode(selectedTrack, samplerMode, panel);

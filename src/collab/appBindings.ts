@@ -84,15 +84,31 @@ const paramsBinding: DocBinding = {
     },
 };
 
+/**
+ * The bound sampler-banks fields, as one object that keeps its identity until
+ * one of them changes. The store also holds UI state (active bank, alignment,
+ * sample buffers) that changes often, by typing in the TTS deck among others;
+ * versioning on the whole snapshot made every such write look like a change
+ * to the runtime.
+ */
+let samplerBanksLast: SongFieldValues | null = null;
+function samplerBanksRead(): SongFieldValues {
+    const s = samplerBanksStore.getSnapshot();
+    const last = samplerBanksLast;
+    if (last && last.trackStorage === s.trackStorage && last.activeTrackSlots === s.activeTrackSlots
+        && last.ttsPhrases === s.ttsPhrases) {
+        return last;
+    }
+    samplerBanksLast = { trackStorage: s.trackStorage, activeTrackSlots: s.activeTrackSlots, ttsPhrases: s.ttsPhrases };
+    return samplerBanksLast;
+}
+
 const samplerBanksBinding: DocBinding = {
     name: 'samplerBanks',
     fields: ['trackStorage', 'activeTrackSlots', 'ttsPhrases'],
     subscribe: samplerBanksStore.subscribe,
-    version: samplerBanksStore.getSnapshot,
-    read() {
-        const s = samplerBanksStore.getSnapshot();
-        return { trackStorage: s.trackStorage, activeTrackSlots: s.activeTrackSlots, ttsPhrases: s.ttsPhrases };
-    },
+    version: samplerBanksRead,
+    read: samplerBanksRead,
     apply(values) {
         if (values.trackStorage) {
             samplerBanksStore.setTrackStorage(migrateTrackStorage(values.trackStorage as Record<string, unknown>));
