@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useLyricHandlers } from '../useLyricHandlers';
 import { SupertonicService } from '../../../services/Supertonic';
+import { trackMuteSoloStore } from '../../../stores/trackMuteSoloStore';
+import { syllablePriors } from '../vocalPriors';
 
 vi.mock('../../../services/Supertonic', () => ({
     SupertonicService: {
@@ -86,5 +88,50 @@ describe('useLyricHandlers', () => {
         });
 
         expect(deps.setCurrentScale).not.toHaveBeenCalled();
+    });
+
+    describe('handleGenerateVocals', () => {
+        const note = { note: 'C4', velocity: 1 };
+        const laneWith = (...at: number[]) => {
+            const steps = Array(32).fill(null);
+            at.forEach((i) => { steps[i] = note; });
+            return { steps };
+        };
+
+        beforeEach(() => trackMuteSoloStore.reset());
+
+        it('renders every bank with a phrase on its syllable steps, then mutes Synth B', async () => {
+            const phrases = Array<string>(8).fill('');
+            phrases[0] = 'la la';
+            phrases[3] = 'hold on';
+            phrases[5] = 'Hello World';
+            deps.ttsPhrases = phrases;
+            const sampler = Array.from({ length: 8 }, () => ({ steps: Array(32).fill(null) }));
+            sampler[0] = laneWith(0, 4);
+            sampler[3] = laneWith(8, 16);
+            (deps.patternRef.current as { sampler: unknown }).sampler = sampler;
+
+            const { result } = renderHook(() => useLyricHandlers(deps as unknown as LyricDeps));
+            await act(async () => { await result.current.handleGenerateVocals(); });
+
+            expect(mockSupertonic.generate).toHaveBeenCalledTimes(2);
+            expect(mockSupertonic.generate).toHaveBeenNthCalledWith(1, 'la la');
+            expect(mockSupertonic.generate).toHaveBeenNthCalledWith(2, 'hold on');
+            expect(deps.handleLoadSample).toHaveBeenCalledWith('bank_0', expect.anything(), undefined, { bankIndex: 0, skipVocalPrep: true });
+            expect(deps.handleLoadSample).toHaveBeenCalledWith('bank_3', expect.anything(), undefined, { bankIndex: 3, skipVocalPrep: true });
+            const prepare = deps.audioEngine!.prepareVocal as ReturnType<typeof vi.fn>;
+            expect(prepare).toHaveBeenCalledWith(0, 'la la', syllablePriors('la la', [4, 28]));
+            expect(prepare).toHaveBeenCalledWith(3, 'hold on', syllablePriors('hold on', [8, 16]));
+            expect(trackMuteSoloStore.isMuted('partB')).toBe(true);
+        });
+
+        it('does nothing and mutes nothing when no bank has a phrase', async () => {
+            deps.ttsPhrases = Array<string>(8).fill('Hello World');
+            const { result } = renderHook(() => useLyricHandlers(deps as unknown as LyricDeps));
+            await act(async () => { await result.current.handleGenerateVocals(); });
+
+            expect(mockSupertonic.generate).not.toHaveBeenCalled();
+            expect(trackMuteSoloStore.isMuted('partB')).toBe(false);
+        });
     });
 });

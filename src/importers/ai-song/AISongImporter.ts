@@ -20,6 +20,7 @@ import { createEmptyTrackStorage, deriveActiveTrackSlotsFromStructure } from '..
 import { MAX_TRACK_PATTERN_SLOTS } from '../../constants';
 import { laneDispatchGap } from '../../audio/automation/laneResolver';
 import { NOTE_NAME_REGEX, noteToMidi } from '../../utils/musicTheory';
+import { ttsPhrasesFor } from './ttsPhrases';
 
 /** Time signature applied when a song does not declare one. */
 const DEFAULT_TIME_SIGNATURE: [number, number] = [4, 4];
@@ -109,12 +110,6 @@ export const AI_SONG_PLAIN_TIMBRE = 0.5;
  * const result = importer.convert(aiSongData);
  * if (result.success) {
  *   loadSong(result.song);
- * }
- * 
- * // Upload to cloud
- * const uploadResult = await importer.uploadToCloud(aiSongData, result.song);
- * if (uploadResult.success) {
- *   console.log('Uploaded:', uploadResult.publicUrl);
  * }
  * ```
  */
@@ -207,6 +202,7 @@ export class AISongImporter {
         swing: aiSong.globals.swing ?? DEFAULT_SWING,
         ambianceUrl: '',
         backgroundImage: '',
+        ...ttsPhrasesFor(tracks.sampler),
         ...(automationLanes.length > 0 ? { automationLanes } : {})
       };
 
@@ -284,9 +280,10 @@ export class AISongImporter {
       block.slots[track].length > 0 ? block.patterns[block.slots[track][0]].tracks : {};
     const firstPath = (track: AISongTrackName): string =>
       block.slots[track].length > 0 ? `${label(block.slots[track][0])}tracks.${track}` : `tracks.${track}`;
+    const samplerBanks = this.collectSamplerBanks(block);
     const params = this.convertParams(
       { synthA: firstTracks('synthA').synthA, synthB: firstTracks('synthB').synthB, bass2: firstTracks('bass2').bass2 },
-      this.collectSamplerBanks(block),
+      samplerBanks,
       { synthA: firstPath('synthA'), synthB: firstPath('synthB'), bass2: firstPath('bass2'), sampler: 'patterns.*.tracks.sampler' },
     );
     const trackParamStorage = this.buildTrackParamStorage(block, params, label);
@@ -317,6 +314,7 @@ export class AISongImporter {
       stepCount: steps,
       ambianceUrl: '',
       backgroundImage: '',
+      ...ttsPhrasesFor(samplerBanks),
       ...(trackParamStorage ? { trackParamStorage } : {}),
       ...(automationLanes.length > 0 ? { automationLanes } : {})
     };

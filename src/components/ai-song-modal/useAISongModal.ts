@@ -295,7 +295,6 @@ export function useAISongModal({
     if (!parsedData) return;
 
     setIsImporting(true);
-    onShowToast('ℹ Uploading to cloud...', 'info');
 
     const updateStage = (index: number, status: ImportStage['status'], progress: number) => {
       setImportStages(prev => prev.map((stage, i) =>
@@ -327,23 +326,21 @@ export function useAISongModal({
       await new Promise(resolve => setTimeout(resolve, 200));
       updateStage(2, 'complete', 100);
 
-      updateStage(3, 'active', 50);
-      const uploadResult = await importer.uploadToCloud(parsedData, result.song);
-
-      if (uploadResult.success) {
-        updateStage(3, 'complete', 100);
-        onShowToast(`✓ Song '${parsedData.meta.title}' uploaded to cloud`, 'success');
-      } else {
-        updateStage(3, 'error', 0);
-        onShowToast('ℹ Song imported locally (cloud upload failed)', 'info');
-      }
-
+      // Load locally first; the cloud copy is a backup and never holds up the song.
+      updateStage(3, 'complete', 100);
       updateStage(4, 'complete', 100);
-      await new Promise(resolve => setTimeout(resolve, 300));
-
       void onImport(result.song, parsedData);
       onShowToast(`✓ Song '${parsedData.meta.title}' imported successfully`, 'success');
       onClose();
+
+      const title = parsedData.meta.title;
+      void importer.uploadToCloud(parsedData, result.song).then(
+        (upload) => {
+          if (upload.success) onShowToast(`✓ Song '${title}' uploaded to cloud`, 'success');
+          else onShowToast('ℹ Cloud upload failed; the song is loaded locally', 'info');
+        },
+        () => onShowToast('ℹ Cloud upload failed; the song is loaded locally', 'info'),
+      );
     } catch (error) {
       setImportStages(prev => prev.map((stage, i) =>
         i === 3 ? { ...stage, status: 'error', progress: 0 } : stage
