@@ -308,7 +308,7 @@ export function useAppState() {
         updateSynthA: inst.updateSynthA, updateSynthB: inst.updateSynthB, updateBass2: inst.updateBass2, updateSampler: inst.updateSampler,
         audioEngine,
         isVoiceEditorOpen: ui.isVoiceEditorOpen, setIsVoiceEditorOpen: ui.setIsVoiceEditorOpen,
-        handleTtsPhraseChange: lyricHandlers.handleTtsPhraseChange, handleGenerateTTS: lyricHandlers.handleGenerateTTS,
+        handleTtsPhraseChange: lyricHandlers.handleTtsPhraseChange, handleGenerateTTS: lyricHandlers.handleGenerateTTS, handleGenerateVocals: lyricHandlers.handleGenerateVocals,
         handleSamplerParamChange: synthHandlers.handleSamplerParamChange, handleLoadSample: sampleHandlers.handleLoadSample,
         melodicMode, setMelodicMode,
         handleHarmonizerConfigChange: voice.handleHarmonizerConfigChange,

@@ -114,6 +114,14 @@ export function useSongHandlers(deps: {
     };
 }
 
+/** Where `handleLoadSample` puts a buffer, when not the active bank. */
+export interface LoadSampleOptions {
+    /** Bank to load into; defaults to the active bank. */
+    bankIndex?: number;
+    /** Skip the prior-less phoneme alignment run after loading. */
+    skipVocalPrep?: boolean;
+}
+
 export function useSampleHandlers(deps: {
     audioEngine: AudioEngine | null;
     activeSamplerBank: number;
@@ -124,25 +132,33 @@ export function useSampleHandlers(deps: {
 }) {
     const { audioEngine, activeSamplerBank, ttsPhrases, setSampleBuffers, setSampler, setActiveAlignment } = deps;
 
-    const handleLoadSample = useCallback(async (name: string, buffer: AudioBuffer, onProgress?: (progress: number) => void) => {
+    const handleLoadSample = useCallback(async (
+        name: string,
+        buffer: AudioBuffer,
+        onProgress?: (progress: number) => void,
+        opts: LoadSampleOptions = {},
+    ) => {
         if (!audioEngine) return;
+        const bank = opts.bankIndex ?? activeSamplerBank;
         await audioEngine.loadSampleToEngine(name, buffer, onProgress);
         setSampleBuffers(prev => {
             const next = [...prev];
-            next[activeSamplerBank] = buffer;
+            next[bank] = buffer;
             return next;
         });
-        const bankName = `bank_${activeSamplerBank}`;
+        const bankName = `bank_${bank}`;
         setSampler(prev => {
             const newParams = [...prev];
-            newParams[activeSamplerBank] = { ...newParams[activeSamplerBank], sampleName: bankName };
+            newParams[bank] = { ...newParams[bank], sampleName: bankName };
             return newParams;
         });
-        if (audioEngine.prepareVocal) {
-            const text = ttsPhrases[activeSamplerBank] || "Hello World";
-            void audioEngine.prepareVocal(activeSamplerBank, text).then(() => {
-                if (audioEngine.getAlignment) {
-                    setActiveAlignment(audioEngine.getAlignment(activeSamplerBank));
+        // A caller that aligns the vocal itself (with duration priors) skips
+        // this prior-less pass, which could otherwise land after its own.
+        if (audioEngine.prepareVocal && !opts.skipVocalPrep) {
+            const text = ttsPhrases[bank] || "Hello World";
+            void audioEngine.prepareVocal(bank, text).then(() => {
+                if (audioEngine.getAlignment && bank === activeSamplerBank) {
+                    setActiveAlignment(audioEngine.getAlignment(bank));
                 }
             });
         }

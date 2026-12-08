@@ -12,6 +12,9 @@ interface SamplerToolbarProps {
   ttsReady: boolean;
   isGenerating: boolean;
   handleTTS: () => void;
+  /** Banks with a phrase; the VOCALS button shows when above 0. */
+  vocalBankCount?: number;
+  handleGenerateVocals?: () => void;
   onOpenEditor?: () => void;
   isVoiceEditorOpen?: boolean;
   chordType: string;
@@ -34,6 +37,8 @@ export const SamplerToolbar: React.FC<SamplerToolbarProps> = React.memo(({
   ttsReady,
   isGenerating,
   handleTTS,
+  vocalBankCount = 0,
+  handleGenerateVocals,
   onOpenEditor,
   isVoiceEditorOpen,
   chordType,
@@ -134,6 +139,20 @@ export const SamplerToolbar: React.FC<SamplerToolbarProps> = React.memo(({
           GEN
         </LoadingButton>
         </HelpTip>
+        {handleGenerateVocals && vocalBankCount > 0 && (
+          <LoadingButton
+            onClick={handleGenerateVocals}
+            disabled={!ttsReady || isGenerating}
+            isLoading={isGenerating}
+            loadingText="VOCALS"
+            spinnerColor="text-purple-200"
+            className="flex items-center justify-center px-2 h-5 bg-purple-950 border border-purple-500 text-purple-100 rounded text-[10px] hover:bg-purple-800 disabled:opacity-50 transition-all"
+            aria-label={`Generate vocals for all ${vocalBankCount} banks with a phrase`}
+            title={!ttsReady ? 'TTS engine not ready' : `Generate vocals: render ${vocalBankCount} bank${vocalBankCount === 1 ? '' : 's'} on their syllable steps and mute the Synth B guide`}
+          >
+            VOCALS
+          </LoadingButton>
+        )}
         {onOpenEditor && (
           <HelpTip topicId="voice-designer" position="bottom">
           <button type="button"

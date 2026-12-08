@@ -27,7 +27,7 @@ const OSC_DECK_TYPES: ReadonlySet<string> = new Set(['open303', 'jc303', 'prophe
 
 const CHASSIS_KEYS = [
     'selectedTrack', 'setSelectedTrack', 'synthA', 'synthB', 'bass2',
-    'activeSamplerBank', 'ttsPhrases', 'handleTtsPhraseChange', 'handleGenerateTTS',
+    'activeSamplerBank', 'ttsPhrases', 'handleTtsPhraseChange', 'handleGenerateTTS', 'handleGenerateVocals',
 ] as const;
 
 /** LCD names for the track the stage is showing (rack titles, shortened). */
@@ -77,7 +77,7 @@ interface ChassisNodeProps {
 export const ChassisNode = React.memo(({ isCompact, sequencer, rack, keyboard, master }: ChassisNodeProps) => {
     const {
         selectedTrack, setSelectedTrack, synthA, synthB, bass2,
-        activeSamplerBank, ttsPhrases, handleTtsPhraseChange, handleGenerateTTS,
+        activeSamplerBank, ttsPhrases, handleTtsPhraseChange, handleGenerateTTS, handleGenerateVocals,
     } = useAppStateSlice(CHASSIS_KEYS);
     // Which sampler view (SMP rack / TTS deck / full VD) the sampler track opens
     // in. Remembered across track switches so returning to the sampler restores it.
@@ -179,6 +179,7 @@ export const ChassisNode = React.memo(({ isCompact, sequencer, rack, keyboard, m
                     phrases={ttsPhrases}
                     onPhrasesChange={handleTtsPhraseChange}
                     onGenerate={handleGenerateTTS}
+                    onGenerateVocals={handleGenerateVocals}
                     expanded={mode === 'vd'}
                 />
             ) : showPcf ? (

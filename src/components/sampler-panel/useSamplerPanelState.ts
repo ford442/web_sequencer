@@ -270,6 +270,25 @@ export function useSamplerPanelState({
     }
   }, [onGenerateTTS, currentTtsText, activeBankIdx]);
 
+  const runGenerateVocals = useCallback(async (generate?: () => Promise<void>) => {
+    if (!generate) return;
+    if (!SupertonicService.getInstance().isServiceReady()) {
+      setStatus('Engine not ready');
+      return;
+    }
+    setIsGenerating(true);
+    setStatus('Generating vocals...');
+    try {
+      await generate();
+      setStatus('Vocals generated');
+    } catch (e) {
+      console.error(e);
+      setStatus('Gen Error');
+    } finally {
+      setIsGenerating(false);
+    }
+  }, []);
+
   const handleHarmonizeClick = useCallback(async () => {
     if (!onHarmonize) return;
     setIsProcessingHarmonize(true);
@@ -412,6 +431,7 @@ export function useSamplerPanelState({
     currentTtsText,
     setCurrentTtsText,
     handleTTS,
+    runGenerateVocals,
     handleHarmonizeClick,
     handleBankKeyDown,
     handleModeKeyDown,

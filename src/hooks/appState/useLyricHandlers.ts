@@ -9,6 +9,8 @@ import { transportMixStore } from '../../stores/transportMixStore'
 import { padSteps, trackLoopLength } from '../../utils/songMeter'
 import { MAX_NOTE_MIDI, MIN_NOTE_MIDI, midiToNote, noteToMidi, swingPercentToClock } from '../../utils/musicTheory'
 import { analyzeLyricSentiment } from './lyricSentiment'
+import { hasVocalPhrase, syllablePriors, syllableStepDurations } from './vocalPriors'
+import { trackMuteSoloStore } from '../../stores/trackMuteSoloStore'
 
 
 const timeToStep = (time: number, tempo: number, swingPercent: number): number => {
@@ -55,7 +57,7 @@ export function useLyricHandlers(deps: {
     setIsLyricTrackVisible: React.Dispatch<React.SetStateAction<boolean>>;
     ttsPhrases: string[];
     activeSamplerBank: number;
-    handleLoadSample: (name: string, buffer: AudioBuffer, onProgress?: (progress: number) => void) => Promise<void>;
+    handleLoadSample: (name: string, buffer: AudioBuffer, onProgress?: (progress: number) => void, opts?: import('./useSongHandlers').LoadSampleOptions) => Promise<void>;
     updateStorageForTrack: (track: TrackKey, sequence: PartSequence | PartSequence[]) => void;
     showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
     setActiveAlignment: React.Dispatch<React.SetStateAction<AlignmentResult | null>>;
@@ -81,26 +83,30 @@ export function useLyricHandlers(deps: {
         }
     }, [audioEngine, activeSamplerBank, setTtsPhrases, setActiveAlignment]);
 
+    /** Speak `text` into `bankIdx` and align it, with `priors` if given (else the TTS token durations). */
+    const renderBank = useCallback(async (bankIdx: number, text: string, priors?: number[]) => {
+        if (!audioEngine) return;
+        const tts = SupertonicService.getInstance();
+        const rawData = await tts.generate(text);
+        const nativeRate = tts.getOutputSampleRate();
+        const nativeBuffer = audioEngine.context.createBuffer(1, rawData.length, nativeRate);
+        nativeBuffer.getChannelData(0).set(rawData);
+        const buffer = await ensureBufferMatchesContext(nativeBuffer, audioEngine.context);
+        await handleLoadSample(`bank_${bankIdx}`, buffer, undefined, { bankIndex: bankIdx, skipVocalPrep: true });
+        const durationPriors = priors ?? tts.getLastTokenDurations() ?? undefined;
+        if (audioEngine.prepareVocal) {
+            await audioEngine.prepareVocal(bankIdx, text, durationPriors);
+            if (audioEngine.getAlignment && bankIdx === activeSamplerBankRef.current) {
+                setActiveAlignment(audioEngine.getAlignment(bankIdx));
+            }
+        }
+    }, [audioEngine, handleLoadSample, activeSamplerBankRef, setActiveAlignment]);
+
     const handleGenerateTTS = useCallback(async (text: string) => {
         if (!audioEngine) return;
         setIsGenerating(true);
         try {
-            const tts = SupertonicService.getInstance();
-            const rawData = await tts.generate(text);
-            const nativeRate = tts.getOutputSampleRate();
-            const nativeBuffer = audioEngine.context.createBuffer(1, rawData.length, nativeRate);
-            nativeBuffer.getChannelData(0).set(rawData);
-            const buffer = await ensureBufferMatchesContext(nativeBuffer, audioEngine.context);
-            const bankName = `bank_${activeSamplerBankRef.current}`;
-            await handleLoadSample(bankName, buffer);
-            const bankIdx = activeSamplerBankRef.current;
-            const priors = tts.getLastTokenDurations() ?? undefined;
-            if (audioEngine.prepareVocal) {
-                await audioEngine.prepareVocal(bankIdx, text, priors);
-                if (audioEngine.getAlignment) {
-                    setActiveAlignment(audioEngine.getAlignment(bankIdx));
-                }
-            }
+            await renderBank(activeSamplerBankRef.current, text);
             showToast(`Generated: ${text.substring(0, 15)}...`, "success");
         } catch (e) {
             console.error(e);
@@ -109,7 +115,46 @@ export function useLyricHandlers(deps: {
         } finally {
             setIsGenerating(false);
         }
-    }, [audioEngine, handleLoadSample, showToast, activeSamplerBankRef, setIsGenerating, setActiveAlignment]);
+    }, [audioEngine, renderBank, showToast, activeSamplerBankRef, setIsGenerating]);
+
+    /**
+     * Render every bank that has a phrase, aligning each to its syllable steps
+     * on the sampler lane, then mute Synth B: in an imported AI song it only
+     * carries the guide melody the vocal replaces.
+     */
+    const handleGenerateVocals = useCallback(async () => {
+        if (!audioEngine) return;
+        const banks = ttsPhrases
+            .map((phrase, bank) => ({ phrase, bank }))
+            .filter((b): b is { phrase: string; bank: number } => hasVocalPhrase(b.phrase));
+        if (banks.length === 0) {
+            showToast('No bank has a phrase to sing', 'info');
+            return;
+        }
+        setIsGenerating(true);
+        let done = 0;
+        try {
+            for (const { phrase, bank } of banks) {
+                const steps = patternRef.current.sampler?.[bank]?.steps ?? [];
+                const priors = syllablePriors(phrase, syllableStepDurations(steps));
+                try {
+                    await renderBank(bank, phrase.trim(), priors);
+                    done++;
+                } catch (e) {
+                    console.error(`Vocal generation failed for bank ${bank + 1}:`, e);
+                }
+            }
+            if (done > 0) trackMuteSoloStore.setMuted('partB', true);
+            showToast(
+                done === banks.length
+                    ? `Generated vocals for ${done} bank${done === 1 ? '' : 's'}; Synth B guide muted`
+                    : `Generated vocals for ${done} of ${banks.length} banks`,
+                done === banks.length ? 'success' : 'error',
+            );
+        } finally {
+            setIsGenerating(false);
+        }
+    }, [audioEngine, ttsPhrases, patternRef, renderBank, showToast, setIsGenerating]);
 
     const handleTextToDrums = useCallback(async (text: string) => {
         try {
@@ -507,6 +552,7 @@ export function useLyricHandlers(deps: {
     return {
         handleTtsPhraseChange,
         handleGenerateTTS,
+        handleGenerateVocals,
         handleTextToDrums,
         handleLyricApply,
     };

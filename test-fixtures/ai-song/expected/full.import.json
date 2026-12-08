@@ -1796,6 +1796,16 @@
     "swing": 62,
     "ambianceUrl": "",
     "backgroundImage": "",
+    "ttsPhrases": [
+      "three four",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
     "automationLanes": [
       {
         "id": "<lane-id>",

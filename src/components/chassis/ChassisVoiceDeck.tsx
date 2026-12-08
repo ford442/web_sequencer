@@ -2,6 +2,7 @@ import React, { memo, useCallback, useEffect, useState } from 'react';
 import { SupertonicService } from '../../services/Supertonic';
 import { LoadingButton } from '../LoadingButton';
 import { VISIBLE_LIVE_REGION, VoiceDesignerSurface } from '../VoiceDesignerSurface';
+import { hasVocalPhrase } from '../../hooks/appState/vocalPriors';
 
 const DEFAULT_PHRASE = 'Hello World';
 
@@ -13,6 +14,8 @@ export interface ChassisVoiceDeckProps {
     onPhrasesChange: (phrases: string[]) => void;
     /** Renders the phrase into the active bank. */
     onGenerate: (text: string) => Promise<void>;
+    /** Renders every bank that has a phrase (aligned to its syllable steps) and mutes the Synth B guide. */
+    onGenerateVocals?: () => Promise<void>;
     /** Full Voice Designer (VD mode): taller heatmap. TTS mode keeps it compact. */
     expanded?: boolean;
 }
@@ -43,6 +46,7 @@ export const ChassisVoiceDeck = memo(({
     phrases,
     onPhrasesChange,
     onGenerate,
+    onGenerateVocals,
     expanded = false,
 }: ChassisVoiceDeckProps) => {
     const ttsReady = useTtsReady();
@@ -75,6 +79,26 @@ export const ChassisVoiceDeck = memo(({
             setIsGenerating(false);
         }
     }, [onGenerate, phrase, bankIdx]);
+
+    const vocalBanks = phrases.filter(hasVocalPhrase).length;
+    const handleGenerateVocals = useCallback(async () => {
+        if (!onGenerateVocals) return;
+        if (!SupertonicService.getInstance().isServiceReady()) {
+            setStatus('Engine not ready');
+            return;
+        }
+        setIsGenerating(true);
+        setStatus(`Generating ${vocalBanks} bank${vocalBanks === 1 ? '' : 's'}...`);
+        try {
+            await onGenerateVocals();
+            setStatus('Vocals generated');
+        } catch (e) {
+            console.error(e);
+            setStatus('Gen Error');
+        } finally {
+            setIsGenerating(false);
+        }
+    }, [onGenerateVocals, vocalBanks]);
 
     return (
         <div
@@ -117,6 +141,21 @@ export const ChassisVoiceDeck = memo(({
                     >
                         GEN
                     </LoadingButton>
+                    {onGenerateVocals && vocalBanks > 0 && (
+                        <LoadingButton
+                            onClick={handleGenerateVocals}
+                            disabled={!ttsReady || isGenerating}
+                            isLoading={isGenerating}
+                            loadingText="VOCALS"
+                            spinnerColor="text-purple-200"
+                            className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-950 border border-purple-500 text-purple-100 rounded text-xs font-bold font-mono hover:bg-purple-800 disabled:opacity-50 transition-all"
+                            aria-label={`Generate vocals for all ${vocalBanks} banks with a phrase`}
+                            title={!ttsReady ? 'TTS engine not ready' : `Generate vocals: render ${vocalBanks} bank${vocalBanks === 1 ? '' : 's'} on their syllable steps and mute the Synth B guide`}
+                            data-testid="chassis-generate-vocals"
+                        >
+                            VOCALS
+                        </LoadingButton>
+                    )}
                     <span className="flex-1 min-w-0 text-[10px] text-gray-400 font-mono truncate" role="status" aria-live="polite" style={VISIBLE_LIVE_REGION}>{status}</span>
                 </div>
             </div>

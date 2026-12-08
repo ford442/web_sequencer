@@ -1,4 +1,4 @@
-import React, { useRef, memo } from 'react';
+import React, { useCallback, useRef, memo } from 'react';
 import { SamplerToolbar } from './sampler-panel/SamplerToolbar';
 import { SamplerPitchControls } from './SamplerPitchControls';
 import { SamplerBankTabs } from './sampler-panel/SamplerBankTabs';
@@ -11,10 +11,11 @@ import { useSamplerPanelState } from './sampler-panel/useSamplerPanelState';
 import { useSamplerRecording } from './sampler-panel/useSamplerRecording';
 import { useSamplerFileLoading } from './sampler-panel/useSamplerFileLoading';
 import type { SamplerPanelProps } from './sampler-panel/types';
+import { hasVocalPhrase } from '../hooks/appState/vocalPriors';
 
 const SamplerPanelComponent: React.FC<SamplerPanelProps> = React.memo(({
   params, onChange, onLoadSample, audioContext, audioEngine, activeBankIdx, onBankChange, onOpenEditor, isVoiceEditorOpen,
-  ttsPhrases, onTtsPhraseChange, onGenerateTTS,
+  ttsPhrases, onTtsPhraseChange, onGenerateTTS, onGenerateVocals,
   onHarmonize, onParamChange, loadedBanks, sampleBuffer, sliceHighlightRef,
   melodicMode = false, onMelodicModeChange,
   multisampleProgress,
@@ -29,6 +30,11 @@ const SamplerPanelComponent: React.FC<SamplerPanelProps> = React.memo(({
     onBankChange, ttsPhrases, onTtsPhraseChange, onGenerateTTS,
     onHarmonize, onParamChange, sampleBuffer, multisampleProgress,
   });
+
+  const { runGenerateVocals } = state;
+  const handleGenerateVocals = useCallback(() => {
+    void runGenerateVocals(onGenerateVocals);
+  }, [runGenerateVocals, onGenerateVocals]);
 
   const { isRecording, toggleRecording } = useSamplerRecording(
     audioContext,
@@ -89,6 +95,8 @@ const SamplerPanelComponent: React.FC<SamplerPanelProps> = React.memo(({
           ttsReady={state.ttsReady}
           isGenerating={state.isGenerating}
           handleTTS={state.handleTTS}
+          vocalBankCount={onGenerateVocals ? ttsPhrases.filter(hasVocalPhrase).length : 0}
+          handleGenerateVocals={onGenerateVocals ? handleGenerateVocals : undefined}
           onOpenEditor={onOpenEditor}
           isVoiceEditorOpen={isVoiceEditorOpen}
           chordType={state.chordType}
@@ -160,6 +168,8 @@ export const SamplerPanel = memo(SamplerPanelComponent, (prev, next) => {
   if (prev.sampleBuffer !== next.sampleBuffer) return false;
   if (prev.sliceHighlightRef !== next.sliceHighlightRef) return false;
   if (prev.onGenerateTTS !== next.onGenerateTTS) return false;
+  if (prev.onGenerateVocals !== next.onGenerateVocals) return false;
+  if (prev.ttsPhrases?.filter(hasVocalPhrase).length !== next.ttsPhrases?.filter(hasVocalPhrase).length) return false;
   if (prev.alignment !== next.alignment) return false;
 
   return true;

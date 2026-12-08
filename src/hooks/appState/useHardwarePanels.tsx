@@ -94,8 +94,9 @@ export function useHardwarePanels(deps: {
     setIsVoiceEditorOpen: React.Dispatch<React.SetStateAction<boolean>>;
     handleTtsPhraseChange: (newPhrases: string[]) => void;
     handleGenerateTTS: (text: string) => Promise<void>;
+    handleGenerateVocals?: () => Promise<void>;
     handleSamplerParamChange: (bankIdx: number, key: string, val: unknown) => void;
-    handleLoadSample: (name: string, buffer: AudioBuffer, onProgress?: (progress: number) => void) => Promise<void>;
+    handleLoadSample: (name: string, buffer: AudioBuffer, onProgress?: (progress: number) => void, opts?: import('./useSongHandlers').LoadSampleOptions) => Promise<void>;
     melodicMode: boolean;
     setMelodicMode: React.Dispatch<React.SetStateAction<boolean>>;
     handleHarmonizerConfigChange: (config: HarmonizerConfig, isActive: boolean) => void;
@@ -105,7 +106,7 @@ export function useHardwarePanels(deps: {
         updateSynthA, updateSynthB, updateBass2, updateSampler,
         audioEngine,
         isVoiceEditorOpen, setIsVoiceEditorOpen,
-        handleTtsPhraseChange, handleGenerateTTS,
+        handleTtsPhraseChange, handleGenerateTTS, handleGenerateVocals,
         handleSamplerParamChange, handleLoadSample,
         melodicMode, setMelodicMode,
         handleHarmonizerConfigChange,
@@ -422,6 +423,7 @@ export function useHardwarePanels(deps: {
                 ttsPhrases={ttsPhrases}
                 onTtsPhraseChange={handleTtsPhraseChange}
                 onGenerateTTS={handleGenerateTTS}
+                onGenerateVocals={handleGenerateVocals}
                 loadedBanks={loadedBanks}
                 sampleBuffer={sampleBuffers[activeSamplerBank]}
                 sliceHighlightRef={sliceHighlightRef}
@@ -442,7 +444,7 @@ export function useHardwarePanels(deps: {
                 }}
             />
         </div>
-    ), [sampler, updateSampler, handleSamplerParamChange, audioEngine, setIsVoiceEditorOpen, isVoiceEditorOpen, activeSamplerBank, handleLoadSample, ttsPhrases, handleTtsPhraseChange, handleGenerateTTS, loadedBanks, sampleBuffers, melodicMode, multisampleReady, multisampleProcessing, activeAlignment, setActiveAlignment, setActiveSamplerBank, sliceHighlightRef, setMelodicMode, handleHarmonizerConfigChange]);
+    ), [sampler, updateSampler, handleSamplerParamChange, audioEngine, setIsVoiceEditorOpen, isVoiceEditorOpen, activeSamplerBank, handleLoadSample, ttsPhrases, handleTtsPhraseChange, handleGenerateTTS, handleGenerateVocals, loadedBanks, sampleBuffers, melodicMode, multisampleReady, multisampleProcessing, activeAlignment, setActiveAlignment, setActiveSamplerBank, sliceHighlightRef, setMelodicMode, handleHarmonizerConfigChange]);
 
     return { synthAChild, synthBChild, bass2Child, samplerChild };
 }
