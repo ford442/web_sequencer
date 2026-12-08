@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 
 interface LyricTrackProps {
     isVisible: boolean;
@@ -17,10 +17,18 @@ export const LyricTrack: React.FC<LyricTrackProps> = React.memo(({
     onClose
 }) => {
     const [text, setText] = useState(initialText);
-
-    useEffect(() => {
+    // Follow the active bank's phrase (edited from the TTS deck or the sampler
+    // toolbar) by adjusting this component's own state while it renders, not
+    // in an effect. The effect ran in each keystroke's commit and scheduled
+    // one more render; while typing, the browser serves keystrokes before that
+    // render's task, so every keystroke committed with it still pending and
+    // React counted each one toward its nested-update limit until it threw
+    // (#185) and the app unmounted.
+    const [syncedText, setSyncedText] = useState(initialText);
+    if (syncedText !== initialText) {
+        setSyncedText(initialText);
         setText(initialText);
-    }, [initialText]);
+    }
 
     if (!isVisible) return null;
 
