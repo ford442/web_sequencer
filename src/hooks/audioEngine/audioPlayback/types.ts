@@ -85,6 +85,7 @@ export type PlayRest303Fn = (
   stepTime: number,
   track: SynthTrack,
   noteParams?: SynthNoteParams,
+  slide?: boolean,
 ) => void;
 
 export type NoteOnSynthFn = (

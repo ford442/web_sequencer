@@ -91,8 +91,10 @@ reference.
    scenarios, the energy of a sounding step differs by 0.9–5.8 dB at worst, and most steps stay
    within 1 dB. `openrb303_rest(handle, note, velocity)`, followed by a `note_off` half a step
    later, removes this difference. An RBS import should send it.
-4. **A sliding rest step** (a rest step with its slide flag set) cannot be expressed, because a
-   host has no note to hold over it.
+4. **A sliding rest step** (a rest step with its slide flag set) keeps its note-off from
+   closing the slide, so the next note arrives legato. A host has no note to hold over it, so
+   `openrb303_rest_slide(handle, note, velocity)` sends it; the half-step `note_off` after it
+   is then skipped as in ReBirth.
 5. **Slide time** is fixed (ReBirth has no knob for it). The filter-mode and slide-time params
    are ignored.
 6. **PCF low-pass** (see [openrb-lowpass.md](../docs/audio-engine/openrb-lowpass.md)): it has

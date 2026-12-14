@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Open303Oscillator } from '../Open303Oscillator';
-import { OPENRB338_REST_ARG } from '../../audio-worklets/openrb338';
+import { OPENRB338_REST_ARG, OPENRB338_SLIDING_REST_ARG } from '../../audio-worklets/openrb338';
 
 /**
  * Divergence 2: a ReBirth rest step leaves the main thread only for the
@@ -29,6 +29,13 @@ describe('Open303Oscillator.rest', () => {
         expect(osc.rest(43, 102, 1.0, 1.0625)).toBe(true);
         expect(noteOn).toHaveBeenCalledWith(43, 102, 1.0, OPENRB338_REST_ARG);
         expect(noteOff).toHaveBeenCalledWith(43, 1.0625, OPENRB338_REST_ARG);
+    });
+
+    it('a sliding rest (divergence 3) tags both with the sliding-rest arg', () => {
+        const { osc, noteOn, noteOff } = oscillator('openrb338-vintage');
+        expect(osc.rest(43, 102, 1.0, 1.0625, true)).toBe(true);
+        expect(noteOn).toHaveBeenCalledWith(43, 102, 1.0, OPENRB338_SLIDING_REST_ARG);
+        expect(noteOff).toHaveBeenCalledWith(43, 1.0625, OPENRB338_SLIDING_REST_ARG);
     });
 
     it.each([

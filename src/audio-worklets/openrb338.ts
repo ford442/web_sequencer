@@ -58,6 +58,20 @@ export const OPENRB338_SLIDE_ARG = 1;
  */
 export const OPENRB338_REST_ARG = 2;
 
+/**
+ * NOTE_ON / NOTE_OFF `a0` that marks a ReBirth rest step with its slide flag
+ * set (divergence 3): the note-on is `openrb303_rest_slide`, which keeps the
+ * core's slide flag on, so the rest's half-step note-off is skipped and the
+ * next note arrives legato. The note-off goes the way a rest's does. A
+ * module without the optional export plays it as a plain rest.
+ */
+export const OPENRB338_SLIDING_REST_ARG = 3;
+
+/** Whether a note record's `a0` marks a rest step (plain or sliding), which only the openrb voice may hear. */
+export function isOpenrb338RestArg(a0: number): boolean {
+    return a0 === OPENRB338_REST_ARG || a0 === OPENRB338_SLIDING_REST_ARG;
+}
+
 /** ABI revision the worklet speaks. The module reports its own via `openrb303_abi_version`. */
 export const OPENRB338_ABI_VERSION = 1;
 
@@ -93,9 +107,10 @@ export function openrb338ModeForModel(id: string | undefined): Openrb338Mode | u
  *
  * The core renders 64-sample blocks at 44.1 kHz and takes events at block
  * boundaries, as ReBirth does. At a 44.1 kHz host the output is openrb-338's,
- * bit for bit; at any other rate it is resampled. The module also has two
+ * bit for bit; at any other rate it is resampled. The module also has three
  * optional exports, which a host probes before using: `openrb303_rest(handle,
- * note, velocity)` plays a ReBirth rest step, and
+ * note, velocity)` plays a ReBirth rest step, `openrb303_rest_slide` plays
+ * one with its slide flag set, and
  * `openrb303_is_bit_exact(handle)` reports the 44.1 kHz case. There are also
  * optional param ids: `64 + ctrl` sets ReBirth knob `ctrl` (2..8) to a raw
  * byte, and `72` sets the linear output gain. See
@@ -132,6 +147,8 @@ export interface Openrb338Exports {
     openrb303_render(handle: number, frames: number): void;
     /** Optional: a ReBirth rest step (probe before use). */
     readonly openrb303_rest?: (handle: number, note: number, velocity: number) => void;
+    /** Optional: a ReBirth rest step with its slide flag set (probe before use). */
+    readonly openrb303_rest_slide?: (handle: number, note: number, velocity: number) => void;
 }
 
 /** The functions ABI 1 requires (the main thread checks a compiled module against them). */

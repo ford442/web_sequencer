@@ -36,6 +36,7 @@ const AUDIO: &[&str] = &[
     "openrb303_set_mode",
     "openrb303_all_notes_off",
     "openrb303_rest",
+    "openrb303_rest_slide",
     "openrb303_is_bit_exact",
     "openrb303_abi_version",
 ];

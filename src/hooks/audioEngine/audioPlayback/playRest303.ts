@@ -18,12 +18,13 @@ import type { PlayRest303Fn, PlaybackRefs, SynthNoteParams, SynthTrack } from ".
  * the part's params apply first as they would for a note on that step. Only
  * the 303 route takes it: BASS 2, and SYNTH A / B on `303-saw` / `303-sqr`;
  * there it reaches the openrb-338 voice alone (Open303Oscillator.rest). Every
- * other voice hears nothing, as before.
+ * other voice hears nothing, as before. `slide` marks a sliding rest
+ * (divergence 3), after which the next note arrives legato.
  */
 export function createPlayRest303(
   refs: Pick<PlaybackRefs, "open303ManagerRef">,
 ): PlayRest303Fn {
-  return (params, note, time, durationSteps, stepTime, track, noteParams) => {
+  return (params, note, time, durationSteps, stepTime, track, noteParams, slide = false) => {
     const manager = refs.open303ManagerRef.current;
     if (!manager) return;
     const midi = noteToMidi(note);
@@ -34,16 +35,16 @@ export function createPlayRest303(
     const offTime = time + durationSteps * stepTime;
     const wave = params.waveform === "303-sqr" ? "sqr" : params.waveform === "303-saw" ? "saw" : null;
     if (track === "bass2") {
-      if (manager.isBass2Ready()) manager.restBass2(engineMidi, velocity, time, offTime);
+      if (manager.isBass2Ready()) manager.restBass2(engineMidi, velocity, time, offTime, slide);
     } else if (track === "partB" && wave) {
       if (manager.isBass1Ready()) {
         manager.applyBass1Params(effectiveParams, wave);
-        manager.restBass1(engineMidi, velocity, time, offTime);
+        manager.restBass1(engineMidi, velocity, time, offTime, slide);
       }
     } else if (track === "partA" && wave) {
       if (manager.isLead303Ready()) {
         manager.applyLead303Params(effectiveParams, wave);
-        manager.restLead303(engineMidi, velocity, time, offTime);
+        manager.restLead303(engineMidi, velocity, time, offTime, slide);
       }
     }
   };
@@ -69,5 +70,5 @@ export function sendRestStep(
   const rest = restStepAt(seq, index);
   if (!rest || !engine.playRest303 || wamHost?.takesOverTrack(track)) return;
   const params = paramsFor(rest.length);
-  engine.playRest303(params, rest.note, time, rest.length, stepTime, track, noteParamsFor(restAsNote(rest)));
+  engine.playRest303(params, rest.note, time, rest.length, stepTime, track, noteParamsFor(restAsNote(rest)), rest.slide === true);
 }

@@ -384,7 +384,11 @@ export interface Offline303Step {
   velocity?: number;
   /** Accent if velocity omitted and accent=true */
   accent?: boolean;
-  /** Legato / slide into this step (no note-off first) */
+  /**
+   * Legato / slide into this step (no note-off first). On a `rebirthRest`
+   * step: a sliding rest (divergence 3), whose note-off the module skips and
+   * after which the next note arrives legato.
+   */
   slide?: boolean;
   /**
    * No note-on on this step: silence (a note still held from an earlier step

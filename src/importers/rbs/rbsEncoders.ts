@@ -87,7 +87,7 @@ export function hyphonNoteToTb303Step(
         note: -1,
         octave: Math.max(1, Math.min(5, Math.floor(restMidi / 12) - 1)),
         accent: rest.velocity >= 0.9,
-        slide: false,
+        slide: rest.slide === true,
         tie: false,
         gate: 100,
         restPitch: restMidi % 12,

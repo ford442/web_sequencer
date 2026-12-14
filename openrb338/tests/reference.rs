@@ -66,6 +66,7 @@ fn apply(v: &mut Voice, ev: HostEv) {
         HostEv::NoteOn { note, velocity } => v.note_on(note, velocity),
         HostEv::NoteOff { note } => v.note_off(note),
         HostEv::Rest { note, velocity } => v.rest(note, velocity),
+        HostEv::RestSlide { note, velocity } => v.rest_slide(note, velocity),
         HostEv::Param { id, value } => v.set_param(id, value),
         HostEv::Mode { id } => v.set_mode(Mode::from_id(id).unwrap()),
         HostEv::AllNotesOff => v.all_notes_off(),
@@ -237,5 +238,36 @@ fn host_without_rests_differs_only_in_rest_step_tails() {
         assert!(ours.iter().all(|x| x.is_finite()));
         // A loose bound, to catch the adapter drifting further than rests explain.
         assert!(worst < 10.0, "{}: {worst:.2} dB", sc.name);
+    }
+}
+
+#[test]
+fn a_sliding_rest_needs_rest_slide() {
+    // Divergence 3: sent as a plain rest, a sliding rest step loses its slide flag, so its
+    // note-off closes the release and the next note retriggers. `rest_slide` is what matches.
+    for sc in scenarios()
+        .into_iter()
+        .filter(|s| s.name.ends_with("_sliding_rests"))
+    {
+        let host = host_events(&sc);
+        let sliding = host
+            .iter()
+            .filter(|(_, e)| matches!(e, HostEv::RestSlide { .. }))
+            .count();
+        assert!(sliding >= 3, "{}: {sliding} sliding rests", sc.name);
+        let plain: Vec<(usize, HostEv)> = host
+            .into_iter()
+            .map(|(f, e)| match e {
+                HostEv::RestSlide { note, velocity } => (f, HostEv::Rest { note, velocity }),
+                e => (f, e),
+            })
+            .collect();
+        let reference = render_upstream(&sc);
+        let ours = render_events(&sc, plain, 44_100.0, &[128]);
+        assert!(
+            first_difference(&reference, &ours).is_some(),
+            "{}: a plain rest already matches",
+            sc.name
+        );
     }
 }
