@@ -351,8 +351,22 @@ accuracy.
    The freeze button (`freezeThroughPatch`) does not use a 303 engine at all,
    so it still plays no rests.
 
+   **Rests can be drawn by hand.** Alt + click (or Alt + Enter) on an empty
+   SYNTH A, SYNTH B or BASS 2 step puts a rest there, and again takes it off
+   (`toggleDrawnRest` in `utils/restSteps.ts`). It gets the pitch of the
+   nearest note before it in the pattern (wrapping; the track's default note
+   on an empty part), no accent (velocity 0.8, as an imported plain rest) and
+   ReBirth's half-step note-off. Alt + click on a note still toggles its slide.
+   The grid draws a rest as a dashed outline marked R on its empty step, and
+   names it ("Rest D#2") to a screen reader. A drawn rest is the same
+   `PartSequence.rests` entry an import makes, so it plays live, in the stem
+   export and in a session pack, and an RBS export writes it as a rest step.
+   Like an imported one, it is heard only through the openrb-338 voice, on a
+   SYNTH A / B part only while its waveform is `303-saw` / `303-sqr`.
+
    Still not sent: rests of legacy-format songs (the file has no pitch for
-   them) and rests drawn by hand. Editing a step drops its rest.
+   them). Editing a step drops its rest, and a rest's own pitch cannot be
+   changed yet (draw it again after another note).
    A whole song is still not ReBirth's render: Hyphon gates imported notes for
    a full step, where ReBirth closes them half a step in.
 3. **Sliding rest step.** A rest step with its slide flag set cannot be
