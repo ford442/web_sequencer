@@ -15,8 +15,8 @@ A stub build (`HYPHON_OPENRB338=0`) leaves it out, and the voices there play
 
 The stem / WAV export renders SYNTH A / B (on `303-saw` / `303-sqr`) and
 BASS 2 through the voice `model303` selects, openrb-338 included
-([Stem export](#stem--wav-export) below); the XM export still renders every
-303 part with the generic synth.
+([Stem export](#stem--wav-export) below). The XM export builds each 303
+part's instrument from one note of that voice ([XM export](#xm-export) below).
 
 Open gaps: a stem part falls back to the generic per-hit synth, and says so in
 the export report, when the engine cannot play what the part uses (a note FX
@@ -133,10 +133,10 @@ in `src/audio/OfflineRenderer.ts`) renders an openrb voice through the same
 module (`src/audio/offline/OfflineOpenrb338Engine.ts`, main thread, the
 reference driver `compare303/openrb338Voice.ts`), at 44.1 kHz by default, so
 it is bit-exact. Without the module it renders Stock Open303 and reports it,
-which is what the live part plays then too. The XM export and
-`freezeThroughPatch` do not use any 303 engine model: they render every 303
-part, whatever its voice, through the generic synth path
-(`utils/patternRenderer.ts`). The stem / WAV export does, below.
+which is what the live part plays then too. `freezeThroughPatch` does not use
+any 303 engine model: it renders every 303 part, whatever its voice, through
+the generic synth path (`utils/patternRenderer.ts`). The stem / WAV export and
+the XM export do, below.
 
 ### Stem / WAV export
 
@@ -175,6 +175,32 @@ and an abort still aborts. `jc303` offline is Stock Open303's coefficients
 as live: both are rendered and reported as degraded. openrb-338 is bit-exact
 at 44.1 kHz only; at other rates the module's output is resampled and the row
 says so.
+
+### XM export
+
+XM is a sample tracker: an instrument is one sample, repitched per note, and a
+pattern row holds a note and a volume. `buildSongXM` (`src/utils/xmExport.ts`)
+asks `src/utils/xm303OneShot.ts` for each 303 part's instrument (the same parts
+as the stems: SYNTH A / B on `303-*`, and BASS 2). It is one note of the
+selected voice, through `render303FreezeOffline` with the stem's knob mapping
+and engine resolution: C4 with TUNE applied, at `playSynth`'s default velocity
+(102, so accented, which is what a step with no velocity plays live), held for
+one song step at the song tempo, at the export's sample rate.
+
+- **openrb-338** then rests while the tail rings out (at least 2 s), and
+  trailing silence is cut. That sample is bit-for-bit the first note of the
+  stem a part with only that C4 renders (`xm303OneShot.test.ts`), and so of
+  what the live voice plays for it.
+- **Every other voice** has no gate offline, so its render stops with the step
+  and the last 5 ms fade out where the live release would be.
+
+The format leaves out what lives in the 303's state from note to note:
+per-note accent (an XM volume only scales the sample), slides, note length,
+rests and knob automation. Each instrument's row in `XmModuleResult.voices303`
+(same shape as the stem export's `Stem303PartReport`) says so, along with the
+engine that sounded. A part with a filter or distortion stage the 303 has none
+of, or a render that fails or is silent, keeps the generic one-shot
+(`bass2ToSynthParams` for BASS 2), and its row and the console say why.
 
 ### Memory and the audio thread
 
@@ -499,7 +525,8 @@ note; real module: live output equals the reference render bit for bit at
 - [x] Licence decision signed off (#1726, [openrb338-licensing.md](openrb338-licensing.md)): GPL-3.0-or-later, bundled by default.
 - [x] Stem / WAV export through the selected 303 voice: the 303 parts render
   through `render303FreezeOffline` and fall back, reported, per part
-  ([Stem / WAV export](#stem--wav-export)). The XM export is still generic.
+  ([Stem / WAV export](#stem--wav-export)). The XM export's 303 instruments are
+  one-shots of the selected voice ([XM export](#xm-export)).
 - [ ] Owner listening check on the default build (a person, not CI).
 - [x] A/B harness against the current voices on RBS patterns (#1543):
       `pnpm run compare:303`, results and priority in

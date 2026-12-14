@@ -65,12 +65,12 @@ const LANE_TARGET: Record<Stem303Track, Open303LaneTarget> = {
 const CUTOFF_KNOB_HZ = 8000;
 const RESONANCE_KNOB_Q = 20;
 /** `playSynth`'s velocity when the caller sent none: 0.8 → 102, which is an accent. */
-const PLAYSYNTH_DEFAULT_VELOCITY = 0.8;
-const MIDI_VELOCITY_SCALE = 127;
+export const PLAYSYNTH_DEFAULT_VELOCITY = 0.8;
+export const MIDI_VELOCITY_SCALE = 127;
 /** The rate openrb-338 runs its core at; only here is it bit-exact. */
 const OPENRB_BIT_EXACT_RATE = 44100;
 
-type Part303Params = SynthParams | Bass2Params;
+export type Part303Params = SynthParams | Bass2Params;
 
 export interface Stem303Options {
     tempo: number;
@@ -106,7 +106,7 @@ export function is303Part(track: Stem303Track, params: Part303Params): boolean {
 }
 
 /** The knobs the live voice has when this part plays, as `Offline303Params`. */
-function offlineParams(track: Stem303Track, params: Part303Params): Partial<Offline303Params> {
+export function part303OfflineParams(track: Stem303Track, params: Part303Params): Partial<Offline303Params> {
     const square = params.waveform === '303-sqr';
     if (track === 'bass2') {
         const b = params as Bass2Params;
@@ -134,7 +134,7 @@ function offlineParams(track: Stem303Track, params: Part303Params): Partial<Offl
 }
 
 /** Set on a synth part that asks for a filter or distortion stage the 303 voice has none of. */
-function foreignStageReason(track: Stem303Track, params: Part303Params): string | null {
+export function foreignStageReason(track: Stem303Track, params: Part303Params): string | null {
     if (track === 'bass2') return null; // Bass2Params carries none of them
     const s = params as SynthParams;
     const stages: string[] = [];
@@ -150,13 +150,63 @@ function foreignStageReason(track: Stem303Track, params: Part303Params): string 
             + '(live 303 playback ignores them too), so this part keeps the generic synth that applies them';
 }
 
+/** The voice fields a 303 part's offline render reads. */
+export type Voice303Fields = Pick<Part303Params, 'model303' | 'engine303' | 'model303Extra'>;
+
+/** The offline engine that sounds for a 303 voice, and what that costs against live. */
+export interface Resolved303Engine {
+    /** The voice the part selected (`normalizeTB303Model`). */
+    voice: string;
+    /** The offline engine id that will render. */
+    engine: string;
+    /** The render is not what the part plays live. */
+    degraded: boolean;
+    notes: string[];
+}
+
+/**
+ * The engine a freeze of this voice renders offline at `sampleRate`, with
+ * Stock Open303 when the openrb-338 module is not here (as live plays).
+ */
+export async function resolve303OfflineEngine(voiceFields: Voice303Fields, sampleRate: number): Promise<Resolved303Engine> {
+    const voice = normalizeTB303Model(voiceFields.model303, voiceFields.engine303);
+    const job = resolveTB303FreezeJob(voiceFields);
+    let engine: string = job.modelId;
+    const notes: string[] = [];
+    let degraded = false;
+    if (job.modelId !== voice) notes.push(`${voice} freezes through ${job.modelId}`);
+    if (isOpenrb338Model(engine)) {
+        const loaded = await loadOfflineOpenrb338();
+        if ('reason' in loaded) {
+            engine = 'stock-open303';
+            degraded = true;
+            notes.push(`the openrb-338 module is unavailable (${loaded.reason}): rendered with Stock Open303, which is what the live part plays then too`);
+        } else if (sampleRate !== OPENRB_BIT_EXACT_RATE) {
+            notes.push(`openrb-338 is bit-exact at 44.1 kHz only; at ${sampleRate} Hz it is resampled`);
+        }
+    } else if (engine === 'jc303') {
+        engine = 'stock-open303';
+        degraded = true;
+        notes.push('the offline render has no authentic jc303 (rosic) engine: it runs the Open303-family engine at Stock coefficients');
+    } else if (engine === 'gpu-highfid') {
+        engine = 'highfid-cpu';
+        notes.push('sample-exact step timing renders gpu-highfid through highfid-cpu');
+    }
+    return { voice, engine, degraded, notes };
+}
+
+/** The engine has its own amplitude gate (rests, note lengths): openrb-338 only. */
+export function engineHasGate(engine: string): boolean {
+    return isOpenrb338Model(engine);
+}
+
 interface Capabilities {
     /** Rests and note lengths: the engine has its own amplitude gate. */
     gate: boolean;
 }
 
 function capabilitiesOf(engine: string): Capabilities {
-    return { gate: isOpenrb338Model(engine) };
+    return { gate: engineHasGate(engine) };
 }
 
 type PatternPlan =
@@ -271,30 +321,7 @@ export function createStem303Renderer(options: Stem303Options): Stem303Renderer 
         const foreign = foreignStageReason(track, params);
         if (foreign) return fallBack(foreign);
 
-        // The engine that will sound: what a freeze of this voice renders, and
-        // Stock Open303 when the openrb-338 module is not here (as live plays).
-        const job = resolveTB303FreezeJob(voiceFields);
-        let engine: string = job.modelId;
-        const notes: string[] = [];
-        let degraded = false;
-        if (job.modelId !== voice) notes.push(`${voice} freezes through ${job.modelId}`);
-        if (isOpenrb338Model(engine)) {
-            const loaded = await loadOfflineOpenrb338();
-            if ('reason' in loaded) {
-                engine = 'stock-open303';
-                degraded = true;
-                notes.push(`the openrb-338 module is unavailable (${loaded.reason}): rendered with Stock Open303, which is what the live part plays then too`);
-            } else if (sampleRate !== OPENRB_BIT_EXACT_RATE) {
-                notes.push(`openrb-338 is bit-exact at 44.1 kHz only; at ${sampleRate} Hz it is resampled`);
-            }
-        } else if (engine === 'jc303') {
-            engine = 'stock-open303';
-            degraded = true;
-            notes.push('the offline render has no authentic jc303 (rosic) engine: it runs the Open303-family engine at Stock coefficients');
-        } else if (engine === 'gpu-highfid') {
-            engine = 'highfid-cpu';
-            notes.push('sample-exact step timing renders gpu-highfid through highfid-cpu');
-        }
+        const { engine, notes, degraded } = await resolve303OfflineEngine(voiceFields, sampleRate);
 
         const plan = planSteps(track, params, sequence, capabilitiesOf(engine), engine);
         if (!plan.ok) return fallBack(plan.reason);
@@ -306,7 +333,7 @@ export function createStem303Renderer(options: Stem303Options): Stem303Renderer 
             tempo,
             stepDurationSec: stepDurationSeconds(tempo),
             exactStepTiming: true,
-            params: offlineParams(track, params),
+            params: part303OfflineParams(track, params),
             ...(lanes303.paramSteps ? { paramSteps: lanes303.paramSteps } : {}),
         };
 
