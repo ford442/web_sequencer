@@ -7,6 +7,17 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, expect, vi } from 'vitest';
 import { resetHyphonNativeSessionForTests } from '../hyphonNativeSession';
 import { OPENRB338_REST_ARG } from '../openrb338';
+import {
+  parseTb303DeviceChunk,
+  TB303_CHUNK_PAYLOAD_SIZE,
+  TB303_FLAG_ACCENT,
+  TB303_FLAG_NOTE,
+  TB303_FLAG_TRANSPOSE_UP,
+  TB303_PATTERN_DATA_OFFSET,
+} from '../../importers/rbs/devlLayout';
+import { convertTb303ToPartSequence } from '../../importers/rbs/importer/patternConversion';
+import type { RbsImportOptions } from '../../importers/rbs/types';
+import type { PartSequence } from '../../types';
 import { EventBus } from '../../audio/controlPlane/EventBus';
 import { VoiceEventRoute } from '../../audio/controlPlane/VoiceEventRoute';
 
@@ -140,4 +151,24 @@ export function openRoute(rate: number) {
     route.noteOff(note, off, OPENRB338_REST_ARG);
   };
   return { route, transport, flush, rest };
+}
+
+/** DEVL "303 " steps as `[pitch byte, flags]`: notes, plain and accented rests, a transposed rest. */
+export const REST_FIXTURE_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [0, TB303_FLAG_NOTE], [7, 0], [3, TB303_FLAG_NOTE | TB303_FLAG_ACCENT], [10, TB303_FLAG_ACCENT],
+  [5, TB303_FLAG_TRANSPOSE_UP], [0, TB303_FLAG_NOTE], [2, 0], [9, TB303_FLAG_NOTE],
+];
+
+/** One DEVL "303 " pattern of `steps`, imported through the real parser and converter (rests kept). */
+export function importDevlTb303Part(steps: ReadonlyArray<readonly [number, number]>): PartSequence {
+  const payload = new Uint8Array(TB303_CHUNK_PAYLOAD_SIZE);
+  const base = TB303_PATTERN_DATA_OFFSET;
+  payload[base + 1] = steps.length;
+  steps.forEach(([pitch, flags], s) => {
+    payload[base + 2 + s * 2] = pitch;
+    payload[base + 3 + s * 2] = flags;
+  });
+  const pattern = parseTb303DeviceChunk(payload, 0)[0];
+  const ctx = { options: {} as RbsImportOptions, stepStats: { slideCount: 0, accentCount: 0, tieCount: 0, totalSteps: 0 } };
+  return convertTb303ToPartSequence(ctx, pattern, steps.length, false);
 }

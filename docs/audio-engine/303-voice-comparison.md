@@ -90,12 +90,17 @@ A pattern loops at the song tempo. A slide step is a `noteOn` while the previous
 note is still held; every other note gets its `noteOff` after `--gate` of a step;
 ties extend the note. That is the ReBirth form the openrb voice needs
 ([divergence 4](openrb338-voice.md#divergences-from-rebirth)), and the other
-voices accept it. **Rest steps send nothing here.** The importer now keeps a
-DEVL rest step's pitch byte (`Tb303Step.restPitch`) and live playback sends it
-to the openrb voice ([divergence 2](openrb338-voice.md#divergences-from-rebirth)),
-but this offline harness does not send `openrb303_rest` yet (a follow-up, with
-the other offline renders). No knob automation, shuffle or per-song mixer is
-applied.
+voices accept it. A DEVL rest step with a kept pitch byte
+(`Tb303Step.restPitch`) is ReBirth's rest, as live playback sends it
+([divergence 2](openrb338-voice.md#divergences-from-rebirth)): a `rest` event on
+the step (accented as the step is) and a `restoff` half a step later. Only the
+openrb backends play them (`openrb303_rest`, and the note-off only while no
+note is held); every other voice ignores them, as it does live, and the native
+text form leaves them out. A legacy-format rest has no pitch and still sends
+nothing. No knob automation, shuffle or per-song mixer is applied.
+
+The tables below were recorded before the harness sent rests, so the openrb
+rows describe renders without them; re-run on the corpus to refresh them.
 
 ### Metrics
 
@@ -220,8 +225,8 @@ already built and bit-exact against upstream. That argues for prioritising the
 worklet integration ([integration plan](openrb338-voice.md#integration-plan-open303manager--voicemanager-path)),
 including the two items this harness depends on being approximated:
 [divergence 4](openrb338-voice.md#divergences-from-rebirth) (holding the previous
-note over a slide) and sending rest steps from the importer (both now done
-live; the harness itself still sends no rests).
+note over a slide) and sending rest steps from the importer (both now done,
+live and in this harness).
 
 What this does **not** show: that openrb sounds better, or closer to a ReBirth
 recording. It treats openrb as ReBirth because upstream validates it against
@@ -243,6 +248,9 @@ Recorded on the 5 committed fixtures (`test-fixtures/rbs/generated/*.rbs`,
 44.1 kHz, base commit `635868d`): **10/10 renders bit-exact (max |diff| 0)**.
 Re-run with the module bundled by default (base commit `787f23e`, wasm rebuilt
 from `openrb338/`): **10/10 bit-exact, max |diff| 0**.
+Re-run with rests sent (base commit `b3ae7bf`; each committed fixture's
+pattern carries 16 rest events over its loops): **10/10 bit-exact, max
+|diff| 0**.
 The processor itself (routing, pending-before-ready, the message and record
 paths) is covered against the same reference in
 `src/audio-worklets/__tests__/open303Processor.openrb338.test.ts`.
@@ -257,8 +265,8 @@ paths) is covered against the same reference in
   flags `rosic_MipMappedWaveTable.cpp:70` (index 2048 out of bounds of
   `double[2048]`) while the tables are built. Whether the wasm build is affected
   was not checked, so `jc303` means above are over its 8 saw patterns only.
-- Rest steps send nothing in this harness (live playback sends them to the
-  openrb voice), and slide-time / filter-mode are ignored by openrb, as
+- Rest steps reach only the openrb backends (as live), legacy-format rests
+  send nothing, and slide-time / filter-mode are ignored by openrb, as
   [documented](openrb338-voice.md#divergences-from-rebirth); the gate length (0.6)
   is a choice, not ReBirth's.
 - The null test only discriminates close voices. For different synths read the

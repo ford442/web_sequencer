@@ -14,22 +14,22 @@ import {
   OPENRB338_SLIDE_ARG,
   type Openrb338Exports,
 } from '../openrb338';
-import {
-  parseTb303DeviceChunk,
-  TB303_CHUNK_PAYLOAD_SIZE,
-  TB303_FLAG_ACCENT,
-  TB303_FLAG_NOTE,
-  TB303_FLAG_TRANSPOSE_UP,
-  TB303_PATTERN_DATA_OFFSET,
-} from '../../importers/rbs/devlLayout';
-import { convertTb303ToPartSequence } from '../../importers/rbs/importer/patternConversion';
-import type { RbsImportOptions } from '../../importers/rbs/types';
 import type { PartSequence } from '../../types';
 import { noteToMidi } from '../../utils/musicTheory';
 import { restStepAt } from '../../utils/restSteps';
 import { instantiateOpenrb338 as referenceInstance } from '../../audio/offline/compare303/openrb338Voice';
 import { ACCENT_VELOCITY, NORMAL_VELOCITY, PARAM } from '../../audio/offline/compare303/script';
-import { BLOCK, OPENRB_WASM, bootProcessor, emptyModule, installOpen303Processor, openRoute, renderBlock } from './open303ProcessorHarness';
+import {
+  BLOCK,
+  OPENRB_WASM,
+  REST_FIXTURE_STEPS,
+  bootProcessor,
+  emptyModule,
+  importDevlTb303Part,
+  installOpen303Processor,
+  openRoute,
+  renderBlock,
+} from './open303ProcessorHarness';
 
 installOpen303Processor();
 
@@ -156,26 +156,8 @@ describe.skipIf(!existsSync(OPENRB_WASM))('open303-processor openrb-338 rest ste
   const RATE = 44100;
   const STEP = 0.125;
 
-  /**
-   * One DEVL "303 " pattern, 8 steps: notes, plain and accented rests, a
-   * transposed rest. Imported through the real parser and converter.
-   */
-  function importedPart() {
-    const payload = new Uint8Array(TB303_CHUNK_PAYLOAD_SIZE);
-    const base = TB303_PATTERN_DATA_OFFSET;
-    payload[base + 1] = 8;
-    const steps: Array<[number, number]> = [
-      [0, TB303_FLAG_NOTE], [7, 0], [3, TB303_FLAG_NOTE | TB303_FLAG_ACCENT], [10, TB303_FLAG_ACCENT],
-      [5, TB303_FLAG_TRANSPOSE_UP], [0, TB303_FLAG_NOTE], [2, 0], [9, TB303_FLAG_NOTE],
-    ];
-    steps.forEach(([pitch, flags], s) => {
-      payload[base + 2 + s * 2] = pitch;
-      payload[base + 3 + s * 2] = flags;
-    });
-    const pattern = parseTb303DeviceChunk(payload, 0)[0];
-    const ctx = { options: {} as RbsImportOptions, stepStats: { slideCount: 0, accentCount: 0, tieCount: 0, totalSteps: 0 } };
-    return convertTb303ToPartSequence(ctx, pattern, 8, false);
-  }
+  /** One DEVL "303 " pattern, 8 steps: notes, plain and accented rests, a transposed rest. */
+  const importedPart = () => importDevlTb303Part(REST_FIXTURE_STEPS);
 
   type Ev = { frame: number; kind: 'on' | 'off' | 'rest' | 'restOff' | 'param'; note: number; value: number };
 

@@ -8,11 +8,13 @@
  * A pattern renders as a loop of its steps at the song tempo. Notes follow the
  * ReBirth step form that the openrb-338 voice needs (and the other voices
  * accept): a slide step is a `noteOn` while the previous note is still held,
- * and every other note gets its own `noteOff` after `gate` of a step. Rest
- * steps send nothing here. The importer keeps a DEVL rest step's pitch byte
- * (`Tb303Step.restPitch`) and live playback sends `openrb303_rest` for it
- * (docs/audio-engine/openrb338-voice.md, divergence 2); this harness does not
- * yet (see docs/audio-engine/303-voice-comparison.md).
+ * and every other note gets its own `noteOff` after `gate` of a step. A DEVL
+ * rest step with a kept pitch byte (`Tb303Step.restPitch`) is ReBirth's rest,
+ * as live playback sends it to the openrb-338 voice
+ * (docs/audio-engine/openrb338-voice.md, divergence 2): a `rest` event on the
+ * step and its `restoff` half a step later. Only the openrb-338 backend plays
+ * them; every other voice ignores them, as it does live. A legacy-format rest
+ * (no pitch in the file) still sends nothing.
  */
 
 import { mapTb303PatternToSynthParams } from '../../../importers/rbs/importer/synthParams';
@@ -175,6 +177,14 @@ export function stepMidiNote(step: { note: number; octave: number }): number {
   return (step.octave + 1) * 12 + step.note;
 }
 
+/** ReBirth closes a rest step half a step in. */
+const REST_GATE_STEPS = 0.5;
+
+/** A rest step's MIDI note: its kept pitch byte with the step's transpose, as the importer reads it. */
+export function restMidiNote(step: { octave: number; restPitch?: number }): number | null {
+  return step.restPitch === undefined ? null : (step.octave + 1) * 12 + (step.restPitch % 12);
+}
+
 /** Turn one pattern into an event script (see the file header for the note form). */
 export function patternToScript(
   pattern: Tb303PatternA | Tb303PatternB,
@@ -196,7 +206,16 @@ export function patternToScript(
 
   for (let i = 0; i < total; i++) {
     const step = at(i);
-    if (step.note < 0 || step.tie) continue;
+    if (step.tie) continue;
+    if (step.note < 0) {
+      const rest = restMidiNote(step);
+      if (rest !== null) {
+        const velocity = step.accent ? ACCENT_VELOCITY : NORMAL_VELOCITY;
+        events.push({ frame: frameOf(i), kind: 'rest', note: rest, velocity });
+        events.push({ frame: frameOf(i + REST_GATE_STEPS), kind: 'restoff', note: rest });
+      }
+      continue;
+    }
 
     let length = 1;
     while (i + length < total && at(i + length).tie) length++;

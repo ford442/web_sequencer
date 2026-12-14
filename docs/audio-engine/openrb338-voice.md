@@ -154,8 +154,10 @@ applies (the generic path ignored it), velocity is the accent flag rather than
 a gain, and the song's automation lanes reach the voice as `paramSteps`.
 
 The pattern gained three fields for this (`Offline303Step.rest`, `.gate`,
-`Offline303PatternData.exactStepTiming`). openrb-338 is the only voice that
-honours rests and note lengths, because its event script is frame-addressed
+`Offline303PatternData.exactStepTiming`), and a fourth for ReBirth's rest step
+(`Offline303Step.rebirthRest`, [divergence 2](#divergences-from-rebirth)), which
+only openrb-338 plays. openrb-338 is the only voice that honours rests and note
+lengths, because its event script is frame-addressed
 and the module has a real amplitude gate; every other engine throws on them
 rather than sustain a note (the soft Open303 engine has no VCA decay, so a held
 step drones). Exact step timing places step *i* at `round(i · step · rate)`
@@ -332,9 +334,25 @@ accuracy.
    calls, bit for bit (`open303Processor.openrb338.test.ts`). Export writes
    the kept byte back, and a session pack carries the rests (format v3).
 
+   **The offline renders send them too.** A stem / WAV export of an
+   openrb-338 part turns each rest into an `Offline303Step` with `rest` and
+   `rebirthRest` set (`stemExport303.ts`); `openrb338PatternScript` sends the
+   module's rest on its step and the rest's note-off `gate` steps later, and
+   the reference driver passes that note-off on only while no note is held,
+   as `Openrb338LiveVoice` does. Same-frame order follows the live queue: a
+   note's gate close before a rest on its frame, a rest after a note-on on
+   its frame, a rest's note-off before a note-on on its frame. Song mode and
+   arrangement clips carry `PartSequence.rests` through `resolveSongTimeline`
+   (`writeClip`, `tilePartSequence`). The stem of an imported DEVL pattern
+   with rests, and of a hand-built part with rests under held notes and on
+   gate closes, equals the live 303 worklet bit for bit at 44.1 kHz
+   (`stemExport303.openrbRest.test.ts`). The comparison harness sends them to
+   its openrb-338 backends ([303-voice-comparison.md](303-voice-comparison.md)).
+   The freeze button (`freezeThroughPatch`) does not use a 303 engine at all,
+   so it still plays no rests.
+
    Still not sent: rests of legacy-format songs (the file has no pitch for
-   them), rests drawn by hand, and rests in the offline renders (freeze,
-   stem / WAV export, the comparison harness). Editing a step drops its rest.
+   them) and rests drawn by hand. Editing a step drops its rest.
    A whole song is still not ReBirth's render: Hyphon gates imported notes for
    a full step, where ReBirth closes them half a step in.
 3. **Sliding rest step.** A rest step with its slide flag set cannot be
