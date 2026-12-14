@@ -136,6 +136,8 @@ export function useTimelineZoom({ containerRef, zoom, onZoomChange }: UseTimelin
         const handlePointerDownForTap = (e: PointerEvent) => {
             // Only track single-touch (primary pointer)
             if (!e.isPrimary) return;
+            // Two quick taps on steps are two step edits, not a zoom reset.
+            if (e.pointerType === 'touch' && e.target instanceof Element && e.target.closest('.svg-step')) return;
             const now = Date.now();
             if (now - lastTapRef.current < 350) {
                 applyZoom(DEFAULT_ZOOM);

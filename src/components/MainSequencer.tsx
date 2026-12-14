@@ -23,6 +23,7 @@ import { useCompactLayoutOptional } from '../contexts/CompactLayoutContext';
 import { useTransportMixStore } from '../stores/transportMixStore';
 import { gridColumns, trackLoopLength } from '../utils/songMeter';
 import { stepsPerBar as meterStepsPerBar, stepsPerBeat as meterStepsPerBeat } from '../utils/musicTheory';
+import type { StepToggleEvent } from './sequencer/stepTouchGesture';
 
 export { ROWS };
 export { AutomationStep };
@@ -177,7 +178,7 @@ export const MainSequencer = memo(forwardRef<MainSequencerHandle, MainSequencerP
         activeSamplerBankRef.current = activeSamplerBank;
     }, [activeSamplerBank]);
 
-    const handleStepPointerDown = useCallback((rowKey: TrackKey, stepIndex: number, e: React.PointerEvent | React.KeyboardEvent) => {
+    const handleStepPointerDown = useCallback((rowKey: TrackKey, stepIndex: number, e: StepToggleEvent) => {
         // Check for Alt+Click (or Option+Click on Mac)
         if (rowKey === 'sampler' && e.altKey && onPhonemeUpdate) {
             const stepData = patternSamplerRef.current[activeSamplerBankRef.current].steps[stepIndex];

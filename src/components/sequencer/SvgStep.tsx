@@ -1,12 +1,13 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { getNoteColor } from '../../utils/noteColors';
 import type { TrackKey } from '../../types';
 import { TRACK_COLORS } from './constants';
 import { getStepHitRect } from './stepHitGeometry';
+import { longPressToggleEvent, TouchStepGesture, type StepToggleEvent } from './stepTouchGesture';
 
 interface SvgStepProps {
     stepIndex: number, active: boolean, note?: string | null, refsArray: React.MutableRefObject<(SVGGElement | null)[]>,
-    rowLabel: string, rowKey: TrackKey, onToggle: (k: TrackKey, i: number, e: React.PointerEvent | React.KeyboardEvent) => void,
+    rowLabel: string, rowKey: TrackKey, onToggle: (k: TrackKey, i: number, e: StepToggleEvent) => void,
     onRightMouseDown: (k: TrackKey, i: number, e: React.MouseEvent) => void,
     onEditLength: (k: TrackKey, i: number, len: number) => void, length?: number, isSlide?: boolean,
     onSelectionStart?: (k: TrackKey, i: number) => void,
@@ -60,7 +61,27 @@ export const SvgStep = memo(({
         target.addEventListener('pointerup', handlePointerUp as EventListener);
     };
 
+    // A finger decides on release (tap, long-press or scroll): see stepTouchGesture.ts.
+    const touchRef = useRef<TouchStepGesture | null>(null);
+    useEffect(() => () => touchRef.current?.cancel(), []);
+    const beginTouch = (e: React.PointerEvent) => {
+        touchRef.current?.cancel();
+        const tapEvent: StepToggleEvent = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, stopPropagation() {} };
+        touchRef.current = new TouchStepGesture({
+            pointerId: e.pointerId, x: e.clientX, y: e.clientY, element: e.currentTarget as Element,
+            onTap: () => onToggle(rowKey, stepIndex, tapEvent),
+            onLongPress: () => onToggle(rowKey, stepIndex, longPressToggleEvent()),
+        });
+    };
+    const endTouch = (e: React.PointerEvent, cancelled: boolean) => {
+        const g = touchRef.current;
+        if (!g || g.pointerId !== e.pointerId) return;
+        touchRef.current = null;
+        if (cancelled) g.cancel(); else g.up(e.pointerId);
+    };
+
     const handlePointerDown = (e: React.PointerEvent) => {
+        if (e.pointerType === 'touch') { beginTouch(e); return; }
         if (e.button === 2) { e.preventDefault(); onRightMouseDown(rowKey, stepIndex, e); return; }
         if (e.shiftKey) {
             e.preventDefault(); e.stopPropagation();
@@ -88,7 +109,7 @@ export const SvgStep = memo(({
 
 
     return (
-        <g transform={`translate(${x}, 0)`} ref={(el) => { refsArray.current[stepIndex] = el; onStepRef?.(el); }} className="svg-step" role="gridcell" tabIndex={0} data-testid={`step-${rowKey}-${stepIndex}`} aria-label={`${rowLabel} step ${stepIndex + 1}, ${active ? "Active" : "Inactive"}${outOfLoop ? ", outside track loop" : ""}`} data-out-of-loop={outOfLoop || undefined} opacity={outOfLoop ? 0.35 : undefined} aria-pressed={active} data-on={active || undefined} onPointerDown={handlePointerDown} onPointerEnter={handlePointerEnter} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(rowKey, stepIndex, e); } else { onGridKeyDown?.(e); } }} onContextMenu={(e) => e.preventDefault()} cursor="pointer" style={{ transition: 'all 0.1s ease', touchAction: 'none', '--focus-color': focusColor } as React.CSSProperties}>
+        <g transform={`translate(${x}, 0)`} ref={(el) => { refsArray.current[stepIndex] = el; onStepRef?.(el); }} className="svg-step" role="gridcell" tabIndex={0} data-testid={`step-${rowKey}-${stepIndex}`} aria-label={`${rowLabel} step ${stepIndex + 1}, ${active ? "Active" : "Inactive"}${outOfLoop ? ", outside track loop" : ""}`} data-out-of-loop={outOfLoop || undefined} opacity={outOfLoop ? 0.35 : undefined} aria-pressed={active} data-on={active || undefined} onPointerDown={handlePointerDown} onPointerMove={(e) => touchRef.current?.move(e.pointerId, e.clientX, e.clientY)} onPointerUp={(e) => endTouch(e, false)} onPointerCancel={(e) => endTouch(e, true)} onPointerEnter={handlePointerEnter} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(rowKey, stepIndex, e); } else { onGridKeyDown?.(e); } }} onContextMenu={(e) => e.preventDefault()} cursor="pointer" style={{ transition: 'all 0.1s ease', touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', '--focus-color': focusColor } as React.CSSProperties}>
             {active && <rect className="step-glow" x={-4} y={-4} width={totalWidth + 8} height={height + 8} rx={6} fill={color} fillOpacity={0.4} filter="blur(6px)" />}
             {isRangeSelected && <rect className="step-selection" x={-2} y={-2} width={totalWidth + 4} height={height + 4} rx={4} fill="none" stroke="#ffffff" strokeWidth={2} strokeOpacity={0.8} style={{ pointerEvents: 'none' }} />}
             <rect x={0} y={0} width={totalWidth} height={height} rx={3} fill="#050505" />

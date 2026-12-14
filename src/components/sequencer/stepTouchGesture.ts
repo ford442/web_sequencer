@@ -1,0 +1,197 @@
+/**
+ * Touch gestures on a sequencer step (docs/ui/MOBILE_UX.md, "Touch on steps").
+ *
+ * A mouse edits a step on pointerdown. A finger cannot: it lands on a step
+ * whenever it scrolls or pinches the grid, so it would add a step every time.
+ * On touch a step therefore decides on release:
+ *
+ * - **Tap** (lifted within {@link TOUCH_TAP_SLOP_PX} of where it landed, before
+ *   the long-press): what a click does.
+ * - **Long-press** (held still for {@link TOUCH_LONG_PRESS_MS}): what
+ *   Alt + click does (slide on a note, the phoneme painter on a sampler step).
+ * - **Drag** (moved past the slop first): scrolls the grid, edits nothing.
+ *   Steps keep `touch-action: none` so that the timeline's own pinch-zoom
+ *   still gets every pointer, so the drag scrolls the nearest scrollable
+ *   ancestors itself.
+ * - **A second finger** anywhere (a pinch) cancels every pending step gesture:
+ *   nothing is toggled and nothing scrolls until all of them are lifted.
+ */
+
+/** How far (CSS px) a finger may move and still count as a tap. */
+export const TOUCH_TAP_SLOP_PX = 10;
+/** How long a still finger must stay down to count as a long-press. */
+export const TOUCH_LONG_PRESS_MS = 500;
+
+/** The event shape a step toggle needs: real pointer / keyboard events and the long-press one all fit. */
+export interface StepToggleEvent {
+    altKey: boolean;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    preventDefault: () => void;
+    stopPropagation: () => void;
+}
+
+/** What a long-press sends to the step's toggle: Alt + click, for a finger. */
+export function longPressToggleEvent(): StepToggleEvent {
+    return { altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, stopPropagation() {} };
+}
+
+export interface TouchStepGestureOptions {
+    pointerId: number;
+    x: number;
+    y: number;
+    /** The step the finger landed on; a drag scrolls its scrollable ancestors. */
+    element?: Element | null;
+    onTap: () => void;
+    onLongPress: () => void;
+    /** Scrolls by the finger's movement (defaults to the element's scrollable ancestors). */
+    scroll?: (dx: number, dy: number) => void;
+}
+
+/** Gestures whose finger is still down. */
+const pending = new Set<TouchStepGesture>();
+
+function onAnyPointerDown(e: PointerEvent): void {
+    if (e.pointerType !== 'touch') return;
+    for (const g of pending) if (g.pointerId !== e.pointerId) g.abandon();
+}
+
+function track(g: TouchStepGesture): void {
+    if (pending.size === 0 && typeof document !== 'undefined') {
+        document.addEventListener('pointerdown', onAnyPointerDown, true);
+    }
+    pending.add(g);
+}
+
+function untrack(g: TouchStepGesture): void {
+    if (!pending.delete(g)) return;
+    if (pending.size === 0 && typeof document !== 'undefined') {
+        document.removeEventListener('pointerdown', onAnyPointerDown, true);
+    }
+}
+
+function scrollable(el: Element, axis: 'x' | 'y'): boolean {
+    if (!(el instanceof HTMLElement)) return false;
+    const overflow = getComputedStyle(el)[axis === 'x' ? 'overflowX' : 'overflowY'];
+    if (overflow !== 'auto' && overflow !== 'scroll') return false;
+    return axis === 'x' ? el.scrollWidth > el.clientWidth : el.scrollHeight > el.clientHeight;
+}
+
+function nearestScrollable(from: Element | null | undefined, axis: 'x' | 'y'): HTMLElement | null {
+    for (let el = from?.parentElement ?? null; el; el = el.parentElement) {
+        if (scrollable(el, axis)) return el;
+    }
+    return null;
+}
+
+/** Scrolls the nearest horizontally and vertically scrollable ancestors of `element` with the finger. */
+export function scrollAncestors(element: Element | null | undefined): (dx: number, dy: number) => void {
+    const sx = nearestScrollable(element, 'x');
+    const sy = nearestScrollable(element, 'y');
+    return (dx, dy) => {
+        if (sx && dx) sx.scrollLeft -= dx;
+        if (sy && dy) sy.scrollTop -= dy;
+    };
+}
+
+/** One finger on one step, from pointerdown to pointerup / pointercancel. */
+export class TouchStepGesture {
+    readonly pointerId: number;
+    private readonly startX: number;
+    private readonly startY: number;
+    private lastX: number;
+    private lastY: number;
+    private readonly element: Element | null;
+    private readonly onTap: () => void;
+    private readonly onLongPress: () => void;
+    private scroll: ((dx: number, dy: number) => void) | null;
+    private timer: ReturnType<typeof setTimeout> | null;
+    private state: 'pressing' | 'scrolling' | 'long-pressed' | 'abandoned' | 'done' = 'pressing';
+
+    constructor(options: TouchStepGestureOptions) {
+        this.pointerId = options.pointerId;
+        this.startX = this.lastX = options.x;
+        this.startY = this.lastY = options.y;
+        this.element = options.element ?? null;
+        this.onTap = options.onTap;
+        this.onLongPress = options.onLongPress;
+        this.scroll = options.scroll ?? null;
+        // A finger already down elsewhere on the grid makes this a pinch, not a tap.
+        const multiTouch = pending.size > 0;
+        for (const g of pending) g.abandon();
+        track(this);
+        this.timer = multiTouch ? null : setTimeout(() => this.fireLongPress(), TOUCH_LONG_PRESS_MS);
+        if (multiTouch) this.state = 'abandoned';
+    }
+
+    /** True while the finger is down and has not been cancelled. */
+    get isActive(): boolean {
+        return this.state !== 'done' && this.state !== 'abandoned';
+    }
+
+    move(pointerId: number, x: number, y: number): void {
+        if (pointerId !== this.pointerId) return;
+        const dx = x - this.lastX;
+        const dy = y - this.lastY;
+        this.lastX = x;
+        this.lastY = y;
+        if (this.state === 'pressing' && Math.hypot(x - this.startX, y - this.startY) > TOUCH_TAP_SLOP_PX) {
+            this.clearTimer();
+            this.state = 'scrolling';
+            this.scroll ??= scrollAncestors(this.element);
+            // The slop travelled before the drag was recognised scrolls too, so the grid follows the finger.
+            this.scroll(x - this.startX, y - this.startY);
+            return;
+        }
+        if (this.state === 'scrolling') this.scroll?.(dx, dy);
+    }
+
+    /** The finger lifted: a tap if it neither moved nor long-pressed. */
+    up(pointerId: number): void {
+        if (pointerId !== this.pointerId) return;
+        const tap = this.state === 'pressing';
+        this.finish();
+        if (tap) this.onTap();
+    }
+
+    /** The browser or the component ended the gesture: nothing happens. */
+    cancel(): void {
+        this.finish();
+    }
+
+    /** Another finger came down: this gesture does nothing more, but stays tracked until its finger lifts. */
+    abandon(): void {
+        if (!this.isActive) return;
+        this.clearTimer();
+        this.state = 'abandoned';
+    }
+
+    private fireLongPress(): void {
+        this.timer = null;
+        if (this.state !== 'pressing') return;
+        this.state = 'long-pressed';
+        try {
+            navigator.vibrate?.(10);
+        } catch {
+            // Vibration is a nicety; a browser that refuses it changes nothing.
+        }
+        this.onLongPress();
+    }
+
+    private finish(): void {
+        this.clearTimer();
+        this.state = 'done';
+        untrack(this);
+    }
+
+    private clearTimer(): void {
+        if (this.timer !== null) clearTimeout(this.timer);
+        this.timer = null;
+    }
+}
+
+/** Ends every pending gesture (tests). */
+export function resetTouchStepGesturesForTests(): void {
+    for (const g of [...pending]) g.cancel();
+}

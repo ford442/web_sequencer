@@ -184,4 +184,28 @@ describe('useTimelineZoom', () => {
         expect(zoom).toBe(DEFAULT_ZOOM);
         vi.useRealTimers();
     });
+
+    it('keeps the zoom when a finger taps steps twice quickly', () => {
+        let zoom = 2.5;
+        vi.useFakeTimers();
+        const firePointerDown = captureListener(container, 'pointerdown');
+        const onZoomChange = vi.fn().mockImplementation((newZoom: number) => { zoom = newZoom; });
+        renderHook(() => useTimelineZoom({ containerRef, zoom, onZoomChange }));
+        const step = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        step.setAttribute('class', 'svg-step');
+        const cap = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        step.appendChild(cap);
+        container.appendChild(step);
+
+        act(() => {
+            const tap = () => ({ isPrimary: true, pointerId: 1, pointerType: 'touch', target: cap, clientX: 10, clientY: 10 });
+            firePointerDown(tap());
+            firePointerDown(tap());
+            vi.runAllTimers();
+        });
+
+        expect(onZoomChange).not.toHaveBeenCalled();
+        expect(zoom).toBe(2.5);
+        vi.useRealTimers();
+    });
 });
