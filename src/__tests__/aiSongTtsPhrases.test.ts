@@ -28,7 +28,11 @@ describe('AI song import — TTS phrases', () => {
     it('carries no phrases when no bank has ttsText', () => {
         const song: AISongData = {
             ...base,
-            tracks: { ...base.tracks, sampler: base.tracks!.sampler!.map(({ ttsText: _t, ...bank }) => bank) },
+            tracks: { ...base.tracks, sampler: base.tracks!.sampler!.map((bank) => {
+                const copy = { ...bank };
+                delete copy.ttsText;
+                return copy;
+            }) },
         };
         const result = convertAISong(song);
         if (!result.success) throw new Error(JSON.stringify(result.error));
