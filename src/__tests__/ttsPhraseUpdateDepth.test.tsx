@@ -115,7 +115,7 @@ describe('TTS phrase editing with the Voice/TTS deck open', () => {
         await waitFor(() => expect(liveProject.isAttached()).toBe(true), { timeout: 30_000 });
 
         const ttsKey = await screen.findByTestId('chassis-mode-tts', {}, { timeout: 30_000 });
-        await act(async () => { fireEvent.click(ttsKey); });
+        act(() => { fireEvent.click(ttsKey); });
         const box = await screen.findByTestId('chassis-tts-phrase', {}, { timeout: 30_000 });
 
         // Outside act(), as in the browser: one keystroke per task, with React
