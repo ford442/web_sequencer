@@ -13,6 +13,21 @@ export type CollabProviderKind = 'local' | 'webrtc' | 'relay';
 
 export type CollabProviderStatus = 'connected' | 'disconnected';
 
+/** A grid cell: a pattern row (track key) and a step index. */
+export interface CollabCursor {
+    row: string;
+    step: number;
+}
+
+/**
+ * What a peer shows the others while it is in the room (#1597 P3, "awareness").
+ * Ephemeral: it never enters the doc, is not saved and is not undoable.
+ */
+export interface CollabPresence {
+    /** The step this peer is pointing at or has focused, or null. */
+    cursor: CollabCursor | null;
+}
+
 export interface CollabProvider {
     readonly kind: CollabProviderKind;
     /** Room name the provider joined. */
@@ -27,7 +42,11 @@ export interface CollabProvider {
      * no answer (alone in the room). Never rejects.
      */
     whenSynced(timeoutMs: number): Promise<boolean>;
-    /** Called on any change of status, `synced` or the peer set. */
+    /** Announce this peer's presence to the room (null: show nothing). */
+    setPresence(presence: CollabPresence | null): void;
+    /** The other peers' presence, by doc client id (peers that announced none are absent). */
+    presence(): ReadonlyMap<number, CollabPresence>;
+    /** Called on any change of status, `synced`, the peer set or a peer's presence. */
     subscribe(listener: () => void): () => void;
     /** Leave the room. The doc is left as it is. */
     destroy(): void;

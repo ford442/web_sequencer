@@ -9,7 +9,8 @@
  *
  * With a collab mode: the session's doc (rebuilt from the project's update log
  * and kept in sync with the room) becomes the project doc, so this tab shows
- * the room's song and every edit here reaches the other tabs. The session is
+ * the room's song and every edit here reaches the other tabs, and the other
+ * tabs' cursors are outlined on the step grid (peerCursors.ts). The session is
  * exposed as `window.__HYPHON_COLLAB__` for inspection and the e2e suite.
  */
 
@@ -19,9 +20,11 @@ import { AUTOSAVE_PROJECT_ID, projectStore } from '@/services/ProjectStore';
 import type { CollabMode } from './collabQuery';
 import type { HistoryEntry } from './history';
 import { liveProject } from './liveProject';
+import { bindPeerCursors } from './peerCursors';
 import { startLiveProject } from './liveProjectRuntime';
 import { createLocalProvider } from './providers/local';
 import { openCollabSession, type CollabSession } from './session';
+import type { CollabPresence } from './providers/types';
 
 export interface CollabDebugHandle {
     mode: CollabMode;
@@ -30,6 +33,8 @@ export interface CollabDebugHandle {
     /** Doc client id of this tab. */
     clientId: number;
     peers(): number[];
+    /** The other tabs' presence (their grid cursors), by doc client id. */
+    presence(): Record<number, CollabPresence>;
     synced(): boolean;
     readSong(): SavedSongData;
     flush(): Promise<void>;
@@ -106,6 +111,7 @@ function debugHandle(mode: CollabMode, session: CollabSession): CollabDebugHandl
         room: session.provider?.room ?? null,
         clientId: session.doc.clientID,
         peers: () => session.provider?.peers() ?? [],
+        presence: () => Object.fromEntries(session.provider?.presence() ?? []),
         synced: () => session.provider?.synced ?? false,
         readSong: () => session.readSong(),
         flush: () => session.flush(),
@@ -141,17 +147,20 @@ export default function CollabBridge({ mode }: { mode: CollabMode | null }): nul
         if (!mode) return;
         let active = true;
         let handle: CollabDebugHandle | null = null;
+        let unbindCursors: (() => void) | null = null;
         const entry = acquire(mode);
         entry.promise.then(
             (session) => {
                 if (!active) return;
                 handle = debugHandle(mode, session);
                 window.__HYPHON_COLLAB__ = handle;
+                if (session.provider) unbindCursors = bindPeerCursors(session.provider);
             },
             (err: unknown) => console.warn('[collab] could not open the session', err),
         );
         return () => {
             active = false;
+            unbindCursors?.();
             if (handle && window.__HYPHON_COLLAB__ === handle) delete window.__HYPHON_COLLAB__;
             release(entry);
         };

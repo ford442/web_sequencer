@@ -19,6 +19,7 @@ P1 laid the document, codec, update log and local provider. The audio thread,
 | `src/collab/projectDocCodec.ts` | ProjectStore's session-less save path, loaded on demand |
 | `src/collab/session.ts` | `openCollabSession`: live doc + log persistence + provider |
 | `src/collab/providers/` | The provider interface and the `local` (BroadcastChannel) provider |
+| `src/collab/peerCursors.ts` | Presence on the grid: sends this tab's step cursor, outlines the other tabs' (Yjs-free) |
 | `src/collab/collabQuery.ts`, `CollabBridge.tsx` | The `?collab=local` flag; the lazy bridge that starts the runtime (every page load) and, with the flag, adopts the session's doc |
 | `src/collab/binding.ts`, `appBindings.ts` | How a store joins the doc (Yjs-free), and the app's bindings |
 | `src/collab/fields.ts` | One top-level song field in and out of the doc; which fields a transaction changed |
@@ -31,10 +32,12 @@ P1 laid the document, codec, update log and local provider. The audio thread,
 Open the app with `?collab=local` in two tabs. Each tab opens a session on the autosave project,
 joins the BroadcastChannel room `project:autosave`, and shows the room's song: paint a step, turn a
 knob or move a clip in one tab and the other follows. Ctrl/Cmd+Z in a tab undoes that tab's own
-edits only. In the console:
+edits only. Point at a step (hover, or keyboard focus) in one tab and the other outlines that step in
+a colour of its own for that tab. In the console:
 
 ```js
 __HYPHON_COLLAB__.peers()     // doc client ids of the other tabs
+__HYPHON_COLLAB__.presence()  // the other tabs' grid cursors, by client id
 __HYPHON_COLLAB__.readSong()  // the song the document holds
 __HYPHON_COLLAB__.history()   // this tab's undo steps (human and co-producer), oldest first
 ```
@@ -203,16 +206,37 @@ BroadcastChannel room `hyphon-collab:<room>`, structured-clone messages with `v:
 | `state { from, to, update, sv }` | reply: what `to` is missing, plus my state vector so it can send back what I lack (`sv: null` ends the exchange) |
 | `update { from, update }` | a local edit, as it happens |
 | `bye { from }` | leaving |
+| `presence { from, state }` | what this tab shows the others: `{ cursor: { row, step } \| null }`, or `null` |
+
+`presence` is ephemeral: it never enters the doc, the log or undo. A tab sends it when it changes,
+again to each peer it has not seen before, and every 10 s while set; a peer it has not heard from for
+30 s (a tab closed without `bye`) is dropped. A build without presence ignores the message, so the
+protocol version stays 1. Received state is copied field by field: a row key of 1–64 characters and a
+step of 0–4095, nothing else.
 
 Messages from another protocol version, or that do not parse, are ignored; an update that does not
 apply is dropped with a warning. `whenSynced(timeoutMs)` resolves true once a peer has answered, or
 false when the tab is alone. The provider interface (`providers/types.ts`) is what the `webrtc` and
 `relay` providers implement next.
 
+## Presence: peer cursors (P3, first slice)
+
+`CollabProvider` carries presence beside the doc: `setPresence(state | null)`, `presence()` (the other
+peers' state by doc client id) and the same `subscribe`. The first state is one grid cursor.
+`peerCursors.ts` reads this tab's from the step under the pointer or keyboard focus (`data-row` /
+`data-step` on each `.svg-step`) and outlines each peer's step with `data-peer-cursor` and a
+`--peer-color` picked from its client id, the way the playhead marks the current step, so no grid
+component re-renders when a peer moves. It runs only with a provider (`?collab=local`).
+
+Not yet: names or avatars, a peer list, cursors on knobs, clips or the song view, and the `webrtc`
+provider. A step a peer points at that is not on screen (another view) shows nothing; a grid that
+remounts shows a peer's cursor again when that peer next moves.
+
 ## Next
 
 - **P2** — done: store bridges, `Y.UndoManager` per editor origin, history panel, `useUndoRedo.ts`
   retired, the doc authoritative (see above). Acceptance: `tests/collab-undo.spec.ts`.
-- **P3** — WebRTC provider, awareness and presence UI, and the threat model in this file.
+- **P3** — WebRTC provider, awareness and presence UI, and the threat model in this file. Started:
+  presence in the provider interface and peer cursors on the step grid over `local` (above).
 - **P4** — the co-producer as a peer (`CollabHost`, `agent:<id>` origins, agent notes).
 - **P5** — relay provider, read-only mode, bar-aligned transport sync.
