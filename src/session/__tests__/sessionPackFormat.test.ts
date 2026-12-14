@@ -146,19 +146,21 @@ describe('session pack round trip', () => {
   });
 });
 
-describe('session pack: RBS rest steps (format v3)', () => {
+describe('session pack: RBS rest steps (format v3, sliding rests v4)', () => {
   const rest = { note: 'G2', velocity: 1, length: 0.5 };
+  const slidingRest = { note: 'A2', velocity: 0.8, length: 0.5, slide: true };
 
   it('a 303 pattern\'s rests survive export → import', () => {
     const base = getSessionPack('acid-live-set') ?? SESSION_PACKS[0];
     const storage = structuredClone(base.trackStorage);
     const slot = (storage.bass2?.[0] ?? { steps: new Array<null>(16).fill(null) }) as PartSequence;
-    slot.rests = slot.steps.map((st, i) => (st === null && i % 4 === 1 ? rest : null));
+    slot.rests = slot.steps.map((st, i) => (st === null && i % 4 === 1 ? (i % 8 === 1 ? rest : slidingRest) : null));
+    expect(slot.rests.some((r) => r?.slide)).toBe(true);
     storage.bass2 = [slot, ...(storage.bass2 ?? []).slice(1)];
     const out = exportSessionPack({ ...packInput(base), trackStorage: storage });
     expect(out.ok).toBe(true);
     if (!out.ok) return;
-    expect(out.file.formatVersion).toBe(3);
+    expect(out.file.formatVersion).toBe(SESSION_PACK_FORMAT_VERSION);
     const parsed = parseSessionPackText(out.text);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -171,12 +173,18 @@ describe('session pack: RBS rest steps (format v3)', () => {
     expect(reject(file).path).toMatch(/^trackStorage\.kick\[0\]\.rests\[0\]/);
   });
 
-  it('a v2 file (no rests) still reads, migrated to v3', () => {
+  it('a rest\'s slide flag must be a boolean', () => {
     const file = fixture();
-    file.formatVersion = 2;
+    set(file, 'trackStorage.kick.0.rests', [{ ...slidingRest, slide: 1 }]);
+    expect(reject(file).path).toMatch(/^trackStorage\.kick\[0\]\.rests\[0\]/);
+  });
+
+  it.each([2, 3])('a v%i file still reads, migrated to the current version', (version) => {
+    const file = fixture();
+    file.formatVersion = version;
     const parsed = parseSessionPackText(asText(file));
     expect(parsed.ok).toBe(true);
-    if (parsed.ok) expect(parsed.pack.formatVersion).toBe(3);
+    if (parsed.ok) expect(parsed.pack.formatVersion).toBe(SESSION_PACK_FORMAT_VERSION);
   });
 });
 

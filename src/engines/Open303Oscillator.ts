@@ -37,7 +37,7 @@ import { OPEN303_PARAM_IDS } from '../audio-worklets/open303/shared';
 import { loadWorkletModule } from '../audio/runtime/workletRegistry';
 import { attachOpen303StatusListener } from './open303StatusListener';
 import { Openrb338ModuleLink } from './Openrb338ModuleLink';
-import { isOpenrb338Model, OPENRB338_REST_ARG, OPENRB338_SLIDE_ARG } from '../audio-worklets/openrb338';
+import { isOpenrb338Model, OPENRB338_REST_ARG, OPENRB338_SLIDE_ARG, OPENRB338_SLIDING_REST_ARG } from '../audio-worklets/openrb338';
 // Open303 DSP lives inside hyphon_native (see emscripten/open303_wrapper.cpp,
 // integrated in commit aa4fc93), built as a pthread and a single-threaded module;
 // resolveHyphonNativeArtifact picks one per audio context.
@@ -350,13 +350,14 @@ export class Open303Oscillator {
      * is openrb-338 on the worklet; every other voice (and the fallback synth,
      * and a voice not up yet) plays nothing for a rest, as before. The worklet
      * drops it too if the voice it lands on is not openrb (a switch in flight,
-     * or a module that failed to load). True when it was sent.
+     * or a module that failed to load). `slide`: a sliding rest (divergence 3). True when sent.
      */
-    rest(midiNote: number, velocity: number, audioTime: number, offTime: number): boolean {
+    rest(midiNote: number, velocity: number, audioTime: number, offTime: number, slide = false): boolean {
         if (!this.isReady || this.isFallback || !this.workletNode) return false;
         if (!isOpenrb338Model(this.model303)) return false;
-        this.events.noteOn(midiNote, velocity, audioTime, OPENRB338_REST_ARG);
-        this.events.noteOff(midiNote, offTime, OPENRB338_REST_ARG);
+        const arg = slide ? OPENRB338_SLIDING_REST_ARG : OPENRB338_REST_ARG;
+        this.events.noteOn(midiNote, velocity, audioTime, arg);
+        this.events.noteOff(midiNote, offTime, arg);
         return true;
     }
 

@@ -32,6 +32,11 @@ export const PACK_MIGRATIONS: Readonly<Record<number, PackMigration>> = {
    * older build refuse a v3 file as newer rather than as a schema error.
    */
   2: (raw) => raw,
+  /**
+   * v3 → v4: a rest may carry `slide` (a ReBirth rest step with its slide flag,
+   * divergence 3). Additive like v3.
+   */
+  3: (raw) => raw,
 };
 
 export interface MigrateOptions {

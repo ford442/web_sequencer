@@ -68,7 +68,9 @@ export interface AudioEngine {
     durationSteps: number,
     stepTime: number,
     track: 'partA' | 'partB' | 'bass2',
-    noteParams?: import('../hooks/audioEngine/audioPlayback/types').SynthNoteParams
+    noteParams?: import('../hooks/audioEngine/audioPlayback/types').SynthNoteParams,
+    /** A sliding rest (divergence 3): the next note arrives legato. */
+    slide?: boolean
   ) => void;
 
   playDrum: (

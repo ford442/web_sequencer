@@ -86,6 +86,9 @@ fn main() {
                 HostEv::Rest { note, velocity } => {
                     format!("[{frame},\"rest\",{note},{velocity:?}]")
                 }
+                HostEv::RestSlide { note, velocity } => {
+                    format!("[{frame},\"restslide\",{note},{velocity:?}]")
+                }
                 HostEv::Param { id, value } => format!("[{frame},\"param\",{id},{value:?}]"),
                 HostEv::Mode { id } => format!("[{frame},\"mode\",{id},0]"),
                 HostEv::AllNotesOff => format!("[{frame},\"alloff\",0,0]"),

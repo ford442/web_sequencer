@@ -33,11 +33,14 @@ function getDefaultDrumNote(drumType: string): string {
  */
 function restStepFor(step: Tb303Step, velocity: number, length: number): RestStep | null {
   if (step.note !== -1 || step.tie || step.restPitch === undefined) return null;
-  return {
+  const rest: RestStep = {
     note: midiToNote((step.octave + 1) * 12 + (step.restPitch % 12)),
     velocity,
     length,
   };
+  // A sliding rest (divergence 3): kept only when set, so other rests are unchanged.
+  if (step.slide) rest.slide = true;
+  return rest;
 }
 
 /** `rests` for a part sequence: omitted when there is none, so a song without them is unchanged. */
