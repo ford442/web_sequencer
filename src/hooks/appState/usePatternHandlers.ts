@@ -8,7 +8,10 @@ import type { TrackKey } from '@/constants/appDefaults'
 import type { PropertyChangeKey } from '@/components/note-selector/types'
 import { updateSamplerStep, updateTrackStep, updateSamplerRange, updateTrackRange } from './patternUpdates'
 import { pasteSteps } from '@/utils/clipboardUtils'
-import { dropRests } from '@/utils/restSteps'
+import { dropRests, isRestTrack, toggleDrawnRest } from '@/utils/restSteps'
+
+/** The note a step clicked on gets on a non-sampler track. */
+const defaultNoteFor = (rowKey: Exclude<keyof Pattern, 'sampler'>): string => (rowKey === 'partB' ? 'C3' : 'C4');
 
 type TrackStorage = Record<TrackKey, (PartSequence | PartSequence[] | null)[]>;
 /** Minimal event shape handleStepToggle needs — real pointer events and test mocks both satisfy it. */
@@ -85,7 +88,7 @@ export function usePatternHandlers(deps: {
                     steps[i] = newStep;
                     if (updates.length !== undefined) { for (let k = 1; k < updates.length; k++) { const nextStepIdx = i + k; if (nextStepIdx < steps.length) { steps[nextStepIdx] = null; } } }
                 }
-            } else { if (existing) { steps[i] = null; } else { const defaultNote = rowKey.startsWith('part') ? (rowKey === 'partA' ? 'C4' : 'C3') : 'C4'; steps[i] = { note: defaultNote, velocity: 1, length: 1, slide: false }; } }
+            } else { if (existing) { steps[i] = null; } else { steps[i] = { note: defaultNoteFor(rowKey), velocity: 1, length: 1, slide: false }; } }
             // An edited step is the user's now: its imported rest goes (and the steps a new length covers).
             copy[rowKey] = dropRests(copy[rowKey], i, i + Math.max(1, updates?.length ?? 1) - 1);
             changedSequence = copy[rowKey];
@@ -95,6 +98,16 @@ export function usePatternHandlers(deps: {
     }, [updateStorageForTrackInner, patternRef, activeSamplerBankRef, setPattern]);
 
     const handleStepToggle = useCallback((rowKey: TrackKey, index: number, e: StepToggleEvent) => {
+        if (e.altKey && isRestTrack(rowKey) && !patternRef.current[rowKey].steps[index]) {
+            // Alt on an empty 303 step draws a ReBirth rest there, or takes it off (divergence 2).
+            e.preventDefault();
+            const prev = patternRef.current;
+            const seq = toggleDrawnRest(prev[rowKey], index, defaultNoteFor(rowKey));
+            if (seq === prev[rowKey]) return;
+            setPattern({ ...prev, [rowKey]: seq });
+            updateStorageForTrackInner(rowKey, seq);
+            return;
+        }
         if (e.altKey) { e.preventDefault(); let step = null; if (rowKey === 'sampler') { step = patternRef.current.sampler[activeSamplerBankRef.current].steps[index]; } else { step = patternRef.current[rowKey].steps[index]; } if (step) { handlePatternChange(rowKey, index, undefined, { slide: !step.slide }); } return; }
         if (e.ctrlKey || e.metaKey) { e.preventDefault(); let step = null; if (rowKey === 'sampler') { step = patternRef.current.sampler[activeSamplerBankRef.current].steps[index]; } else { step = patternRef.current[rowKey].steps[index]; } if (step) { if (step.chord && step.chord.length > 0) { handlePatternChange(rowKey, index, undefined, { chord: [] }); } else { const root = noteToMidi(step.note); if (root !== null) { const chord = [midiToNote(root + 4), midiToNote(root + 7)]; handlePatternChange(rowKey, index, undefined, { chord }); } } } return; }
         const pattern = patternRef.current;
@@ -107,7 +120,7 @@ export function usePatternHandlers(deps: {
             return;
         }
         handlePatternChange(rowKey, index, e);
-    }, [handlePatternChange, patternRef, activeSamplerBankRef, setSelection]);
+    }, [handlePatternChange, patternRef, activeSamplerBankRef, setSelection, setPattern, updateStorageForTrackInner]);
 
     const handlePitchChange = useCallback((trackKey: TrackKey, step: number, pitch: number) => {
         if (trackKey !== 'sampler') return;

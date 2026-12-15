@@ -197,6 +197,8 @@ export function tileSteps<T>(steps: readonly (T | null | undefined)[] | undefine
 /** `tileSteps` for a whole `PartSequence`, including its per-step automation arrays. */
 export function tilePartSequence(seq: PartSequence | null | undefined, length: number, loopLength: number): PartSequence {
     const out: PartSequence = { steps: tileSteps(seq?.steps, length, loopLength) };
+    // RBS-imported rest steps (openrb-338) tile with their steps; absent stays absent.
+    if (seq?.rests) out.rests = tileSteps(seq.rests, length, loopLength);
     if (seq?.automation) {
         out.automation = {};
         for (const [param, values] of Object.entries(seq.automation)) {

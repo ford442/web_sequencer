@@ -10,6 +10,7 @@
 
 import {
   OPENRB338_MODE_IDS,
+  OPENRB338_REST_ARG,
   OPENRB338_SLIDE_ARG,
   supportsOpenrb338,
   type Openrb338Exports,
@@ -31,7 +32,15 @@ export async function instantiateOpenrb338(bytes: BufferSource): Promise<Openrb3
   return instance.exports;
 }
 
-/** Render `script` through one openrb-338 voice in `mode`. */
+/**
+ * Render `script` through one openrb-338 voice in `mode`.
+ *
+ * Every event goes straight to the module, as written, with the one rule the
+ * live voice adds for rest steps: a `restoff` reaches the module only while no
+ * note is held (a note is held from its `on` until its `off` or an `alloff`).
+ * A module without the optional `openrb303_rest` export drops `rest` and
+ * `restoff`, as the live voice does.
+ */
 export function renderOpenrb338(
   exports: Openrb338Exports,
   mode: Openrb338Mode,
@@ -42,7 +51,9 @@ export function renderOpenrb338(
   try {
     const ptr = exports.openrb303_buffer(handle, MAX_FRAMES) >>> 0;
     const out = new Float32Array(script.totalFrames);
+    const rest = exports.openrb303_rest;
     let written = 0;
+    let held = -1;
     playScript(
       script,
       MAX_FRAMES,
@@ -50,15 +61,24 @@ export function renderOpenrb338(
         switch (event.kind) {
           case 'on':
             exports.openrb303_note_on(handle, event.note, event.velocity);
+            held = event.note;
             break;
           case 'off':
             exports.openrb303_note_off(handle, event.note);
+            if (event.note === held) held = -1;
             break;
           case 'param':
             exports.openrb303_set_param(handle, event.id, event.value);
             break;
           case 'alloff':
             exports.openrb303_all_notes_off(handle);
+            held = -1;
+            break;
+          case 'rest':
+            rest?.(handle, event.note, event.velocity);
+            break;
+          case 'restoff':
+            if (rest && held < 0) exports.openrb303_note_off(handle, event.note);
             break;
         }
       },
@@ -84,7 +104,8 @@ const QUANTUM = 128;
  * event posted before the quantum it falls in, as the sequencer's lookahead
  * does. A note-on that lands while a note is held is sent as a slide
  * (`OPENRB338_SLIDE_ARG`), which is what `playSynth` marks; an `alloff` is an
- * ALL_NOTES_OFF record on its frame.
+ * ALL_NOTES_OFF record on its frame; a `rest` / `restoff` is the NOTE_ON /
+ * NOTE_OFF pair tagged `OPENRB338_REST_ARG` that `Open303Oscillator.rest` sends.
  *
  * For a script in ReBirth's form at 44.1 kHz this equals `renderOpenrb338`
  * bit for bit; the comparison harness checks that on every case.
@@ -121,6 +142,12 @@ export function renderOpenrb338Live(
           case 'alloff': // an ALL_NOTES_OFF record on its frame
             voice.push(e.frame, EventType.AllNotesOff, 0, 0);
             held = -1;
+            break;
+          case 'rest': // opens no gate: `held` stays as it is
+            voice.push(e.frame, EventType.NoteOn, e.note, e.velocity, OPENRB338_REST_ARG);
+            break;
+          case 'restoff':
+            voice.push(e.frame, EventType.NoteOff, e.note, 0, OPENRB338_REST_ARG);
             break;
         }
       }

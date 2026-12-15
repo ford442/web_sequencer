@@ -14,6 +14,8 @@ interface SvgStepProps {
     onSelectionEnter?: (k: TrackKey, i: number) => void,
     isRangeSelected?: boolean,
     phonemeLabel?: string,
+    /** The pitch of the ReBirth rest on this empty step, if it has one. */
+    restNote?: string | null,
     retrigger?: number,
     reverse?: boolean,
     stepTabIndex?: number,
@@ -27,7 +29,7 @@ interface SvgStepProps {
 
 export const SvgStep = memo(({
     stepIndex, active, note, refsArray, rowLabel, rowKey, onToggle, onRightMouseDown, onEditLength, length = 1, isSlide,
-    onSelectionStart, onSelectionEnter, isRangeSelected, phonemeLabel, retrigger, reverse,
+    onSelectionStart, onSelectionEnter, isRangeSelected, phonemeLabel, restNote, retrigger, reverse,
     stepTabIndex = -1, onStepRef, onGridKeyDown, beatSize = 4, outOfLoop = false,
 }: SvgStepProps) => {
     const baseWidth = 18;
@@ -109,7 +111,7 @@ export const SvgStep = memo(({
 
 
     return (
-        <g transform={`translate(${x}, 0)`} ref={(el) => { refsArray.current[stepIndex] = el; onStepRef?.(el); }} className="svg-step" role="gridcell" tabIndex={0} data-testid={`step-${rowKey}-${stepIndex}`} aria-label={`${rowLabel} step ${stepIndex + 1}, ${active ? "Active" : "Inactive"}${outOfLoop ? ", outside track loop" : ""}`} data-out-of-loop={outOfLoop || undefined} opacity={outOfLoop ? 0.35 : undefined} aria-pressed={active} data-on={active || undefined} onPointerDown={handlePointerDown} onPointerMove={(e) => touchRef.current?.move(e.pointerId, e.clientX, e.clientY)} onPointerUp={(e) => endTouch(e, false)} onPointerCancel={(e) => endTouch(e, true)} onPointerEnter={handlePointerEnter} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(rowKey, stepIndex, e); } else { onGridKeyDown?.(e); } }} onContextMenu={(e) => e.preventDefault()} cursor="pointer" style={{ transition: 'all 0.1s ease', touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', '--focus-color': focusColor } as React.CSSProperties}>
+        <g transform={`translate(${x}, 0)`} ref={(el) => { refsArray.current[stepIndex] = el; onStepRef?.(el); }} className="svg-step" role="gridcell" tabIndex={0} data-testid={`step-${rowKey}-${stepIndex}`} aria-label={`${rowLabel} step ${stepIndex + 1}, ${active ? "Active" : restNote ? `Rest ${restNote}` : "Inactive"}${outOfLoop ? ", outside track loop" : ""}`} data-out-of-loop={outOfLoop || undefined} opacity={outOfLoop ? 0.35 : undefined} aria-pressed={active} data-on={active || undefined} onPointerDown={handlePointerDown} onPointerMove={(e) => touchRef.current?.move(e.pointerId, e.clientX, e.clientY)} onPointerUp={(e) => endTouch(e, false)} onPointerCancel={(e) => endTouch(e, true)} onPointerEnter={handlePointerEnter} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(rowKey, stepIndex, e); } else { onGridKeyDown?.(e); } }} onContextMenu={(e) => e.preventDefault()} cursor="pointer" style={{ transition: 'all 0.1s ease', touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', '--focus-color': focusColor } as React.CSSProperties}>
             {active && <rect className="step-glow" x={-4} y={-4} width={totalWidth + 8} height={height + 8} rx={6} fill={color} fillOpacity={0.4} filter="blur(6px)" />}
             {isRangeSelected && <rect className="step-selection" x={-2} y={-2} width={totalWidth + 4} height={height + 4} rx={4} fill="none" stroke="#ffffff" strokeWidth={2} strokeOpacity={0.8} style={{ pointerEvents: 'none' }} />}
             <rect x={0} y={0} width={totalWidth} height={height} rx={3} fill="#050505" />
@@ -124,6 +126,12 @@ export const SvgStep = memo(({
             <path d={`M 2 2 L ${totalWidth - 2} 2 L ${totalWidth - 4} 4 L 4 4 L 4 ${height - 4} L 2 ${height - 2} Z`} fill="rgba(255,255,255,0.2)" />
             <path d={`M ${totalWidth - 2} 2 L ${totalWidth - 2} ${height - 2} L 2 ${height - 2} L 4 ${height - 4} L ${totalWidth - 4} ${height - 4} L ${totalWidth - 4} 4 Z`} fill="rgba(0,0,0,0.5)" />
             <rect className="step-cap" x={3} y={4} width={totalWidth - 6} height={height - 8} rx={1} fill={active ? color : '#1a2026'} fillOpacity={active ? 0.6 : 1} stroke={active ? color : 'none'} strokeWidth={active ? 1 : 0} />
+            {!active && restNote && (
+                <g className="step-rest" data-testid={`rest-${rowKey}-${stepIndex}`} pointerEvents="none">
+                    <rect x={5} y={height / 2 - 6} width={totalWidth - 10} height={12} rx={6} fill="none" stroke={getNoteColor(restNote, rowKey)} strokeWidth={1.5} strokeDasharray="3 2" />
+                    <text x={totalWidth / 2} y={height / 2 + 3} textAnchor="middle" fontSize={8} fill={getNoteColor(restNote, rowKey)} fontFamily="monospace">R</text>
+                </g>
+            )}
             {phonemeLabel && (
                 <text x={totalWidth / 2} y={height / 2 + 4} textAnchor="middle" fontSize={10} fill="#fff" fontWeight="bold" fontFamily="monospace" pointerEvents="none" style={{ textShadow: '0 0 3px #000' }}>{phonemeLabel}</text>
             )}
@@ -145,6 +153,7 @@ export const SvgStep = memo(({
         prev.isSlide === next.isSlide &&
         prev.isRangeSelected === next.isRangeSelected &&
         prev.phonemeLabel === next.phonemeLabel &&
+        prev.restNote === next.restNote &&
         prev.retrigger === next.retrigger &&
         prev.reverse === next.reverse &&
         prev.stepTabIndex === next.stepTabIndex &&

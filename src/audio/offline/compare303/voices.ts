@@ -155,6 +155,10 @@ function renderTsEngine(engine: TsEngine, script: Voice303Script): Float32Array 
         case 'alloff':
           engine.allNotesOff();
           break;
+        case 'rest':
+        case 'restoff':
+          // openrb-338 only: no other 303 plays a rest step, live or here.
+          break;
       }
     },
     (frames) => {

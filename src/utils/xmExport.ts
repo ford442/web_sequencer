@@ -15,6 +15,9 @@ import {
 } from './xm_save_lib/index';
 import type { Arrangement, PartSequence, Pattern, SynthParams, Bass2Params, KickParams, SnareParams, HatParams, SamplerParams, TrackKey } from '../types';
 import { renderSynthToBuffer, renderDrumToBuffer, type RenderSynthEngines } from './renderAudio';
+import { render303XmOneShot } from './xm303OneShot';
+import type { Stem303Track } from './stemExport303';
+import type { Stem303PartReport } from './stemExportTypes';
 import { resolveExportSampleRate, type SampleRatePref } from './audioContextPolicy';
 import type { TrackLengths } from './songMeter';
 import {
@@ -498,6 +501,8 @@ export interface XmExportResult {
     truncation: XmTruncationReport;
     /** Ready-to-display summary of what was dropped, or null if nothing was. */
     truncationMessage: string | null;
+    /** One row per 303 instrument: its selected voice, or why it kept the generic one-shot. */
+    voices303: Stem303PartReport[];
 }
 
 /**
@@ -530,6 +535,49 @@ const bass2ToSynthParams = (p: Bass2Params): SynthParams => ({
     model303Extra: p.model303Extra,
 });
 
+interface SynthSampleContext {
+    tempo: number;
+    sampleRate: number;
+    engines?: RenderSynthEngines;
+    voices303: Stem303PartReport[];
+}
+
+/**
+ * One synth instrument's sample: a one-shot of the part's selected 303 voice
+ * when it is a 303 (`render303XmOneShot`), else the generic one-shot of `synth`.
+ */
+async function renderSynthSample(
+    track: Stem303Track, part: SynthParams | Bass2Params, synth: SynthParams, name: string, findLoop: boolean, ctx: SynthSampleContext,
+): Promise<ReturnType<typeof createSample>> {
+    const { sampleRate } = ctx;
+    const duration = Math.max(SYNTH_RENDER_BASE_DURATION, (synth.attack + synth.decay) * SYNTH_RENDER_AD_MULTIPLIER);
+    const oneShot = await render303XmOneShot({ track, params: part, durationSeconds: duration, tempo: ctx.tempo, sampleRate });
+    if (oneShot.report) ctx.voices303.push(oneShot.report);
+    if (oneShot.route === '303-offline') {
+        const pitch = calculateXMPitchParams(sampleRate);
+        return createSample({
+            name, data: normalizeAndConvertTo16Bit(oneShot.samples, -1), volume: 64, loopType: LoopType.None,
+            relativeNoteNumber: pitch.relativeNote, fineTune: pitch.fineTune,
+        });
+    }
+    const buf = await renderSynthToBuffer(synth, 'C4', duration, ctx.engines, sampleRate);
+    const raw = buf.getChannelData(0);
+    const peak = getPeak(raw);
+    const pitch = calculateXMPitchParams(buf.sampleRate);
+    const loop = findLoop ? findSynthLoopPoints(raw, buf.sampleRate, synth.attack + synth.decay, peak) : { loopStart: 0, loopEnd: 0 };
+    const looped = loop.loopEnd > loop.loopStart;
+    return createSample({
+        name,
+        data: normalizeAndConvertTo16Bit(raw, -1, peak),
+        volume: 64,
+        loopType: looped ? LoopType.Forward : LoopType.None,
+        loopStart: loop.loopStart,
+        loopLength: looped ? loop.loopEnd - loop.loopStart : 0,
+        relativeNoteNumber: pitch.relativeNote,
+        fineTune: pitch.fineTune,
+    });
+}
+
 /** An XM module built in memory, plus what it could not hold. */
 export interface XmModuleResult extends XmExportResult {
     /** The `.xm` file. */
@@ -556,9 +604,9 @@ export const downloadXM = (bytes: Uint8Array): void => {
 
 /** Export the song as `song.xm` (a browser download). */
 export const exportSongToXM = async (...args: XmExportArgs): Promise<XmExportResult> => {
-    const { bytes, truncation, truncationMessage } = await buildSongXM(...args);
+    const { bytes, truncation, truncationMessage, voices303 } = await buildSongXM(...args);
     downloadXM(bytes);
-    return { truncation, truncationMessage };
+    return { truncation, truncationMessage, voices303 };
 };
 
 /** Build the `.xm` file `exportSongToXM` downloads, without downloading it. */
@@ -585,54 +633,14 @@ export const buildSongXM = async (
     });
 
     // 2. Render and Add Instruments
-    // Synth A
-    const synthADuration = Math.max(SYNTH_RENDER_BASE_DURATION, (params.synthA.attack + params.synthA.decay) * SYNTH_RENDER_AD_MULTIPLIER);
-    const bufA = await renderSynthToBuffer(params.synthA, 'C4', synthADuration, engines, sampleRate);
-    const rawDataA = bufA.getChannelData(0);
-
-    const peakA = getPeak(rawDataA);
-    const loopPointsA = findSynthLoopPoints(rawDataA, bufA.sampleRate, params.synthA.attack + params.synthA.decay, peakA);
-    const dataA = normalizeAndConvertTo16Bit(rawDataA, -1, peakA);
-
-    const pitchA = calculateXMPitchParams(bufA.sampleRate);
-
-    const sampleA = createSample({
-        name: 'Lead',
-        data: dataA,
-        volume: 64,
-        loopType: loopPointsA.loopEnd > loopPointsA.loopStart ? LoopType.Forward : LoopType.None,
-        loopStart: loopPointsA.loopStart,
-        loopLength: loopPointsA.loopEnd > loopPointsA.loopStart ? loopPointsA.loopEnd - loopPointsA.loopStart : 0,
-        relativeNoteNumber: pitchA.relativeNote,
-        fineTune: pitchA.fineTune
-    });
+    // SYNTH A / B, and BASS 2 below: a 303 part is a one-shot of its selected voice.
+    const synthCtx: SynthSampleContext = { tempo, sampleRate, engines, voices303: [] };
     const instA = createInstrument('Lead Synth');
-    addSampleToInstrument(instA, sampleA);
+    addSampleToInstrument(instA, await renderSynthSample('partA', params.synthA, params.synthA, 'Lead', true, synthCtx));
     mod.instruments.push(instA);
 
-    // Synth B
-    const synthBDuration = Math.max(SYNTH_RENDER_BASE_DURATION, (params.synthB.attack + params.synthB.decay) * SYNTH_RENDER_AD_MULTIPLIER);
-    const bufB = await renderSynthToBuffer(params.synthB, 'C4', synthBDuration, engines, sampleRate);
-    const rawDataB = bufB.getChannelData(0);
-
-    const peakB = getPeak(rawDataB);
-    const loopPointsB = findSynthLoopPoints(rawDataB, bufB.sampleRate, params.synthB.attack + params.synthB.decay, peakB);
-    const dataB = normalizeAndConvertTo16Bit(rawDataB, -1, peakB);
-    
-    const pitchB = calculateXMPitchParams(bufB.sampleRate);
-
-    const sampleB = createSample({
-        name: 'Bass',
-        data: dataB,
-        volume: 64,
-        loopType: loopPointsB.loopEnd > loopPointsB.loopStart ? LoopType.Forward : LoopType.None,
-        loopStart: loopPointsB.loopStart,
-        loopLength: loopPointsB.loopEnd > loopPointsB.loopStart ? loopPointsB.loopEnd - loopPointsB.loopStart : 0,
-        relativeNoteNumber: pitchB.relativeNote,
-        fineTune: pitchB.fineTune
-    });
     const instB = createInstrument('Bass Synth');
-    addSampleToInstrument(instB, sampleB);
+    addSampleToInstrument(instB, await renderSynthSample('partB', params.synthB, params.synthB, 'Bass', true, synthCtx));
     mod.instruments.push(instB);
 
     // Kick
@@ -733,25 +741,9 @@ export const buildSongXM = async (
 
     // --- BASS 2 (instrument 15, channel 14) ---
     // Appended after the sampler banks so the existing instrument numbering is
-    // unchanged. Rendered as a one-shot: the 303 VCA decays to silence, so no
-    // loop points are searched for.
-    const bass2Synth = bass2ToSynthParams(params.bass2);
-    const bass2Duration = Math.max(SYNTH_RENDER_BASE_DURATION, (bass2Synth.attack + bass2Synth.decay) * SYNTH_RENDER_AD_MULTIPLIER);
-    const bufBass2 = await renderSynthToBuffer(bass2Synth, 'C4', bass2Duration, engines, sampleRate);
-    const rawDataBass2 = bufBass2.getChannelData(0);
-    const dataBass2 = normalizeAndConvertTo16Bit(rawDataBass2, -1);
-    const pitchBass2 = calculateXMPitchParams(bufBass2.sampleRate);
-
-    const sampleBass2 = createSample({
-        name: 'Bass 2',
-        data: dataBass2,
-        volume: 64,
-        loopType: LoopType.None,
-        relativeNoteNumber: pitchBass2.relativeNote,
-        fineTune: pitchBass2.fineTune
-    });
+    // unchanged. A one-shot: the 303 VCA decays to silence, so no loop.
     const instBass2 = createInstrument('Bass 2 (303)');
-    addSampleToInstrument(instBass2, sampleBass2);
+    addSampleToInstrument(instBass2, await renderSynthSample('bass2', params.bass2, bass2ToSynthParams(params.bass2), 'Bass 2', false, synthCtx));
     mod.instruments.push(instBass2);
 
     mod.header.numberOfInstruments = mod.instruments.length;
@@ -782,5 +774,5 @@ export const buildSongXM = async (
         console.warn('[xmExport]', truncationMessage, truncation);
     }
 
-    return { bytes: new Uint8Array(buffer), truncation, truncationMessage };
+    return { bytes: new Uint8Array(buffer), truncation, truncationMessage, voices303: synthCtx.voices303 };
 };

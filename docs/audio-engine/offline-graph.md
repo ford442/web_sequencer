@@ -153,8 +153,8 @@ note lengths on a voice with no amplitude gate, microtiming, ratchets) or a
 render that fails keeps the generic per-hit synth, and `StemExportReport.voices303`
 / `metadata.json` → `voices303` records the route, the engine that sounded and
 the reason per part. Details and the per-voice limits:
-[openrb338-voice.md](openrb338-voice.md#stem--wav-export). The XM export still
-renders 303 parts with the generic synth.
+[openrb338-voice.md](openrb338-voice.md#stem--wav-export). The XM export's 303
+instruments are one-shots of the same voices (below).
 
 **Master ceiling.** A bounced master holds −1 dBTP (`loudness.ceilingDbtp`, or
 the user's own lower ceiling) whatever the live limiter is set to: the graph's
@@ -187,6 +187,11 @@ Pyodide freeze helpers now default to the policy rate too, rather than 44100.
 it to every `renderSynthToBuffer` / `renderDrumToBuffer`. XM instruments are dry
 one-shots — running them through the master chain would bake the send FX into
 every sample — so XM shares the compiler's **rate policy**, not its master bus.
+A 303 part's instrument (SYNTH A / B on `303-*`, BASS 2) is one note of the voice
+`model303` selects (`src/utils/xm303OneShot.ts` → `render303FreezeOffline`), and
+`voices303` in the result reports each one; per-note accent, slides, lengths and
+rests do not fit the format
+([openrb338-voice.md](openrb338-voice.md#xm-export)).
 
 ### AI song preview
 
