@@ -19,15 +19,16 @@ export type Voice303Event =
   /**
    * A ReBirth rest step (openrb-338 only; docs/audio-engine/openrb338-voice.md,
    * divergence 2): `openrb303_rest`, which opens no gate. Every other backend
-   * ignores it, as every other live voice does.
+   * ignores it, as every other live voice does. `slide` marks a sliding rest
+   * (divergence 3): `openrb303_rest_slide`, after which the next note is legato.
    */
-  | { frame: number; kind: 'rest'; note: number; velocity: number }
+  | { frame: number; kind: 'rest'; note: number; velocity: number; slide?: boolean }
   /**
    * A rest's own note-off, half a ReBirth step after it: passed to the module
    * only while no note is held (it loads the release constants; with a note
    * held it would close that note's gate). Ignored like `rest` elsewhere.
    */
-  | { frame: number; kind: 'restoff'; note: number };
+  | { frame: number; kind: 'restoff'; note: number; slide?: boolean };
 
 export interface Voice303Script {
   sampleRate: number;

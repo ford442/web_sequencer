@@ -12,6 +12,7 @@ import {
   OPENRB338_MODE_IDS,
   OPENRB338_REST_ARG,
   OPENRB338_SLIDE_ARG,
+  OPENRB338_SLIDING_REST_ARG,
   supportsOpenrb338,
   type Openrb338Exports,
   type Openrb338Mode,
@@ -52,6 +53,8 @@ export function renderOpenrb338(
     const ptr = exports.openrb303_buffer(handle, MAX_FRAMES) >>> 0;
     const out = new Float32Array(script.totalFrames);
     const rest = exports.openrb303_rest;
+    // A module without the sliding rest plays one as a plain rest, as the live voice does.
+    const restSlide = rest && (exports.openrb303_rest_slide ?? rest);
     let written = 0;
     let held = -1;
     playScript(
@@ -75,7 +78,7 @@ export function renderOpenrb338(
             held = -1;
             break;
           case 'rest':
-            rest?.(handle, event.note, event.velocity);
+            (event.slide ? restSlide : rest)?.(handle, event.note, event.velocity);
             break;
           case 'restoff':
             if (rest && held < 0) exports.openrb303_note_off(handle, event.note);
@@ -95,6 +98,11 @@ export function renderOpenrb338(
   }
 }
 
+/** The `a0` `Open303Oscillator.rest` tags a rest's NOTE_ON / NOTE_OFF with. */
+function restArg(slide: boolean | undefined): number {
+  return slide ? OPENRB338_SLIDING_REST_ARG : OPENRB338_REST_ARG;
+}
+
 /** The render quantum the worklet path runs in. */
 const QUANTUM = 128;
 
@@ -105,7 +113,8 @@ const QUANTUM = 128;
  * does. A note-on that lands while a note is held is sent as a slide
  * (`OPENRB338_SLIDE_ARG`), which is what `playSynth` marks; an `alloff` is an
  * ALL_NOTES_OFF record on its frame; a `rest` / `restoff` is the NOTE_ON /
- * NOTE_OFF pair tagged `OPENRB338_REST_ARG` that `Open303Oscillator.rest` sends.
+ * NOTE_OFF pair tagged `OPENRB338_REST_ARG` that `Open303Oscillator.rest` sends
+ * (`OPENRB338_SLIDING_REST_ARG` for a sliding rest).
  *
  * For a script in ReBirth's form at 44.1 kHz this equals `renderOpenrb338`
  * bit for bit; the comparison harness checks that on every case.
@@ -144,10 +153,10 @@ export function renderOpenrb338Live(
             held = -1;
             break;
           case 'rest': // opens no gate: `held` stays as it is
-            voice.push(e.frame, EventType.NoteOn, e.note, e.velocity, OPENRB338_REST_ARG);
+            voice.push(e.frame, EventType.NoteOn, e.note, e.velocity, restArg(e.slide));
             break;
           case 'restoff':
-            voice.push(e.frame, EventType.NoteOff, e.note, 0, OPENRB338_REST_ARG);
+            voice.push(e.frame, EventType.NoteOff, e.note, 0, restArg(e.slide));
             break;
         }
       }

@@ -69,6 +69,7 @@ function render(mode, frames, events, rate, chunks) {
         case 'on': x.openrb303_note_on(h, a, b); break;
         case 'off': x.openrb303_note_off(h, a); break;
         case 'rest': x.openrb303_rest(h, a, b); break;
+        case 'restslide': x.openrb303_rest_slide(h, a, b); break;
         case 'param': x.openrb303_set_param(h, a, b); break;
         case 'mode': x.openrb303_set_mode(h, a); break;
         case 'alloff': x.openrb303_all_notes_off(h); break;

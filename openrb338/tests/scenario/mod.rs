@@ -45,12 +45,13 @@ pub struct Scenario {
     pub events: Vec<(usize, Ev)>,
 }
 
-/// What Hyphon sends instead (`Openrb338Exports`).
+/// What Hyphon sends instead (`Openrb338Exports`). `RestSlide` is `openrb303_rest_slide`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HostEv {
     NoteOn { note: i32, velocity: f32 },
     NoteOff { note: i32 },
     Rest { note: i32, velocity: f32 },
+    RestSlide { note: i32, velocity: f32 },
     Param { id: u32, value: f32 },
     Mode { id: u32 },
     AllNotesOff,
@@ -97,7 +98,9 @@ pub fn host_events_with(sc: &Scenario, rests: bool) -> Vec<(usize, HostEv)> {
                 let velocity = if accent { 127.0 } else { 90.0 };
                 rest_note = (rests && rest).then_some(note);
                 if rest {
-                    if rests {
+                    if rests && slide {
+                        out.push((at, HostEv::RestSlide { note, velocity }));
+                    } else if rests {
                         out.push((at, HostEv::Rest { note, velocity }));
                     }
                 } else {
@@ -171,6 +174,20 @@ fn pattern(
     bars: usize,
     knobs: impl Fn(&mut Lcg, usize) -> Vec<(u8, u8)>,
 ) -> Scenario {
+    pattern_with(name, vintage, seed, step, bars, knobs, false)
+}
+
+/// `rest_slides`: rest steps may carry the slide flag too (`openrb303_rest_slide`), and rests
+/// are more frequent. Off, the line is the original scenarios' exactly.
+fn pattern_with(
+    name: &str,
+    vintage: bool,
+    seed: u64,
+    step: usize,
+    bars: usize,
+    knobs: impl Fn(&mut Lcg, usize) -> Vec<(u8, u8)>,
+    rest_slides: bool,
+) -> Scenario {
     let mut rng = Lcg(seed);
     let mut events = vec![];
     // ReBirth's power-on knobs are tune 64, cutoff 20, reso 90, envmod 20, decay 100,
@@ -185,11 +202,11 @@ fn pattern(
             events.push((at, Ev::Knob { ctrl, value }));
         }
         let note = 36 + scale[rng.below(scale.len() as u32) as usize] + 12 * rng.below(2) as i32;
-        let rest = rng.chance(15);
+        let rest = rng.chance(if rest_slides { 35 } else { 15 });
         let accent = rng.chance(30);
-        // A rest's slide flag is the one ReBirth step a host cannot express (it has no note to
-        // hold), so the scenarios leave it off; see the README's divergence list.
-        let slide = !rest && rng.chance(25);
+        // A rest's slide flag needs `openrb303_rest_slide` (divergence 3); only the
+        // `*_sliding_rests` scenarios set it, so the others keep their original step stream.
+        let slide = (rest_slides || !rest) && rng.chance(if rest && rest_slides { 50 } else { 25 });
         events.push((
             at,
             Ev::Step {
@@ -250,6 +267,19 @@ pub fn scenarios() -> Vec<Scenario> {
                     .map(|_| (2 + r.below(7) as u8, r.below(128) as u8))
                     .collect()
             },
+        ));
+    }
+    // Rest steps with the slide flag: their note-off is skipped and the next note is legato.
+    for vintage in [true, false] {
+        let mode = if vintage { "vintage" } else { "v2" };
+        all.push(pattern_with(
+            &format!("{mode}_sliding_rests"),
+            vintage,
+            11 + vintage as u64,
+            74,
+            3,
+            |_, _| vec![],
+            true,
         ));
     }
     // A mode switch mid-song, and a stop with a note still sounding.

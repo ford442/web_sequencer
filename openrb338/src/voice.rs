@@ -15,6 +15,7 @@
 //! | `note_off(n)` for another note while one is held | dropped (a stale note-off of a note a legato note-on replaced) |
 //! | `note_off(n)` while none is held | `note_off()`: a rest step's half-step note-off; no gate to close |
 //! | `rest(n, v)` | `note_on([n', 0, v > 100, 0, down, 1])`: a ReBirth rest step (optional) |
+//! | `rest_slide(n, v)` | `note_on([n', 1, v > 100, 0, down, 1])`: a rest step with its slide flag (optional) |
 //! | `all_notes_off()` | `silence()`: slot 6, what ReBirth's stop does |
 //!
 //! MIDI note 36 (C2, 65.4 Hz) is ReBirth's pitch origin (pitch table index 3072), so a note
@@ -237,13 +238,25 @@ impl Voice {
     /// `note_off(note)` half a step later, as ReBirth does. Optional: a host that sends no rests
     /// plays every note the same; only rest-step tails differ from ReBirth.
     pub fn rest(&mut self, note: i32, velocity: f32) {
+        self.rest_step(note, velocity, false);
+    }
+
+    /// A ReBirth rest step with its slide flag set: as [`Voice::rest`], and the core's slide
+    /// flag stays on, so the rest's half-step note-off is skipped and the next note-on is legato
+    /// (no envelope retrigger, the pitch glides from the rest's). Optional, like `rest`.
+    pub fn rest_slide(&mut self, note: i32, velocity: f32) {
+        self.rest_step(note, velocity, true);
+    }
+
+    fn rest_step(&mut self, note: i32, velocity: f32, slide: bool) {
         if !(0..=127).contains(&note) {
             return;
         }
         if self.held >= 0 {
             self.tb.slide = true;
         }
-        let step = self.step(note, velocity, true);
+        let mut step = self.step(note, velocity, true);
+        step[1] = slide as u8;
         self.tb.note_on(step);
     }
 
@@ -379,6 +392,38 @@ mod tests {
         assert_eq!(v.tb.gate, 1.0);
         v.note_off(43);
         assert_eq!(v.tb.gate, 0.0);
+    }
+
+    #[test]
+    fn a_sliding_rest_skips_its_note_off_and_makes_the_next_note_legato() {
+        let mut v = Voice::new(44_100.0, Mode::V2).unwrap();
+        let mut buf = [0.0f32; BLOCK];
+        v.note_on(40, 80.0);
+        v.render_into(&mut buf);
+        v.note_off(40);
+        assert_eq!(v.tb.gate, 0.0);
+        v.rest_slide(43, 80.0);
+        assert!(v.tb.slide, "the rest's slide flag is kept");
+        assert_eq!(v.tb.gate, 0.0, "a rest opens no gate");
+        let released = (v.tb.amp_in, v.tb.amp_fb);
+        v.tb.amp_in = -1.0;
+        v.note_off(43);
+        assert_eq!(v.tb.amp_in, -1.0, "the rest's note-off is skipped");
+        v.tb.amp_in = released.0;
+        v.render_into(&mut buf);
+        let env = v.tb.env;
+        v.note_on(45, 80.0);
+        assert_eq!(v.tb.gate, 1.0);
+        assert_eq!(v.tb.env, env, "no envelope retrigger");
+        assert!(!v.tb.retrig);
+        assert!(!v.tb.slide, "the note itself does not slide on");
+
+        // A plain rest does not: the next note retriggers.
+        let mut w = Voice::new(44_100.0, Mode::V2).unwrap();
+        w.rest(43, 80.0);
+        assert!(!w.tb.slide);
+        w.note_on(45, 80.0);
+        assert!(w.tb.retrig);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { convertTb303ToPartSequence, expandPattern16To32 } from '../patternConversion';
-import { parseDevlTb303Step, TB303_FLAG_ACCENT, TB303_FLAG_NOTE, TB303_FLAG_TRANSPOSE_UP } from '../../devlLayout';
+import { parseDevlTb303Step, TB303_FLAG_ACCENT, TB303_FLAG_NOTE, TB303_FLAG_SLIDE, TB303_FLAG_TRANSPOSE_UP } from '../../devlLayout';
 import type { ImporterContext } from '../importerContext';
 import type { RbsImportOptions, Tb303Step } from '../../types';
 
@@ -48,6 +48,17 @@ describe('RBS rest steps → PartSequence.rests', () => {
         const legacy = devlSteps().map((s) => ({ ...s, restPitch: undefined }));
         expect('rests' in convertTb303ToPartSequence(ctx(), { steps: legacy }, 16, false)).toBe(false);
         expect('rests' in expandPattern16To32(ctx(), legacy, false)).toBe(false);
+    });
+
+    it('a sliding rest keeps its slide flag; a plain rest has no slide field', () => {
+        const steps = devlSteps();
+        steps[3] = parseDevlTb303Step(3, 4, TB303_FLAG_SLIDE);
+        const seq = convertTb303ToPartSequence(ctx(), { steps }, 16, false);
+        expect(seq.rests?.[3]).toEqual({ note: 'E3', velocity: 0.8, length: 0.5, slide: true });
+        expect(seq.rests?.[1]).not.toHaveProperty('slide');
+        expect(expandPattern16To32(ctx(), steps, false).rests?.[6]).toMatchObject({ note: 'E3', length: 1, slide: true });
+        // A note's slide flag is counted; a rest's is not a note slide.
+        expect(convertTb303ToPartSequence(ctx(), { steps }, 16, false).steps.some((n) => n?.slide)).toBe(false);
     });
 
     it('a tie step is not a rest', () => {

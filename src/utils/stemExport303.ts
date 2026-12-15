@@ -283,7 +283,9 @@ function rebirthRestStep(track: Stem303Track, sequence: PartSequence, index: num
     const midi = rest ? noteToMidi(rest.note) : null;
     if (!rest || midi === null || !(rest.length > 0) || !Number.isFinite(rest.length)) return null;
     const velocity = Math.round((track === 'bass2' ? PLAYSYNTH_DEFAULT_VELOCITY : rest.velocity) * MIDI_VELOCITY_SCALE);
-    return { note: transposeMidi(midi, pitchOffset), velocity, rest: true, rebirthRest: true, gate: rest.length };
+    const step: Offline303Step = { note: transposeMidi(midi, pitchOffset), velocity, rest: true, rebirthRest: true, gate: rest.length };
+    if (rest.slide === true) step.slide = true;
+    return step;
 }
 
 /** Mono samples as the stereo buffer every stem is. */

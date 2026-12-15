@@ -181,10 +181,11 @@ function stepSchema(): Json {
 /** A ReBirth rest step (`RestStep`), or null where the step has none. */
 function restStepSchema(): Json {
   return nullable({
-    ...closed({ note: noteName(), velocity: num(0, 1), length: num(0, 256) }, ['note', 'velocity', 'length']),
+    ...closed({ note: noteName(), velocity: num(0, 1), length: num(0, 256), slide: bool() }, ['note', 'velocity', 'length']),
     description:
       'A ReBirth rest step kept from an RBS import: the pitch and velocity of the note-on ReBirth runs ' +
-      'for a rest, and the steps to its note-off. Played by the openrb-338 voice only.',
+      'for a rest, the steps to its note-off, and its slide flag (v4; the next note arrives legato). ' +
+      'Played by the openrb-338 voice only.',
   });
 }
 
