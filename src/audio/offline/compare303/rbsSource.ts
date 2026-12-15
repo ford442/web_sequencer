@@ -211,8 +211,10 @@ export function patternToScript(
       const rest = restMidiNote(step);
       if (rest !== null) {
         const velocity = step.accent ? ACCENT_VELOCITY : NORMAL_VELOCITY;
-        events.push({ frame: frameOf(i), kind: 'rest', note: rest, velocity });
-        events.push({ frame: frameOf(i + REST_GATE_STEPS), kind: 'restoff', note: rest });
+        // A sliding rest (divergence 3) keeps the slide on and the next note legato.
+        const slide = step.slide ? { slide: true } : {};
+        events.push({ frame: frameOf(i), kind: 'rest', note: rest, velocity, ...slide });
+        events.push({ frame: frameOf(i + REST_GATE_STEPS), kind: 'restoff', note: rest, ...slide });
       }
       continue;
     }

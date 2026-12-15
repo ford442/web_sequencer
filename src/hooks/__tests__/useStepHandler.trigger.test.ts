@@ -236,7 +236,17 @@ describe('useStepHandler imported rest steps (divergence 2)', () => {
     expect(calls).toHaveLength(2);
     // partA's velocity rides with the step params, as a note's does.
     expect(engine.playRest303.mock.calls.find((c) => c[5] === 'partA')?.[6]).toMatchObject({ velocity: 1 });
+    expect(engine.playRest303.mock.calls.map((c) => c[7])).toEqual([false, false]);
     expect(engine.playSynth).not.toHaveBeenCalled();
+  });
+
+  it('a sliding rest passes its slide flag on', () => {
+    const engine = { ...makeEngine(), playRest303: vi.fn<PlayRest303Fn>() };
+    const pattern = restPattern();
+    pattern.bass2 = { ...pattern.bass2, rests: pattern.bass2.rests!.map((r) => (r ? { ...r, slide: true } : null)) };
+    const { result } = renderHook(() => useStepHandler(makeOptions(engine, pattern)));
+    result.current.onStep(1, 2.5);
+    expect(engine.playRest303.mock.calls.map((c) => [c[5], c[7]])).toEqual(expect.arrayContaining([['partA', false], ['bass2', true]]));
   });
 
   it('a note drawn over the rest plays instead; a step without rest data sends nothing', () => {

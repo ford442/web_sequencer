@@ -27,6 +27,12 @@
 // rest's note-off, which is not the gate it glides from. A module without
 // the optional `openrb303_rest` export drops both.
 //
+// A sliding rest (divergence 3) is the same pair with `a0 = 3`
+// (OPENRB338_SLIDING_REST_ARG): `openrb303_rest_slide` keeps the core's slide
+// flag on, so the module skips the rest's note-off and plays the next note
+// legato. Its note-off is queued and passed on like a rest's. A module with
+// `openrb303_rest` but not `openrb303_rest_slide` plays it as a plain rest.
+//
 // Memory: the module allocates (and may grow its memory) only in
 // `openrb303_create` and `openrb303_buffer`, which run here from the message
 // handler, never from process(). `openrb303_render` is allocation-free; the
@@ -43,6 +49,7 @@ import {
     OPENRB338_MODE_IDS,
     OPENRB338_REST_ARG,
     OPENRB338_SLIDE_ARG,
+    OPENRB338_SLIDING_REST_ARG,
     supportsOpenrb338,
     type Openrb338Exports,
     type Openrb338Mode,
@@ -61,6 +68,18 @@ const SLIDE_GATE_SLACK = 1;
 const KIND_PLAIN = 0;
 const KIND_SLIDE = 1;
 const KIND_REST = 2;
+const KIND_SLIDING_REST = 3;
+
+function isRestKind(kind: number): boolean {
+    return kind === KIND_REST || kind === KIND_SLIDING_REST;
+}
+
+type RestFn = (handle: number, note: number, velocity: number) => void;
+
+function optionalExport(x: Openrb338Exports, name: string): RestFn | null {
+    const fn = (x as unknown as Record<string, unknown>)[name];
+    return typeof fn === 'function' ? (fn as RestFn) : null;
+}
 
 export type Openrb338Instantiation = { exports: Openrb338Exports } | { reason: string };
 
@@ -114,7 +133,7 @@ export class Openrb338LiveVoice {
     private readonly types = new Uint16Array(QUEUE_CAPACITY);
     private readonly targets = new Int32Array(QUEUE_CAPACITY);
     private readonly values = new Float32Array(QUEUE_CAPACITY);
-    /** KIND_PLAIN / KIND_SLIDE / KIND_REST per event. */
+    /** KIND_PLAIN / KIND_SLIDE / KIND_REST / KIND_SLIDING_REST per event. */
     private readonly kinds = new Uint8Array(QUEUE_CAPACITY);
     private start = 0;
     private end = 0;
@@ -124,7 +143,9 @@ export class Openrb338LiveVoice {
     private heldFrames = 0;
     private readonly maxHoldFrames: number;
     /** `openrb303_rest`, probed once; null when the module lacks the optional export. */
-    private readonly restFn: ((handle: number, note: number, velocity: number) => void) | null;
+    private readonly restFn: RestFn | null;
+    /** `openrb303_rest_slide`, probed once; `restFn` stands in when the module lacks it. */
+    private readonly restSlideFn: RestFn | null;
 
     private constructor(x: Openrb338Exports, handle: number, ptr: number, sampleRate: number) {
         this.x = x;
@@ -132,8 +153,8 @@ export class Openrb338LiveVoice {
         this.ptr = ptr;
         this.heap = new Float32Array(x.memory.buffer);
         this.maxHoldFrames = Math.round(sampleRate * MAX_HOLD_SECONDS);
-        const rest = (x as unknown as Record<string, unknown>).openrb303_rest;
-        this.restFn = typeof rest === 'function' ? (rest as (h: number, n: number, v: number) => void) : null;
+        this.restFn = optionalExport(x, 'openrb303_rest');
+        this.restSlideFn = this.restFn && (optionalExport(x, 'openrb303_rest_slide') ?? this.restFn);
     }
 
     /** A voice at `sampleRate` in `mode`, or `null` when the module refuses (rate, 16 voices in use). */
@@ -175,8 +196,8 @@ export class Openrb338LiveVoice {
     /**
      * Queue one voice-core event for `frame` (EventType ids; NOTE_ON: target
      * note, value velocity, `a0` OPENRB338_SLIDE_ARG for a slide or
-     * OPENRB338_REST_ARG for a rest step; NOTE_OFF: `a0` OPENRB338_REST_ARG for
-     * a rest's note-off; PARAM_SET: target param id). CANCEL_NOTES applies at
+     * OPENRB338_REST_ARG for a rest step, OPENRB338_SLIDING_REST_ARG for a
+     * sliding one; NOTE_OFF: the same `a0` for its note-off; PARAM_SET: target param id). CANCEL_NOTES applies at
      * once, as the native ring takes it. False when the queue is full, or for
      * a rest the module cannot play.
      */
@@ -186,7 +207,8 @@ export class Openrb338LiveVoice {
             return true;
         }
         const isNote = type === EventType.NoteOn || type === EventType.NoteOff;
-        const rest = isNote && a0 === OPENRB338_REST_ARG;
+        const slidingRest = isNote && a0 === OPENRB338_SLIDING_REST_ARG;
+        const rest = slidingRest || (isNote && a0 === OPENRB338_REST_ARG);
         if (rest && !this.restFn) return false;
         const slide = type === EventType.NoteOn && a0 === OPENRB338_SLIDE_ARG;
         if (slide) this.dropGateBefore(frame);
@@ -208,7 +230,7 @@ export class Openrb338LiveVoice {
         this.types[i] = type;
         this.targets[i] = target;
         this.values[i] = value;
-        this.kinds[i] = rest ? KIND_REST : slide ? KIND_SLIDE : KIND_PLAIN;
+        this.kinds[i] = slidingRest ? KIND_SLIDING_REST : rest ? KIND_REST : slide ? KIND_SLIDE : KIND_PLAIN;
         return true;
     }
 
@@ -219,7 +241,7 @@ export class Openrb338LiveVoice {
             // A rest's note-off closes no gate: it stays.
             if (
                 this.types[r] === EventType.NoteOff &&
-                this.kinds[r] !== KIND_REST &&
+                !isRestKind(this.kinds[r]) &&
                 this.frames[r] <= frame + SLIDE_GATE_SLACK
             ) continue;
             this.copy(r, w++);
@@ -322,10 +344,11 @@ export class Openrb338LiveVoice {
         const value = this.values[i];
         switch (this.types[i]) {
             case EventType.NoteOn:
-                if (this.kinds[i] === KIND_REST) {
+                if (isRestKind(this.kinds[i])) {
                     // No gate opens, so nothing is held after it. Over a held
                     // note the module slides the pitch itself (Voice::rest).
-                    this.restFn?.(this.handle, target, value);
+                    const fn = this.kinds[i] === KIND_SLIDING_REST ? this.restSlideFn : this.restFn;
+                    fn?.(this.handle, target, value);
                     break;
                 }
                 // Retrigger over a held note unless this is a slide: the module
@@ -336,8 +359,9 @@ export class Openrb338LiveVoice {
                 this.heldFrames = 0;
                 break;
             case EventType.NoteOff:
-                if (this.kinds[i] === KIND_REST) {
+                if (isRestKind(this.kinds[i])) {
                     // ReBirth's half-step note-off of a rest: only with no gate open.
+                    // After a sliding rest the module skips it itself.
                     if (this.held < 0) this.x.openrb303_note_off(this.handle, target);
                 } else if (target === this.held) {
                     this.release(); // else stale: dropped

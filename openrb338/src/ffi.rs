@@ -11,7 +11,7 @@
 //!
 //! Required (ABI 1): `abi_version`, `create`, `destroy`, `set_mode`, `set_param`, `note_on`,
 //! `note_off`, `all_notes_off`, `buffer`, `render`. Optional extras, which a host probes before
-//! use: `openrb303_rest`, `openrb303_is_bit_exact`.
+//! use: `openrb303_rest`, `openrb303_rest_slide`, `openrb303_is_bit_exact`.
 //!
 //! The low-pass set (`openrb_lp_*`, revision [`LP_VERSION`]) is a separate, optional group with
 //! its own handle table: the patch bay's openrb low-pass node ([`crate::lowpass`]). A host
@@ -115,6 +115,12 @@ pub extern "C" fn openrb303_all_notes_off(handle: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openrb303_rest(handle: u32, note: i32, velocity: f32) {
     with(handle, |v| v.rest(note, velocity));
+}
+
+/// Optional: a ReBirth rest step with its slide flag set ([`Voice::rest_slide`]).
+#[unsafe(no_mangle)]
+pub extern "C" fn openrb303_rest_slide(handle: u32, note: i32, velocity: f32) {
+    with(handle, |v| v.rest_slide(note, velocity));
 }
 
 /// Optional: 1 when the voice's output is the core's sample for sample (host at 44.1 kHz).

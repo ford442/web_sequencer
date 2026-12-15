@@ -1,7 +1,7 @@
 /**
- * Divergence 2 (docs/audio-engine/openrb338-voice.md): RBS-imported rest steps
- * reach the openrb-338 voice through the main thread's event route, and only
- * that voice. A stub module pins down the routing; the real openrb338.wasm
+ * Divergences 2 and 3 (docs/audio-engine/openrb338-voice.md): RBS-imported rest
+ * steps, sliding ones included, reach the openrb-338 voice through the main
+ * thread's event route, and only that voice. A stub module pins down the routing; the real openrb338.wasm
  * (when built) checks an imported DEVL pattern with rests bit for bit.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ import {
   OPENRB338_MODE_IDS,
   OPENRB338_REST_ARG,
   OPENRB338_SLIDE_ARG,
+  OPENRB338_SLIDING_REST_ARG,
   type Openrb338Exports,
 } from '../openrb338';
 import type { PartSequence } from '../../types';
@@ -38,11 +39,13 @@ describe('open303-processor openrb-338 rest steps (stub module)', () => {
   let x: Record<string, ReturnType<typeof vi.fn>>;
   let stubMemory: WebAssembly.Memory;
   let withRest: boolean;
+  let withRestSlide: boolean;
   const t = (frame: number) => frame / RATE;
 
   beforeEach(() => {
     stubMemory = new WebAssembly.Memory({ initial: 1 });
     withRest = true;
+    withRestSlide = true;
     x = {
       openrb303_abi_version: vi.fn(() => OPENRB338_ABI_VERSION),
       openrb303_create: vi.fn(() => 1),
@@ -53,12 +56,20 @@ describe('open303-processor openrb-338 rest steps (stub module)', () => {
       openrb303_note_off: vi.fn(),
       openrb303_all_notes_off: vi.fn(),
       openrb303_rest: vi.fn(),
+      openrb303_rest_slide: vi.fn(),
       openrb303_buffer: vi.fn(() => 1024),
       openrb303_render: vi.fn(),
     };
     vi.spyOn(WebAssembly, 'Instance').mockImplementation(function () {
-      const { openrb303_rest, ...rest } = x;
-      return { exports: { memory: stubMemory, ...rest, ...(withRest ? { openrb303_rest } : {}) } };
+      const { openrb303_rest, openrb303_rest_slide, ...rest } = x;
+      return {
+        exports: {
+          memory: stubMemory,
+          ...rest,
+          ...(withRest ? { openrb303_rest } : {}),
+          ...(withRestSlide ? { openrb303_rest_slide } : {}),
+        },
+      };
     } as unknown as typeof WebAssembly.Instance);
   });
 
@@ -76,7 +87,7 @@ describe('open303-processor openrb-338 rest steps (stub module)', () => {
   }
 
   /** Module calls in the order they were made. */
-  const order = () => (['openrb303_note_on', 'openrb303_note_off', 'openrb303_rest', 'openrb303_all_notes_off'] as const)
+  const order = () => (['openrb303_note_on', 'openrb303_note_off', 'openrb303_rest', 'openrb303_rest_slide', 'openrb303_all_notes_off'] as const)
     .flatMap((name) => x[name].mock.calls.map((c, i) => ({ c: `${name.slice(10)} ${c.slice(1).join(' ')}`.trim(), o: x[name].mock.invocationCallOrder[i] })))
     .sort((a, b) => a.o - b.o).map((e) => e.c);
 
@@ -113,6 +124,43 @@ describe('open303-processor openrb-338 rest steps (stub module)', () => {
     expect(order()).toEqual(['rest 40 90', 'note_off 40', 'note_on 41 90']);
   });
 
+  /** What Open303Oscillator.rest sends for a sliding rest. */
+  const slidingRest = (route: { noteOn: (...a: number[]) => unknown; noteOff: (...a: number[]) => unknown }, note: number, on: number, off: number) => {
+    route.noteOn(note, NORMAL_VELOCITY, on, OPENRB338_SLIDING_REST_ARG);
+    route.noteOff(note, off, OPENRB338_SLIDING_REST_ARG);
+  };
+
+  it('a sliding rest is openrb303_rest_slide on its frame; its note-off goes as a rest\'s', async () => {
+    const { voice, flush, route } = await bootOpenrb();
+    route.noteOn(36, NORMAL_VELOCITY, t(0));
+    route.noteOff(36, t(40));
+    slidingRest(route, 43, t(40), t(70));
+    route.noteOn(45, NORMAL_VELOCITY, t(100));
+    await flush(voice);
+    renderBlock(voice, 0);
+    // The module skips the note-off itself (its slide flag is on) and plays 45 legato.
+    expect(order()).toEqual(['note_on 36 90', 'note_off 36', 'rest_slide 43 90', 'note_off 43', 'note_on 45 90']);
+    expect(x.openrb303_rest).not.toHaveBeenCalled();
+  });
+
+  it('a module with openrb303_rest but not openrb303_rest_slide plays a sliding rest as a plain one', async () => {
+    withRestSlide = false;
+    const { voice, flush, route } = await bootOpenrb();
+    slidingRest(route, 40, t(10), t(40));
+    await flush(voice);
+    renderBlock(voice, 0);
+    expect(order()).toEqual(['rest 40 90', 'note_off 40']);
+  });
+
+  it('a slide keeps a sliding rest\'s pending note-off too', async () => {
+    const { voice, flush, route } = await bootOpenrb();
+    slidingRest(route, 40, t(10), t(40));
+    route.noteOn(41, NORMAL_VELOCITY, t(40), OPENRB338_SLIDE_ARG);
+    await flush(voice);
+    renderBlock(voice, 0);
+    expect(order()).toEqual(['rest_slide 40 90', 'note_off 40', 'note_on 41 90']);
+  });
+
   it('a module without openrb303_rest drops the rest and its note-off', async () => {
     withRest = false;
     const { voice, flush, rest } = await bootOpenrb();
@@ -138,10 +186,12 @@ describe('open303-processor openrb-338 rest steps (stub module)', () => {
     await voice.port.deliver({ type: 'set-303-model', data: { model: 'stock-open303', engine: 'open303' } });
     calls.length = 0;
     rest(41, NORMAL_VELOCITY, t(600), t(630));
+    slidingRest(route, 42, t(610), t(640));
     route.noteOn(45, NORMAL_VELOCITY, t(600));
     await flush(voice);
     for (let b = 4; b < 6; b++) renderBlock(voice, b * BLOCK);
     expect(x.openrb303_rest).not.toHaveBeenCalled();
+    expect(x.openrb303_rest_slide).not.toHaveBeenCalled();
     // Only the plain note reaches the native voice.
     expect(calls.filter((c) => c === 'open303_push_event')).toHaveLength(1);
   });
