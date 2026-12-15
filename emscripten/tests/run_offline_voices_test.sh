@@ -54,6 +54,19 @@ g++ -std=c++17 -O2 -Wall -Wextra \
 node "$SCRIPT_DIR/check_open303_parity_fixture.mjs" "$TMP/open303CppParity.json" "$PARITY_FIXTURE"
 echo
 
+# #1773: the same voice through the worklet's event path (MonoNoteEngine), fed
+# a bassline as playSynth sends it. The stem export's 303 route is tested
+# against it (open303LiveEventParity.test.ts): rendered 303 = live 303.
+LIVE_FIXTURE="$SCRIPT_DIR/../../src/audio/offline/__tests__/fixtures/open303LiveEventParity.json"
+echo "Compiling tb303_live_event_dump…"
+g++ -std=c++17 -O2 -Wall -Wextra \
+    -I "$SCRIPT_DIR/emscripten_stub" \
+    "$SCRIPT_DIR/tb303_live_event_dump.cpp" \
+    -o "$TMP/tb303_live_event_dump"
+"$TMP/tb303_live_event_dump" "$TMP/open303LiveEventParity.json"
+node "$SCRIPT_DIR/check_open303_parity_fixture.mjs" "$TMP/open303LiveEventParity.json" "$LIVE_FIXTURE"
+echo
+
 # Output-level alignment across the realtime 303 voices. Needs the rosic sources
 # from the jc303_wasm submodule, so it is skipped when that is not checked out.
 OPEN303_DSP="$SCRIPT_DIR/../../jc303_wasm/src/dsp/open303"

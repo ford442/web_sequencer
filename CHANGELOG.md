@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 303 stems, ai-song:render and the AI preview sound like live (#1773)
+- **Rests and note lengths no longer drop a 303 part to the generic synth.** Every AI song has rests, so every non-openrb 303 part of a stem export or `ai-song:render` was the generic oscillator + biquad. The grid engines (stock-open303 family, jc303, highfid-cpu) now play the pattern as the live voice does: a rest sends nothing, a note length is inaudible, and a slide retriggers (the live voices release the held note first). Real WebGPU high-fid takes a pattern with rests through highfid-cpu.
+- **Drive.** A 303 stem applies the part's drive (knob, per-note value, drive lanes) through the live strip's `makeDistortionCurve(100)` WaveShaper (`open303StripDrive.ts`). Drive lanes are no longer reported as not rendered on stems.
+- **Lanes revert to the knob.** Live re-sends the knobs on every note, so a lane value lasts until the next note without one; the stems now do the same (`knobsOnNoteSteps`), and lane values are clamped to 0–1 as live.
+- **AI song preview.** 303 parts render through the same voice as the stems; `voices303` reports the route.
+- **Harness.** `tb303_live_event_dump` drives the native voice through the worklet's event API; `open303LiveEventParity.test.ts` checks the offline render against it per step (RMS, brightness, pitch, gaps). Gap note: `docs/audio-engine/303-render-vs-live.md`.
+
 ### Fixes: rest note-off order, second finger on the step grid
 - **openrb-338 offline: a rest's note-off keeps live order.** On a frame with several events, a rest's note-off now goes after every event scheduled at or before the rest's own step, the rest itself included (`OfflineOpenrb338Engine` `mergeRestOffs`). Before, it went ahead of a gate close from an earlier step, and a rest shorter than one frame put its note-off before its note-on.
 - **Touch: a step does nothing while another finger is down anywhere.** The step gestures now track every touch contact on the page, so a finger on empty timeline space followed by one on a step is a pinch too; steps edit again once every finger lifts. The touch gestures cover the step-grid rows (`SvgStep`); melodic sampler steps keep their own pointer handling (`docs/ui/MOBILE_UX.md` says so).

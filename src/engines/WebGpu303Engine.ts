@@ -20,6 +20,7 @@ import {
   DEFAULT_OFFLINE_303_PARAMS,
   bufferHasNonFinite,
   patternHasParamSteps,
+  patternUsesRestOrGate,
 } from '@/audio/offline/OfflineOpen303Engine';
 import { renderOfflineHighFid303Pattern } from '@/audio/offline/OfflineHighFid303Engine';
 import {
@@ -387,6 +388,15 @@ export class WebGpu303Engine {
         'per-step automation renders through highfid-cpu',
       );
     }
+    // The shader gives every step a note-on: rests render through highfid-cpu.
+    if (patternUsesRestOrGate(pattern)) {
+      return this.cpuFallback(
+        pattern,
+        oversample,
+        sampleRate,
+        'rest / gate steps render through highfid-cpu',
+      );
+    }
 
     const ok = await this.init();
     if (!ok || !this.device || !this.pipeline || !this.bindGroupLayout) {
@@ -497,7 +507,9 @@ export class WebGpu303Engine {
         startSample: i * framesPerStep,
         midiNote: step.note,
         velocity: step.velocity ?? (step.accent ? 120 : 90),
-        slide: !!step.slide,
+        // The live high-fid voice retriggers every note (MonoNoteEngine;
+        // `playGridPattern`), so no step glides here either.
+        slide: false,
       });
     }
 

@@ -15,10 +15,10 @@
 
 import { engineTelemetry } from '@/utils/engineTelemetry';
 import {
-  assertGridPattern,
   bufferHasNonFinite,
   clampOversample,
   mixVoiceBuffersJs,
+  patternUsesRestOrGate,
   renderOffline303Pattern,
   type Offline303PatternData,
   type OversampleFactor,
@@ -274,9 +274,6 @@ export async function render303OfflineWithMeta(
   pattern: Offline303PatternData,
   options: Render303OfflineOptions = {},
 ): Promise<Offline303RenderMeta> {
-  // Rest and gate steps need the openrb module's own gate; the engines that
-  // would sustain them refuse the pattern (the GPU path included).
-  if (!isOpenrb338Model(modelId)) assertGridPattern(pattern, `The ${modelId} offline 303 engine`);
   if (isOpenrb338Model(modelId)) {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const result = await renderOpenrb338OrStock(modelId, pattern, options);
@@ -291,8 +288,9 @@ export async function render303OfflineWithMeta(
   // GPU path prefers main-thread WebGPU (workers may lack navigator.gpu).
   // Falls back to highfid-cpu inside WebGpu303Engine when unavailable. The
   // compute shader places steps on the freeze grid, so a pattern that asks for
-  // exact step timing renders through highfid-cpu, which honours it.
-  if (isGpuHighFidModel(modelId) && !options.sync && !pattern.exactStepTiming) {
+  // exact step timing renders through highfid-cpu, which honours it; so does
+  // one with rests or gates, which the shader has no event for.
+  if (isGpuHighFidModel(modelId) && !options.sync && !pattern.exactStepTiming && !patternUsesRestOrGate(pattern)) {
     const oversample = clampOversample(options.oversample);
     const meta = await renderGpuHighFid303(pattern, {
       oversample,

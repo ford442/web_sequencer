@@ -17,9 +17,8 @@ import {
 } from '../../audio-worklets/liveHighFidCoefficients';
 import type { OversampleFactor } from './OfflineOpen303Engine';
 import {
-  assertGridPattern,
   clampOversample,
-  stepStartFrame,
+  playGridPattern,
   type Offline303Params,
   type Offline303PatternData,
   DEFAULT_OFFLINE_303_PARAMS,
@@ -410,7 +409,11 @@ export function isHighFidCpuModel(modelId: string): boolean {
   );
 }
 
-/** Render a pattern through the highfid-cpu diode-ladder engine. */
+/**
+ * Render a pattern through the highfid-cpu diode-ladder engine, as the live
+ * high-fid voice plays it (`playGridPattern`: every note retriggers, rests
+ * send nothing).
+ */
 export function renderOfflineHighFid303Pattern(
   pattern: Offline303PatternData,
   options: {
@@ -419,42 +422,9 @@ export function renderOfflineHighFid303Pattern(
     blockSize?: number;
   } = {},
 ): Float32Array {
-  assertGridPattern(pattern, 'highfid-cpu');
   const sampleRate = options.sampleRate ?? 44100;
-  const oversample = clampOversample(options.oversample);
-  const blockSize = options.blockSize ?? 128;
-  const tempo = pattern.tempo ?? 120;
-  const stepDur = pattern.stepDurationSec ?? (60 / tempo) / 4;
-
   const engine = new OfflineHighFid303Engine(sampleRate, pattern.params);
-  engine.setOversample(oversample);
+  engine.setOversample(clampOversample(options.oversample));
   if (pattern.highFidCoefficients) engine.setCoefficients(pattern.highFidCoefficients);
-
-  const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
-  const totalFrames = startOf(pattern.steps.length);
-  const out = new Float32Array(totalFrames);
-  const block = new Float32Array(blockSize);
-
-  let write = 0;
-  let prevNote = -1;
-  for (let i = 0; i < pattern.steps.length; i++) {
-    const step = pattern.steps[i];
-    // Per-step automation (#1384): see Offline303PatternData.paramSteps.
-    const changes = pattern.paramSteps?.[i];
-    if (changes) engine.setParams(changes);
-    if (!step.slide && prevNote >= 0) engine.noteOff(prevNote);
-    const vel = step.velocity ?? (step.accent ? 120 : 90);
-    engine.noteOn(step.note, vel);
-    prevNote = step.note;
-
-    let remaining = startOf(i + 1) - startOf(i);
-    while (remaining > 0) {
-      const n = Math.min(blockSize, remaining);
-      engine.process(block, n);
-      out.set(block.subarray(0, n), write);
-      write += n;
-      remaining -= n;
-    }
-  }
-  return out;
+  return playGridPattern(engine, pattern, sampleRate, options.blockSize ?? 128);
 }
