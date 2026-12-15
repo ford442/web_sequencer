@@ -15,8 +15,8 @@ A stub build (`HYPHON_OPENRB338=0`) leaves it out, and the voices there play
 
 The stem / WAV export renders SYNTH A / B (on `303-saw` / `303-sqr`) and
 BASS 2 through the voice `model303` selects, openrb-338 included
-([Stem export](#stem--wav-export) below); the XM export still renders every
-303 part with the generic synth.
+([Stem export](#stem--wav-export) below). The XM export builds each 303
+part's instrument from one note of that voice ([XM export](#xm-export) below).
 
 Open gaps: a stem part falls back to the generic per-hit synth, and says so in
 the export report, when the engine cannot play what the part uses (a note FX
@@ -133,10 +133,10 @@ in `src/audio/OfflineRenderer.ts`) renders an openrb voice through the same
 module (`src/audio/offline/OfflineOpenrb338Engine.ts`, main thread, the
 reference driver `compare303/openrb338Voice.ts`), at 44.1 kHz by default, so
 it is bit-exact. Without the module it renders Stock Open303 and reports it,
-which is what the live part plays then too. The XM export and
-`freezeThroughPatch` do not use any 303 engine model: they render every 303
-part, whatever its voice, through the generic synth path
-(`utils/patternRenderer.ts`). The stem / WAV export does, below.
+which is what the live part plays then too. `freezeThroughPatch` does not use
+any 303 engine model: it renders every 303 part, whatever its voice, through
+the generic synth path (`utils/patternRenderer.ts`). The stem / WAV export and
+the XM export do, below.
 
 ### Stem / WAV export
 
@@ -154,8 +154,10 @@ applies (the generic path ignored it), velocity is the accent flag rather than
 a gain, and the song's automation lanes reach the voice as `paramSteps`.
 
 The pattern gained three fields for this (`Offline303Step.rest`, `.gate`,
-`Offline303PatternData.exactStepTiming`). openrb-338 is the only voice that
-honours rests and note lengths, because its event script is frame-addressed
+`Offline303PatternData.exactStepTiming`), and a fourth for ReBirth's rest step
+(`Offline303Step.rebirthRest`, [divergence 2](#divergences-from-rebirth)), which
+only openrb-338 plays. openrb-338 is the only voice that honours rests and note
+lengths, because its event script is frame-addressed
 and the module has a real amplitude gate; every other engine throws on them
 rather than sustain a note (the soft Open303 engine has no VCA decay, so a held
 step drones). Exact step timing places step *i* at `round(i · step · rate)`
@@ -175,6 +177,32 @@ and an abort still aborts. `jc303` offline is Stock Open303's coefficients
 as live: both are rendered and reported as degraded. openrb-338 is bit-exact
 at 44.1 kHz only; at other rates the module's output is resampled and the row
 says so.
+
+### XM export
+
+XM is a sample tracker: an instrument is one sample, repitched per note, and a
+pattern row holds a note and a volume. `buildSongXM` (`src/utils/xmExport.ts`)
+asks `src/utils/xm303OneShot.ts` for each 303 part's instrument (the same parts
+as the stems: SYNTH A / B on `303-*`, and BASS 2). It is one note of the
+selected voice, through `render303FreezeOffline` with the stem's knob mapping
+and engine resolution: C4 with TUNE applied, at `playSynth`'s default velocity
+(102, so accented, which is what a step with no velocity plays live), held for
+one song step at the song tempo, at the export's sample rate.
+
+- **openrb-338** then rests while the tail rings out (at least 2 s), and
+  trailing silence is cut. That sample is bit-for-bit the first note of the
+  stem a part with only that C4 renders (`xm303OneShot.test.ts`), and so of
+  what the live voice plays for it.
+- **Every other voice** has no gate offline, so its render stops with the step
+  and the last 5 ms fade out where the live release would be.
+
+The format leaves out what lives in the 303's state from note to note:
+per-note accent (an XM volume only scales the sample), slides, note length,
+rests and knob automation. Each instrument's row in `XmModuleResult.voices303`
+(same shape as the stem export's `Stem303PartReport`) says so, along with the
+engine that sounded. A part with a filter or distortion stage the 303 has none
+of, or a render that fails or is silent, keeps the generic one-shot
+(`bass2ToSynthParams` for BASS 2), and its row and the console say why.
 
 ### Memory and the audio thread
 
@@ -332,9 +360,41 @@ accuracy.
    calls, bit for bit (`open303Processor.openrb338.test.ts`). Export writes
    the kept byte back, and a session pack carries the rests (format v3).
 
+   **The offline renders send them too.** A stem / WAV export of an
+   openrb-338 part turns each rest into an `Offline303Step` with `rest` and
+   `rebirthRest` set (`stemExport303.ts`); `openrb338PatternScript` sends the
+   module's rest on its step and the rest's note-off `gate` steps later, and
+   the reference driver passes that note-off on only while no note is held,
+   as `Openrb338LiveVoice` does. Same-frame order follows the live queue: a
+   note's gate close before a rest on its frame, a rest after a note-on on
+   its frame, a rest's note-off before a note-on on its frame. Song mode and
+   arrangement clips carry `PartSequence.rests` through `resolveSongTimeline`
+   (`writeClip`, `tilePartSequence`). The stem of an imported DEVL pattern
+   with rests, and of a hand-built part with rests under held notes and on
+   gate closes, equals the live 303 worklet bit for bit at 44.1 kHz
+   (`stemExport303.openrbRest.test.ts`). The comparison harness sends them to
+   its openrb-338 backends ([303-voice-comparison.md](303-voice-comparison.md)).
+   The freeze button (`freezeThroughPatch`) does not use a 303 engine at all,
+   so it still plays no rests.
+
+   **Rests can be drawn by hand.** Alt + click (or Alt + Enter) on an empty
+   SYNTH A, SYNTH B or BASS 2 step puts a rest there, and again takes it off
+   (`toggleDrawnRest` in `utils/restSteps.ts`). It gets the pitch of the
+   nearest note before it in the pattern (wrapping; the track's default note
+   on an empty part), no accent (velocity 0.8, as an imported plain rest) and
+   ReBirth's half-step note-off. Alt + click on a note still toggles its slide.
+   The grid draws a rest as a dashed outline marked R on its empty step, and
+   names it ("Rest D#2") to a screen reader. A drawn rest is the same
+   `PartSequence.rests` entry an import makes, so it plays live, in the stem
+   export and in a session pack, and an RBS export writes it as a rest step.
+   Like an imported one, it is heard only through the openrb-338 voice, on a
+   SYNTH A / B part only while its waveform is `303-saw` / `303-sqr`.
+
    Still not sent: rests of legacy-format songs (the file has no pitch for
-   them), rests drawn by hand, and rests in the offline renders (freeze,
-   stem / WAV export, the comparison harness). Editing a step drops its rest.
+   them). Editing a step drops its rest, and a rest's own pitch cannot be
+   changed yet (draw it again after another note).
+   Still not sent: rests of legacy-format songs (the file has no pitch for
+   them) and rests drawn by hand. Editing a step drops its rest.
    A whole song is still not ReBirth's render: Hyphon gates imported notes for
    a full step, where ReBirth closes them half a step in.
 3. **Sliding rest step.** A rest step with its slide flag set cannot be
@@ -499,7 +559,8 @@ note; real module: live output equals the reference render bit for bit at
 - [x] Licence decision signed off (#1726, [openrb338-licensing.md](openrb338-licensing.md)): GPL-3.0-or-later, bundled by default.
 - [x] Stem / WAV export through the selected 303 voice: the 303 parts render
   through `render303FreezeOffline` and fall back, reported, per part
-  ([Stem / WAV export](#stem--wav-export)). The XM export is still generic.
+  ([Stem / WAV export](#stem--wav-export)). The XM export's 303 instruments are
+  one-shots of the selected voice ([XM export](#xm-export)).
 - [ ] Owner listening check on the default build (a person, not CI).
 - [x] A/B harness against the current voices on RBS patterns (#1543):
       `pnpm run compare:303`, results and priority in

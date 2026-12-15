@@ -15,7 +15,19 @@ export type Voice303Event =
   | { frame: number; kind: 'on'; note: number; velocity: number }
   | { frame: number; kind: 'off'; note: number }
   | { frame: number; kind: 'param'; id: number; value: number }
-  | { frame: number; kind: 'alloff' };
+  | { frame: number; kind: 'alloff' }
+  /**
+   * A ReBirth rest step (openrb-338 only; docs/audio-engine/openrb338-voice.md,
+   * divergence 2): `openrb303_rest`, which opens no gate. Every other backend
+   * ignores it, as every other live voice does.
+   */
+  | { frame: number; kind: 'rest'; note: number; velocity: number }
+  /**
+   * A rest's own note-off, half a ReBirth step after it: passed to the module
+   * only while no note is held (it loads the release constants; with a note
+   * held it would close that note's gate). Ignored like `rest` elsewhere.
+   */
+  | { frame: number; kind: 'restoff'; note: number };
 
 export interface Voice303Script {
   sampleRate: number;
@@ -71,6 +83,10 @@ export function serializeScriptForNative(script: Voice303Script): string {
         break;
       case 'alloff':
         lines.push(`e ${e.frame} alloff`);
+        break;
+      case 'rest':
+      case 'restoff':
+        // The native 303 engines have no rest step; live they never get one either.
         break;
     }
   }

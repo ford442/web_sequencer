@@ -4,6 +4,7 @@ import {
   DEFAULT_PATTERN_SCRIPT_OPTIONS,
   patternParams,
   patternToScript,
+  restMidiNote,
   selectRbsPatterns,
   stepMidiNote,
 } from '../rbsSource';
@@ -84,6 +85,19 @@ describe('patternToScript', () => {
     expect(kinds(s.events, 'on')).toHaveLength(4);
     // step 3 of loop 0 slides into step 0 of loop 1: no noteOff for it
     expect(kinds(s.events, 'off').some((e) => 'note' in e && e.note === 53 && e.frame < 4 * 4410 + 4410)).toBe(false);
+  });
+
+  it('plays a rest step with a kept pitch as ReBirth\'s rest, with its note-off half a step later', () => {
+    const s = patternToScript(pattern([note(0, 0), { ...rest(1), restPitch: 7 }, { ...rest(2), restPitch: 15, accent: true, octave: 2 }, rest(3)]), OPTS);
+    expect(s.events.filter((e) => e.kind === 'rest' || e.kind === 'restoff')).toEqual([
+      { frame: 4410, kind: 'rest', note: 55, velocity: 90 },
+      { frame: 4410 + 2205, kind: 'restoff', note: 55 },
+      { frame: 8820, kind: 'rest', note: 39, velocity: 127 }, // pitch byte mod 12, the step's octave
+      { frame: 8820 + 2205, kind: 'restoff', note: 39 },
+    ]);
+    expect(restMidiNote(rest(3))).toBeNull();
+    // Native voices have no rest step: the text form leaves them out.
+    expect(serializeScriptForNative(s)).not.toMatch(/rest/);
   });
 
   it('serializes to the text form the native renderer reads', () => {

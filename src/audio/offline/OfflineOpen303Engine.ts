@@ -394,9 +394,19 @@ export interface Offline303Step {
    */
   rest?: boolean;
   /**
+   * With `rest`: a ReBirth rest step (`PartSequence.rests`, RBS imports;
+   * docs/audio-engine/openrb338-voice.md, divergence 2). openrb-338 runs its
+   * rest note-on with `note` / `velocity` / `accent` (no gate opens) and the
+   * rest's own note-off `gate` steps later (default 0.5, half a step), passed
+   * on only while no note is held — what live playback sends the voice. A
+   * `rest` without it sends nothing. Same engine restriction as `rest`.
+   */
+  rebirthRest?: boolean;
+  /**
    * Gate length in steps (default 1: the note closes where the next step
    * starts). A note slid into has no gate of its own, as live (`playSynth`).
-   * Same engine restriction as `rest`.
+   * On a `rebirthRest` step, the steps to the rest's note-off. Same engine
+   * restriction as `rest`.
    */
   gate?: number;
 }

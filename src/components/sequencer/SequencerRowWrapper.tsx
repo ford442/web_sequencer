@@ -1,5 +1,5 @@
 import { memo, useCallback } from 'react';
-import type { Note, PartSequence, TrackKey } from '../../types';
+import type { Note, PartSequence, RestStep, TrackKey } from '../../types';
 import type { AlignmentResult } from '../../engines/rubberband/PhonemeAligner';
 import type { SequencerCellCoord } from '../../utils/sequencerGridKeyboard';
 import { SequencerRow, type SequencerRowHandle } from './SequencerRow';
@@ -11,6 +11,8 @@ interface SequencerRowWrapperProps {
     rowRefs: React.MutableRefObject<(SequencerRowHandle | null)[]>;
     steps: (Note | null)[];
     automation?: { [param: string]: (number | null)[] };
+    /** ReBirth rest steps of a 303 part (`PartSequence.rests`). */
+    rests?: (RestStep | null)[];
     isSelected: boolean;
     activeSlot: number;
     trackSlots: (PartSequence | PartSequence[] | null)[];
@@ -37,7 +39,7 @@ interface SequencerRowWrapperProps {
 }
 
 export const SequencerRowWrapper = memo(({
-    row, rIdx, rowRefs, steps, automation, isSelected, activeSlot,
+    row, rIdx, rowRefs, steps, automation, rests, isSelected, activeSlot,
     trackSlots, handleStepPointerDown, onRightMouseDown, onEditLength, onSelectRow,
     onSelectSlot, onSelectionStart, onSelectionEnter, selectionRange,
     viewMode, automationParam, onAutomationChange, alignment, activeSamplerBank,
@@ -58,6 +60,7 @@ export const SequencerRowWrapper = memo(({
             steps={steps}
             // Pass Automation Data
             automation={automation}
+            rests={rests}
             isSelected={isSelected}
             activeSlot={activeSlot}
             trackSlots={trackSlots}
@@ -96,6 +99,7 @@ export const SequencerRowWrapper = memo(({
         // ⚡ Bolt: Relying on reference equality since useAppState performs immutable updates via shallow cloning.
         prev.steps === next.steps &&
         prev.automation === next.automation &&
+        prev.rests === next.rests &&
         prev.trackSlots === next.trackSlots &&
         prev.alignment === next.alignment &&
         prev.activeSamplerBank === next.activeSamplerBank &&

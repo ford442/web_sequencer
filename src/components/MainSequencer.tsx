@@ -285,7 +285,7 @@ export const MainSequencer = memo(forwardRef<MainSequencerHandle, MainSequencerP
             style={{ '--zoom-level': zoom, ...(isCompactLayout ? { touchAction: 'pan-x pan-y' } : null) } as React.CSSProperties}
         >
             <p id="sequencer-kbd-hint" className="sr-only">
-                Arrow keys move between steps and tracks. Space or Enter toggles a step. Shift plus arrow extends the selection range.
+                Arrow keys move between steps and tracks. Space or Enter toggles a step. Shift plus arrow extends the selection range. On SYNTH A, SYNTH B or BASS 2, Alt plus Enter on an empty step adds or removes a ReBirth rest step.
             </p>
             <style>{SEQUENCER_STYLES}</style>
             <div className="absolute inset-0 rounded-xl border-2 border-cyan-900/10 pointer-events-none" aria-hidden="true" />
@@ -353,6 +353,7 @@ export const MainSequencer = memo(forwardRef<MainSequencerHandle, MainSequencerP
                                 rowRefs={rowRefs}
                                 steps={(row.key === 'sampler' ? pattern.sampler[activeSamplerBank].steps : pattern[row.key].steps)}
                                 automation={(row.key === 'sampler' ? pattern.sampler[activeSamplerBank].automation : pattern[row.key].automation)}
+                                rests={row.key === 'sampler' ? undefined : pattern[row.key].rests}
                                 isSelected={selectedTrack === row.key}
                                 activeSlot={activeTrackSlots[row.key]}
                                 trackSlots={trackStorage[row.key]}
