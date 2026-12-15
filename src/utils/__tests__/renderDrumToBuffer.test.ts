@@ -65,6 +65,9 @@ vi.mock('../renderAudio', async (importOriginal) => {
     return { ...actual, renderSynthToBuffer: vi.fn(synthBuffer) };
 });
 
+// The 303 instruments are covered in xm303OneShot.test.ts / xmExport303.test.ts.
+vi.mock('../xm303OneShot', () => ({ render303XmOneShot: () => Promise.resolve({ route: 'generic-synth', report: null }) }));
+
 import { renderDrumToBuffer } from '../renderAudio';
 import { renderDrumPattern } from '../patternRenderer';
 import { buildSongXM } from '../xmExport';
