@@ -1,6 +1,6 @@
 import { memo, forwardRef, useContext, useRef, useCallback, useImperativeHandle, useLayoutEffect, useMemo } from 'react';
 import { noteToMidi } from '../../utils/musicTheory';
-import type { Note, PartSequence, TrackKey } from '../../types';
+import type { Note, PartSequence, RestStep, TrackKey } from '../../types';
 import type { AlignmentResult } from '../../engines/rubberband/PhonemeAligner';
 import type { SequencerCellCoord } from '../../utils/sequencerGridKeyboard';
 import { AutomationStep } from './AutomationStep';
@@ -31,6 +31,8 @@ interface SequencerRowProps {
     selectionRange?: { start: number, end: number } | null,
     // Automation Props
     automation?: { [param: string]: (number | null)[] },
+    /** ReBirth rest steps (`PartSequence.rests`): drawn on the empty steps that have one. */
+    rests?: (RestStep | null)[],
     viewMode?: 'notes' | 'automation',
     automationParam?: string,
     onAutomationChange?: (k: TrackKey, i: number, val: number) => void,
@@ -48,7 +50,7 @@ interface SequencerRowProps {
 
 export const SequencerRow = memo(forwardRef<SequencerRowHandle, SequencerRowProps>((props, ref) => {
     const { rowKey, label, rowIndex, steps, isSelected, activeSlot, trackSlots, onToggle, onRightMouseDown, onEditLength, onSelectRow, onSelectSlot, onSelectionStart, onSelectionEnter, selectionRange,
-        automation, viewMode, automationParam, onAutomationChange, alignment,
+        automation, rests, viewMode, automationParam, onAutomationChange, alignment,
         focusedCell, onStepRef, onStepGridKeyDown,
         columns = NUM_STEPS, loopLength = columns, stepsPerBeat = 4, stepsPerBar = 16 } = props;
     const { rowPitch, stepScaleY, labelScale } = useContext(SequencerLayoutContext);
@@ -144,7 +146,7 @@ export const SequencerRow = memo(forwardRef<SequencerRowHandle, SequencerRowProp
                 if (skipCount > 0) { skipCount--; continue; }
                 const stepData = steps[i];
                 const length = stepData?.length || 1;
-                stepsArray.push(<SvgStep key={i} stepIndex={i} active={!!stepData} note={stepData ? stepData.note : null} length={length} isSlide={!!stepData?.slide} refsArray={stepRefs} rowLabel={label} rowKey={rowKey} onToggle={onToggle} onRightMouseDown={onRightMouseDown} onEditLength={onEditLength} onSelectionStart={onSelectionStart} onSelectionEnter={onSelectionEnter} isRangeSelected={false} reverse={stepData?.reverse} beatSize={stepsPerBeat} outOfLoop={i >= loopLength} {...stepGridProps(i)} />);
+                stepsArray.push(<SvgStep key={i} stepIndex={i} active={!!stepData} note={stepData ? stepData.note : null} length={length} isSlide={!!stepData?.slide} refsArray={stepRefs} rowLabel={label} rowKey={rowKey} onToggle={onToggle} onRightMouseDown={onRightMouseDown} onEditLength={onEditLength} onSelectionStart={onSelectionStart} onSelectionEnter={onSelectionEnter} isRangeSelected={false} restNote={stepData ? null : rests?.[i]?.note ?? null} reverse={stepData?.reverse} beatSize={stepsPerBeat} outOfLoop={i >= loopLength} {...stepGridProps(i)} />);
                 if (stepData && length > 1) { skipCount = length - 1; }
             }
         } else {
@@ -172,12 +174,12 @@ export const SequencerRow = memo(forwardRef<SequencerRowHandle, SequencerRowProp
                         phonemeLabel = alignment.phonemes[sliceIdx].phoneme;
                     }
                 }
-                stepsArray.push(<SvgStep key={i} stepIndex={i} active={!!stepData} note={stepData ? stepData.note : null} length={length} isSlide={!!stepData?.slide} refsArray={stepRefs} rowLabel={label} rowKey={rowKey} onToggle={onToggle} onRightMouseDown={onRightMouseDown} onEditLength={onEditLength} onSelectionStart={onSelectionStart} onSelectionEnter={onSelectionEnter} isRangeSelected={isRangeSelected} phonemeLabel={phonemeLabel} retrigger={stepData?.retrigger} reverse={stepData?.reverse} beatSize={stepsPerBeat} outOfLoop={i >= loopLength} {...stepGridProps(i)} />);
+                stepsArray.push(<SvgStep key={i} stepIndex={i} active={!!stepData} note={stepData ? stepData.note : null} length={length} isSlide={!!stepData?.slide} refsArray={stepRefs} rowLabel={label} rowKey={rowKey} onToggle={onToggle} onRightMouseDown={onRightMouseDown} onEditLength={onEditLength} onSelectionStart={onSelectionStart} onSelectionEnter={onSelectionEnter} isRangeSelected={isRangeSelected} phonemeLabel={phonemeLabel} restNote={stepData ? null : rests?.[i]?.note ?? null} retrigger={stepData?.retrigger} reverse={stepData?.reverse} beatSize={stepsPerBeat} outOfLoop={i >= loopLength} {...stepGridProps(i)} />);
                 if (stepData && length > 1) { skipCount = length - 1; }
             }
         }
         return stepsArray;
-    }, [viewMode, isSelected, onAutomationChange, automationParam, automation, steps, label, rowKey, onToggle, onRightMouseDown, onEditLength, onSelectionStart, onSelectionEnter, selectionRange, alignment, stepGridProps, columns, loopLength, stepsPerBeat]);
+    }, [viewMode, isSelected, onAutomationChange, automationParam, automation, rests, steps, label, rowKey, onToggle, onRightMouseDown, onEditLength, onSelectionStart, onSelectionEnter, selectionRange, alignment, stepGridProps, columns, loopLength, stepsPerBeat]);
 
 
     const handleRowClick = useCallback(() => onSelectRow(rowKey), [onSelectRow, rowKey]);
