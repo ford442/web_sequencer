@@ -20,9 +20,8 @@ part's instrument from one note of that voice ([XM export](#xm-export) below).
 
 Open gaps: a stem part falls back to the generic per-hit synth, and says so in
 the export report, when the engine cannot play what the part uses (a note FX
-chain on any voice; rests and note lengths on every voice but openrb-338; see
-below), and every non-openrb voice renders on a soft engine with no VCA decay;
-the stem is bit-exact with live only for openrb-338 at 44.1 kHz; and the owner
+chain on any voice, microtiming, ratchets; see below; rests and note lengths
+render on every voice since #1773); the stem is bit-exact with live only for openrb-338 at 44.1 kHz; and the owner
 listening check below is still to do.
 
 openrb-338 is a bit-exact reimplementation
@@ -156,11 +155,12 @@ a gain, and the song's automation lanes reach the voice as `paramSteps`.
 The pattern gained three fields for this (`Offline303Step.rest`, `.gate`,
 `Offline303PatternData.exactStepTiming`), and a fourth for ReBirth's rest step
 (`Offline303Step.rebirthRest`, [divergence 2](#divergences-from-rebirth)), which
-only openrb-338 plays. openrb-338 is the only voice that honours rests and note
-lengths, because its event script is frame-addressed
-and the module has a real amplitude gate; every other engine throws on them
-rather than sustain a note (the soft Open303 engine has no VCA decay, so a held
-step drones). Exact step timing places step *i* at `round(i · step · rate)`
+only openrb-338 plays. openrb-338 plays rests and note lengths through its
+frame-addressed event script and real amplitude gate. Every other engine plays
+them as its live voice does: a rest sends nothing and the note rings on through
+its VCA decay, a note length is inaudible, and a slide retriggers, because the
+live voices release the held note before the next one (#1773,
+[303-render-vs-live.md](303-render-vs-live.md)). Exact step timing places step *i* at `round(i · step · rate)`
 instead of `i · round(step · rate)`, which drifted 5.8 ms over 512 steps at
 120 BPM / 44.1 kHz; the freeze path's grid is unchanged.
 
@@ -169,8 +169,7 @@ A part keeps the generic render, and `StemExportReport.voices303` (and
 dialog) says why, when it uses what its engine cannot play: any active note FX
 chain, a filter type / filter source / distortion source other than the
 defaults (the 303 voice has none of those stages), microtiming or ratchets,
-a note still held when the next plain note starts, and, on every voice but
-openrb-338, a rest or a note length. A render that throws or returns
+and, on openrb-338, a note still held when the next plain note starts. A render that throws or returns
 non-finite samples falls back the same way; the rest of the export continues,
 and an abort still aborts. `jc303` offline is Stock Open303's coefficients
 (`resolveOffline303Model`), and a missing openrb-338 module is Stock Open303,

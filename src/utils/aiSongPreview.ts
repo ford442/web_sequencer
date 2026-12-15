@@ -16,7 +16,7 @@ import {
     type AIImportErrorDetails,
     type AISongData,
 } from '../importers/ai-song';
-import type { Pattern, PartSequence, SavedSongData, SynthParams } from '../types';
+import type { Bass2Params, Pattern, PartSequence, SavedSongData, SynthParams } from '../types';
 import {
     bass2ToSynthParams,
     renderDrumPattern,
@@ -40,6 +40,8 @@ import { pcfFilterToPcfSettings } from '../importers/rbs/applyImportedEngineStat
 import type { Open303LaneTarget } from '../audio/automation/laneResolver';
 import { NUM_STEPS } from '../constants';
 import { primaryAITracks } from '../importers/ai-song/songBlock';
+import { createStem303Renderer, mergeRoutedAutomation, type Stem303Track } from './stemExport303';
+import type { Stem303PartReport } from './stemExportTypes';
 
 /** Steps in one bar of the 32-step (two-bar) pattern grid. */
 export const STEPS_PER_BAR = 16;
@@ -74,6 +76,11 @@ export interface AISongPreviewResult {
     graph: OfflineGraphReport;
     /** Song automation lanes the preview plays, and the ones it cannot (#1384). */
     automation: OfflineAutomationReport;
+    /**
+     * How each 303 part was voiced: through its selected voice, as the stem
+     * export renders it (`stemExport303.ts`), or the generic synth and why.
+     */
+    voices303: Stem303PartReport[];
 }
 
 export interface AISongPreviewOptions {
@@ -215,17 +222,27 @@ export async function renderSongPreview(
     const source = (track: 'partA' | 'partB' | 'bass2' | 'kick' | 'snare' | 'closedHat' | 'openHat') =>
         takeSteps(timeline ? timeline.sequences[track] : pattern[track], steps);
 
-    const synthTracks: Array<{ slot: Open303LaneTarget; sequence: PartSequence; params: SynthParams; waveform: string }> = [
-        { slot: 'synthA', sequence: source('partA'), params: song.params.synthA, waveform: song.params.synthA.waveform },
-        { slot: 'synthB', sequence: source('partB'), params: song.params.synthB, waveform: song.params.synthB.waveform },
+    const synthTracks: Array<{
+        slot: Open303LaneTarget;
+        track: Stem303Track;
+        sequence: PartSequence;
+        params: SynthParams;
+        /** What the 303 route reads: the part's own params (BASS 2's are not SynthParams). */
+        part: SynthParams | Bass2Params;
+        waveform: string;
+    }> = [
+        { slot: 'synthA', track: 'partA', sequence: source('partA'), params: song.params.synthA, part: song.params.synthA, waveform: song.params.synthA.waveform },
+        { slot: 'synthB', track: 'partB', sequence: source('partB'), params: song.params.synthB, part: song.params.synthB, waveform: song.params.synthB.waveform },
     ];
     // bass2 is optional on a saved song: a preview of a song without it plays
     // the other tracks rather than failing.
     if (song.params.bass2) {
         synthTracks.push({
             slot: 'bass2',
+            track: 'bass2',
             sequence: source('bass2'),
             params: bass2ToSynthParams(song.params.bass2),
+            part: song.params.bass2,
             waveform: song.params.bass2.waveform,
         });
     }
@@ -241,16 +258,32 @@ export async function renderSongPreview(
         { masterPcf: true },
     );
 
+    // 303 parts sound through their selected voice, exactly as the stem / WAV
+    // export renders them (#1773); anything else keeps the generic synth.
+    const stem303 = createStem303Renderer({
+        tempo,
+        sampleRate,
+        signal: options.signal,
+        lanes: song.automationLanes ?? [],
+        laneTimeline,
+    });
     for (const track of synthTracks) {
         await renderTrack(track.slot, track.sequence, () =>
-            renderSynthPattern(track.params, {
-                ...renderOpts,
+            stem303.render({
+                track: track.track,
+                params: track.part,
                 sequence: track.sequence,
-                sampleRate,
-                automation: automation.byTarget[track.slot],
+                noteFxActive: false, // the preview plays no note FX
+                generic: () => renderSynthPattern(track.params, {
+                    ...renderOpts,
+                    sequence: track.sequence,
+                    sampleRate,
+                    automation: automation.byTarget[track.slot],
+                }),
             }),
         );
     }
+    automation.report = mergeRoutedAutomation(automation.report, stem303.automation);
 
     const drumTracks = ['kick', 'snare', 'closedHat', 'openHat'] as const;
     for (const drum of drumTracks) {
@@ -304,6 +337,7 @@ export async function renderSongPreview(
         slots,
         graph: bounced.report,
         automation: automationReport,
+        voices303: stem303.reports,
     };
 }
 

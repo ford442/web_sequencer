@@ -9,7 +9,7 @@
  *
  * The 303 offline engines are not a drop-in for the generic path, so each part
  * is checked first: if the engine that would sound cannot play something the
- * part uses — rests, note lengths, a note FX chain, a filter / distortion
+ * part uses — a note FX chain, microtiming, ratchets, a filter / distortion
  * source the 303 has no stage for — the part keeps today's path and says why
  * (`Stem303PartReport`). A render that fails does the same. Nothing is dropped
  * quietly, and nothing here can end the export.
@@ -17,7 +17,13 @@
  * Notes and knobs follow what `playSynth` + `Open303Manager` hand the live
  * voice: TUNE transposes, the cutoff / resonance knobs are `Hz / 8000` and
  * `Q / 20`, velocity is `round(v × 127)` with an accent above 100, a slid-into
- * note has no gate of its own.
+ * note has no gate of its own. Rests and note lengths render on every engine
+ * (#1773): the grid engines play them as their live voices do (a rest sends
+ * nothing, every note retriggers; `playGridPattern`), openrb-338 with its own
+ * gate. Every note step re-applies the part's knobs where no lane sets them,
+ * as `apply*Params` does live, and the strip's drive send runs after the
+ * engine (`open303StripDrive.ts`). What still differs from live is listed in
+ * docs/audio-engine/303-render-vs-live.md.
  */
 import type { Bass2Params, PartSequence, SynthParams } from '@/types';
 import {
@@ -25,7 +31,8 @@ import {
     type Offline303PatternData,
     type Offline303Step,
 } from '@/audio/OfflineRenderer';
-import { bufferHasNonFinite, type Offline303Params } from '@/audio/offline/OfflineOpen303Engine';
+import { bufferHasNonFinite, stepStartFrame, type Offline303Params } from '@/audio/offline/OfflineOpen303Engine';
+import { applyOpen303StripDrive } from '@/audio/offline/open303StripDrive';
 import { loadOfflineOpenrb338 } from '@/audio/offline/OfflineOpenrb338Engine';
 import {
     resolveOffline303Automation,
@@ -202,7 +209,12 @@ export function engineHasGate(engine: string): boolean {
 }
 
 interface Capabilities {
-    /** Rests and note lengths: the engine has its own amplitude gate. */
+    /**
+     * The engine has its own amplitude gate (openrb-338): it plays ReBirth
+     * rest steps, and a note still held when the next plain note starts is
+     * not a grid for it. The grid engines play rests and note lengths as
+     * their live voices do instead (`playGridPattern`).
+     */
     gate: boolean;
 }
 
@@ -218,7 +230,7 @@ type PatternPlan =
  * The part's steps as an `Offline303Step` grid, or why the engine cannot play
  * them. `engine` decides whether rests and lengths are expressible at all.
  */
-function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSequence, caps: Capabilities, engine: string): PatternPlan {
+function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSequence, caps: Capabilities): PatternPlan {
     const pitchOffset = getPitchOffsetSemitones(params);
     const steps: Offline303Step[] = [];
     // `Note.length` and the step each note sits at, for the overlap check below.
@@ -228,11 +240,9 @@ function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSeq
         const source = sequence.steps[i];
         const midi = source ? noteToMidi(source.note) : null;
         if (!source || midi === null) {
-            // No note, or a name that does not parse: silent live, so a rest.
-            if (!caps.gate) {
-                return { ok: false, reason: `step ${i + 1} is a rest, and the offline ${engine} engine has no amplitude gate (a rest would sustain)` };
-            }
-            steps.push(rebirthRestStep(track, sequence, i, pitchOffset) ?? { note: 0, rest: true });
+            // No note, or a name that does not parse: nothing reaches the voice
+            // live, so a rest. A ReBirth rest step reaches the openrb voice only.
+            steps.push((caps.gate ? rebirthRestStep(track, sequence, i, pitchOffset) : null) ?? { note: 0, rest: true });
             continue;
         }
         if (source.microtiming !== undefined && source.microtiming !== 0) {
@@ -245,9 +255,6 @@ function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSeq
         if (!(length > 0) || !Number.isFinite(length)) {
             return { ok: false, reason: `step ${i + 1} has a note length of ${String(length)}` };
         }
-        if (length !== 1 && !caps.gate) {
-            return { ok: false, reason: `step ${i + 1} has a note length of ${length} steps, and the offline ${engine} engine has no amplitude gate` };
-        }
         const slide = source.slide === true && playedAny;
         // BASS 2 never sends a step velocity to the voice (`bass2NoteParamsFor`), so it plays every note at playSynth's default.
         const velocity = Math.round((track === 'bass2' ? PLAYSYNTH_DEFAULT_VELOCITY : source.velocity ?? PLAYSYNTH_DEFAULT_VELOCITY) * MIDI_VELOCITY_SCALE);
@@ -258,9 +265,11 @@ function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSeq
         played.push({ index: i, length, slide });
         playedAny = true;
     }
-    // A note that is still sounding when the next plain note starts would be
-    // closed by it live, and its own gate close would arrive later: not a grid.
-    for (let n = 0; n + 1 < played.length; n++) {
+    // openrb-338: a note that is still sounding when the next plain note starts
+    // would be closed by it live, and its own gate close would arrive later:
+    // not a grid. The grid engines' live voices release it at that note-on and
+    // drop the stale note-off (MonoNoteEngine), which is what they render.
+    for (let n = 0; caps.gate && n + 1 < played.length; n++) {
         const a = played[n];
         const b = played[n + 1];
         if (!a.slide && !b.slide && a.index + a.length > b.index) {
@@ -286,6 +295,78 @@ function rebirthRestStep(track: Stem303Track, sequence: PartSequence, index: num
     const step: Offline303Step = { note: transposeMidi(midi, pitchOffset), velocity, rest: true, rebirthRest: true, gate: rest.length };
     if (rest.slide === true) step.slide = true;
     return step;
+}
+
+/**
+ * The knobs `Open303Manager.apply*Params` re-sends with every note:
+ * `applyLead303Params` / `applyBass1Params` for SYNTH A / B (`playSynth`), the
+ * step handler's `applyBass2Params` for BASS 2, which also sends accent and
+ * env mod. Waveform is fixed per part here, so it is left out.
+ */
+export function knobFieldsFor(track: Stem303Track): ReadonlyArray<keyof Offline303Params> {
+    return track === 'bass2'
+        ? ['cutoff', 'resonance', 'decay', 'accent', 'envMod', 'volume']
+        : ['cutoff', 'resonance', 'decay', 'volume'];
+}
+
+/**
+ * Lane values per step, plus the knob value on every note step whose lanes
+ * leave a re-sent knob unset — what the live voice gets: the scheduler sends a
+ * lane's value on each step it covers, and each note re-applies the part's
+ * knobs (a lane value on that step lands on the step's frame, after them).
+ * Without this, a lane that stops (a pattern-scoped lane in song mode, a clip
+ * that ends) would hold its last value offline where live returns to the knob.
+ * Undefined when no lane plays.
+ */
+export function knobsOnNoteSteps(
+    steps: readonly Offline303Step[],
+    laneSteps: ReadonlyArray<Partial<Offline303Params> | undefined> | undefined,
+    knobs: Partial<Offline303Params>,
+    fields: ReadonlyArray<keyof Offline303Params>,
+): Array<Partial<Offline303Params> | undefined> | undefined {
+    if (!laneSteps) return undefined;
+    const current: Partial<Offline303Params> = { ...knobs };
+    return steps.map((step, i) => {
+        const lane = laneSteps[i];
+        let out: Partial<Offline303Params> | undefined;
+        if (!step.rest) {
+            for (const field of fields) {
+                if (lane?.[field] !== undefined || knobs[field] === undefined) continue;
+                if (current[field] !== knobs[field]) (out ??= {})[field] = knobs[field];
+            }
+        }
+        if (lane) out = { ...out, ...lane };
+        if (out) Object.assign(current, out);
+        return out;
+    });
+}
+
+/**
+ * The strip's drive send per step, as changes: on a step a drive lane covers,
+ * the lane (the scheduler sends it on every step); on any other note step,
+ * the step's own drive, else the part's DRIVE knob (`playSynth`:
+ * `noteParams.drive ?? params.drive || 0`, sent with every note); a rest step
+ * keeps what was set.
+ */
+export function stripDriveChanges(
+    steps: readonly Offline303Step[],
+    sequence: PartSequence,
+    params: Part303Params,
+    laneDrive: ReadonlyArray<number | undefined> | undefined,
+): Array<{ step: number; amount: number }> {
+    const knob = clamp(params.drive || 0, 0, 1);
+    const changes: Array<{ step: number; amount: number }> = [];
+    let current = 0; // the patch's wet gain until the first note sets it
+    for (let i = 0; i < steps.length; i++) {
+        const lane = laneDrive?.[i];
+        let next: number | undefined;
+        if (lane !== undefined) next = lane;
+        else if (!steps[i].rest) next = clamp(sequence.steps[i]?.drive ?? knob, 0, 1);
+        if (next === undefined || next === current) continue;
+        changes.push({ step: i, amount: next });
+        current = next;
+    }
+    return changes;
 }
 
 /** Mono samples as the stereo buffer every stem is. */
@@ -342,23 +423,29 @@ export function createStem303Renderer(options: Stem303Options): Stem303Renderer 
 
         const { engine, notes, degraded } = await resolve303OfflineEngine(voiceFields, sampleRate);
 
-        const plan = planSteps(track, params, sequence, capabilitiesOf(engine), engine);
+        const plan = planSteps(track, params, sequence, capabilitiesOf(engine));
         if (!plan.ok) return fallBack(plan.reason);
 
         const target = LANE_TARGET[track];
-        const lanes303 = resolveOffline303Automation(options.lanes, options.laneTimeline, target);
+        const lanes303 = resolveOffline303Automation(options.lanes, options.laneTimeline, target, { stripDrive: true });
+        const knobs = part303OfflineParams(track, params);
+        const paramSteps = knobsOnNoteSteps(plan.steps, lanes303.paramSteps, knobs, knobFieldsFor(track));
+        const stepDurationSec = stepDurationSeconds(tempo);
         const pattern: Offline303PatternData = {
             steps: plan.steps,
             tempo,
-            stepDurationSec: stepDurationSeconds(tempo),
+            stepDurationSec,
             exactStepTiming: true,
-            params: part303OfflineParams(track, params),
-            ...(lanes303.paramSteps ? { paramSteps: lanes303.paramSteps } : {}),
+            params: knobs,
+            ...(paramSteps ? { paramSteps } : {}),
         };
 
         try {
             const rendered = await render303FreezeOffline(voiceFields, pattern, { sampleRate });
             throwIfAborted(signal);
+            const drive = stripDriveChanges(plan.steps, sequence, params, lanes303.driveSteps)
+                .map(({ step, amount }) => ({ frame: stepStartFrame(step, stepDurationSec, sampleRate, true), amount }));
+            applyOpen303StripDrive(rendered.buffer, drive);
             if (bufferHasNonFinite(rendered.buffer)) throw new Error('non-finite samples in the render');
             automation.set(target, lanes303.report);
             reports.push({ track, voice, route: '303-offline', renderedBy: engine, degraded, notes });

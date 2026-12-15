@@ -1,7 +1,9 @@
 /**
- * The pattern model the stem export extends (rest / gate / exact step timing):
- * only an engine with its own amplitude gate may be handed a rest or a gate —
- * the others refuse it rather than sustain a note — and the grid timing the
+ * The pattern model the stem export extends (rest / gate / slide / exact step
+ * timing). The grid engines play a pattern the way their live voices do behind
+ * the native MonoNoteEngine (#1773): every note-on releases the held note first,
+ * so nothing glides; a rest sends nothing, so the previous note decays on; a
+ * note-off only closes a gate no later note-on reads. And the grid timing the
  * freeze path has always used is unchanged unless a pattern asks for exact.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,13 +14,13 @@ vi.mock('../../../engines/WebGpu303Engine', async (importOriginal) => {
   return { ...actual, renderGpuHighFid303: gpuRender };
 });
 import {
-  assertGridPattern,
+  OfflineOpen303Engine,
   patternUsesRestOrGate,
   renderOffline303Pattern,
   stepStartFrame,
   type Offline303PatternData,
 } from '../OfflineOpen303Engine';
-import { renderOfflineHighFid303Pattern } from '../OfflineHighFid303Engine';
+import { OfflineHighFid303Engine, renderOfflineHighFid303Pattern } from '../OfflineHighFid303Engine';
 import { render303OfflineWithMeta } from '../../OfflineRenderer';
 
 const SR = 44100;
@@ -53,23 +55,92 @@ describe('stepStartFrame', () => {
   });
 });
 
-describe('assertGridPattern', () => {
-  it('accepts a plain grid and rejects a rest or a gate, naming the engine', () => {
+describe('patternUsesRestOrGate', () => {
+  it('flags a rest or a gate step', () => {
     expect(patternUsesRestOrGate(BASE)).toBe(false);
     expect(patternUsesRestOrGate(WITH_REST)).toBe(true);
     expect(patternUsesRestOrGate(WITH_GATE)).toBe(true);
-    expect(() => assertGridPattern(BASE, 'test engine')).not.toThrow();
-    expect(() => assertGridPattern(WITH_REST, 'test engine')).toThrow(/test engine cannot render rest or gate steps.*no amplitude gate/);
-    expect(() => assertGridPattern(WITH_GATE, 'test engine')).toThrow(/rest or gate/);
   });
 });
 
-describe('the engines without an amplitude gate refuse rests and gates', () => {
-  it('Open303 family, highfid-cpu and every model id through render303Offline', async () => {
-    expect(() => renderOffline303Pattern('stock-open303', WITH_REST, { sampleRate: SR })).toThrow(/rest or gate/);
-    expect(() => renderOfflineHighFid303Pattern(WITH_GATE, { sampleRate: SR })).toThrow(/rest or gate/);
-    for (const model of ['stock-open303', 'jc303', 'rebirth-2.0', 'highfid-cpu', 'live-highfid', 'gpu-highfid'] as const) {
-      await expect(render303OfflineWithMeta(model, WITH_REST, { sync: true, sampleRate: SR })).rejects.toThrow(/rest or gate/);
+const STEP = 5513; // round(0.125 * 44100), the freeze grid
+
+/** What the live voice gets for `notes` (null = rest): a released note before every note-on, nothing on a rest. */
+function liveReference(engine: OfflineOpen303Engine | OfflineHighFid303Engine, notes: Array<number | null>): Float32Array {
+  const out = new Float32Array(notes.length * STEP);
+  const block = new Float32Array(128);
+  let held = -1;
+  let write = 0;
+  for (const note of notes) {
+    if (note !== null) {
+      if (held >= 0) engine.noteOff(held);
+      engine.noteOn(note, 90);
+      held = note;
+    }
+    for (let left = STEP; left > 0; ) {
+      const n = Math.min(128, left);
+      engine.process(block, n);
+      out.set(block.subarray(0, n), write);
+      write += n;
+      left -= n;
+    }
+  }
+  return out;
+}
+
+const ENGINES = [
+  {
+    id: 'stock-open303',
+    render: (p: Offline303PatternData) => renderOffline303Pattern('stock-open303', p, { sampleRate: SR }),
+    fresh: () => new OfflineOpen303Engine(SR, 'stock-open303', BASE.params),
+  },
+  {
+    id: 'highfid-cpu',
+    render: (p: Offline303PatternData) => renderOfflineHighFid303Pattern(p, { sampleRate: SR }),
+    fresh: () => new OfflineHighFid303Engine(SR, BASE.params),
+  },
+] as const;
+
+describe('the grid engines play steps as their live voices do', () => {
+  for (const { id, render, fresh } of ENGINES) {
+    it(`${id}: a rest sends nothing, so the note before it decays on through it`, () => {
+      const out = render(WITH_REST);
+      expect(Array.from(out)).toEqual(Array.from(liveReference(fresh(), [36, null, 40, 43])));
+      // Not silence, and not a new note: the step differs from a played one.
+      const restStep = out.subarray(STEP, 2 * STEP);
+      expect(restStep.some((x) => x !== 0)).toBe(true);
+      expect(Array.from(restStep)).not.toEqual(Array.from(render(BASE).subarray(STEP, 2 * STEP)));
+    });
+
+    it(`${id}: a note's gate is inaudible (its note-off only closes a gate no later note-on reads)`, () => {
+      expect(Array.from(render(WITH_GATE))).toEqual(Array.from(render(BASE)));
+    });
+
+    it(`${id}: a slide step retriggers — the live MonoNoteEngine releases the held note first`, () => {
+      const slid: Offline303PatternData = { ...BASE, steps: BASE.steps.map((s, i) => (i % 2 ? { ...s, slide: true } : s)) };
+      expect(Array.from(render(slid))).toEqual(Array.from(render(BASE)));
+      expect(Array.from(render(BASE))).toEqual(Array.from(liveReference(fresh(), [36, 38, 40, 43])));
+    });
+
+    it(`${id}: a ReBirth rest step is a plain rest (live, rest records reach the openrb voice only)`, () => {
+      const rebirth: Offline303PatternData = {
+        ...BASE,
+        steps: [{ note: 36 }, { note: 41, velocity: 127, rest: true, rebirthRest: true, gate: 0.5 }, { note: 40 }, { note: 43 }],
+      };
+      expect(Array.from(render(rebirth))).toEqual(Array.from(render(WITH_REST)));
+    });
+  }
+
+  it('every model id renders rests through render303Offline, and gpu-highfid takes them to the CPU engine', async () => {
+    vi.stubGlobal('Worker', undefined);
+    try {
+      for (const model of ['stock-open303', 'jc303', 'rebirth-2.0', 'highfid-cpu', 'live-highfid', 'gpu-highfid'] as const) {
+        const meta = await render303OfflineWithMeta(model, WITH_REST, { sampleRate: SR });
+        expect(meta.buffer.length).toBe(4 * STEP);
+      }
+      expect(gpuRender).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

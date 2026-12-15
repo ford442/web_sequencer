@@ -59,6 +59,7 @@ vi.mock('../../audio/OfflineRenderer', async (importOriginal) => {
 import { exportStemsToZip, renderStemFiles, type StemExportInput, type StemExportReport } from '../stemExport';
 import { renderOffline303Pattern, type Offline303PatternData } from '../../audio/offline/OfflineOpen303Engine';
 import { render303Offline } from '../../audio/OfflineRenderer';
+import { applyOpen303StripDrive } from '../../audio/offline/open303StripDrive';
 import { resetOfflineOpenrb338 } from '../../audio/offline/OfflineOpenrb338Engine';
 import { OPENRB338_V2_MODEL_ID } from '../../audio-worklets/openrb338';
 
@@ -279,28 +280,13 @@ describe('a part the 303 engine cannot play keeps the generic synth, and says wh
         return report.voices303;
     };
 
-    it('a rest on an engine with no amplitude gate (every non-openrb voice)', async () => {
-        setTimeline({ partB: { steps: grid().steps.map((s, i) => (i === 2 ? null : s)) } });
-        const i = input({}, { synthB: synth({ model303: 'stock-open303' }) });
-        const rows = await reasonOf(i);
-
-        expect(render303).not.toHaveBeenCalled();
-        expect(rows).toEqual([expect.objectContaining({
-            track: 'partB', voice: 'stock-open303', route: 'generic-synth', renderedBy: 'generic-synth', degraded: true,
-            notes: [expect.stringMatching(/step 3 is a rest.*no amplitude gate/)],
-        })]);
-        // The call is exactly the one the export always made.
-        expect(genericCallFor('partB')![0]).toBe(i.params.synthB);
-    });
-
-    it('a note length on an engine with no amplitude gate', async () => {
-        setTimeline({ partB: grid((i) => (i === 4 ? { length: 2 } : {})) });
-        const rows = await reasonOf(input({}, { synthB: synth({ model303: 'jc303' }) }));
-        expect(rows[0].notes[0]).toMatch(/step 5 has a note length of 2 steps/);
-        expect(rows[0].route).toBe('generic-synth');
-    });
-
     it('microtiming and ratchets, which a step grid cannot place', async () => {
+        // The call is exactly the one the export always made.
+        setTimeline({ partB: grid((i) => (i === 0 ? { microtiming: 0.25 } : {})) });
+        const i = input({}, { synthB: synth({ model303: 'stock-open303' }) });
+        await reasonOf(i);
+        expect(genericCallFor('partB')![0]).toBe(i.params.synthB);
+
         setTimeline({ partA: grid((i) => (i === 0 ? { microtiming: 0.25 } : {})), partB: grid((i) => (i === 6 ? { retrigger: 3 } : {})) });
         const rows = await reasonOf(input({}, { synthA: synth({ model303: 'stock-open303' }), synthB: synth({ model303: OPENRB338_V2_MODEL_ID }) }));
         expect(rows.map((r) => r.notes[0])).toEqual([
@@ -361,6 +347,40 @@ describe('a part the 303 engine cannot play keeps the generic synth, and says wh
     });
 });
 
+describe('the grid engines play rests and note lengths as their live voices do (#1773)', () => {
+    it('a rest is a rest step: nothing reaches the voice, the note before it decays on', async () => {
+        setTimeline({ partB: { steps: grid().steps.map((s, i) => (i === 2 ? null : s)) } });
+        const { report } = await exportWith(input({}, { synthB: synth({ model303: 'stock-open303' }) }));
+        expect(patternOf().steps[2]).toEqual({ note: 0, rest: true });
+        expect(report.voices303).toEqual([expect.objectContaining({
+            track: 'partB', voice: 'stock-open303', route: '303-offline', renderedBy: 'stock-open303', degraded: false,
+        })]);
+    });
+
+    it('a note length travels as the step\'s gate, on every voice', async () => {
+        for (const model303 of ['jc303', 'rebirth-2.0', 'highfid-cpu', 'live-highfid'] as const) {
+            render303.mockClear();
+            setTimeline({ partB: grid((i) => (i === 4 ? { length: 2 } : {})) });
+            const { report } = await exportWith(input({}, { synthB: synth({ model303 }) }));
+            expect(patternOf().steps[4]).toMatchObject({ gate: 2 });
+            expect(report.voices303[0].route).toBe('303-offline');
+        }
+    });
+
+    it('a note still held when the next note starts is released by it, as live (MonoNoteEngine)', async () => {
+        setTimeline({ partB: grid((i) => (i === 4 ? { length: 3 } : {})) });
+        const { report } = await exportWith(input({}, { synthB: synth({ model303: 'stock-open303' }) }));
+        expect(report.voices303[0].route).toBe('303-offline');
+    });
+
+    it('a ReBirth rest step (RBS import) is a plain rest: live, its records reach the openrb voice only', async () => {
+        const steps = grid().steps.map((s, i) => (i === 2 ? null : s));
+        setTimeline({ partB: { steps, rests: steps.map((_, i) => (i === 2 ? { note: 'F2', velocity: 1, length: 0.5 } : null)) } });
+        await exportWith(input({}, { synthB: synth({ model303: 'stock-open303' }) }));
+        expect(patternOf().steps[2]).toEqual({ note: 0, rest: true });
+    });
+});
+
 describe('openrb-338 parts have the gate the grid engines lack', () => {
     it('renders rests and note lengths through the module (rest steps, gates)', async () => {
         const steps = grid((i) => (i === 4 ? { length: 2 } : {})).steps.map((s, i) => (i === 2 || i === 5 ? null : s));
@@ -406,12 +426,12 @@ describe('openrb-338 parts have the gate the grid engines lack', () => {
         });
     });
 
-    it('…and then has no gate either: rests fall back to the generic synth', async () => {
+    it('…and then plays rests as Stock Open303 does live: a plain rest, no ReBirth rest note', async () => {
         openrbLoader.mockResolvedValue({ reason: 'not bundled' });
         setTimeline({ partB: { steps: grid().steps.map((s, i) => (i === 2 ? null : s)) } });
         const { report } = await exportWith(input({}, { synthB: synth({ model303: OPENRB338_V2_MODEL_ID }) }));
-        expect(render303).not.toHaveBeenCalled();
-        expect(report.voices303[0]).toMatchObject({ route: 'generic-synth' });
+        expect(patternOf().steps[2]).toEqual({ note: 0, rest: true });
+        expect(report.voices303[0]).toMatchObject({ route: '303-offline', renderedBy: 'stock-open303', degraded: true });
     });
 
     it('notes that openrb-338 is resampled off 44.1 kHz', async () => {
@@ -483,14 +503,13 @@ describe('what the export already honoured still is', () => {
         expect(pattern.paramSteps![0]).toEqual({ cutoff: 0 });
         expect(pattern.paramSteps![15]).toEqual({ cutoff: 1 });
         // The routed part's rows come from the 303 resolver; the generic one's (SYNTH A, not a 303 here) stay.
-        expect(report.automation.applied).toEqual(['synthA.filterCutoff', 'synthB.filterCutoff']);
-        expect(report.automation.notRendered).toEqual([
-            { lane: 'synthB.drive', reason: expect.stringMatching(/no drive stage/) as unknown },
-        ]);
+        // The drive lane plays through the strip's drive send after the engine.
+        expect(report.automation.applied).toEqual(['synthA.filterCutoff', 'synthB.drive', 'synthB.filterCutoff']);
+        expect(report.automation.notRendered).toEqual([]);
     });
 
     it('lane automation on a part that fell back is the pattern renderer\'s, as before', async () => {
-        setTimeline({ partB: { steps: grid().steps.map((s, i) => (i === 2 ? null : s)) } });
+        setTimeline({ partB: grid((i) => (i === 2 ? { microtiming: 0.1 } : {})) });
         const { report } = await exportWith(input({ automationLanes: [lane({})] }));
         expect(render303).not.toHaveBeenCalled();
         expect(genericCallFor('partB')![1].automation?.filterCutoff).toHaveLength(STEPS);
@@ -573,6 +592,28 @@ describe.each([44100, 48000])('with the real Open303-family engine at %i Hz', (s
         }, { sampleRate });
         expect(expected.length).toBe(Math.round(STEPS * 0.125 * sampleRate));
         expect(Math.max(...expected.map(Math.abs))).toBeGreaterThan(0.01);
+        expect(Array.from(stem.getChannelData(0).subarray(0, expected.length))).toEqual(Array.from(expected));
+        expect(Array.from(stem.getChannelData(1).subarray(0, expected.length))).toEqual(Array.from(expected));
+    });
+
+    it('rests, a slide and the DRIVE knob: the render of what the live voice gets, through the strip\'s drive send', async () => {
+        const steps = grid((i) => (i === 5 ? { slide: true } : i === 9 ? { length: 2 } : {})).steps
+            .map((s, i) => (i === 2 || i === 3 || i === 12 ? null : s));
+        setTimeline({ partB: { steps } });
+        const { report } = await renderStemFiles(input({}, { synthB: synth({ model303: 'stock-open303', drive: 0.3 }) }), { ...OPTIONS, sampleRate });
+        expect(report.voices303).toEqual([expect.objectContaining({ route: '303-offline', renderedBy: 'stock-open303' })]);
+        const stem = audioBufferToWav.mock.calls[1][0] as AudioBuffer;
+        const expected = renderOffline303Pattern('stock-open303', {
+            tempo: 120, stepDurationSec: 0.125, exactStepTiming: true,
+            params: { waveform: 0, cutoff: 0.35, resonance: 0.4, decay: 0.4, accent: 0.78, envMod: 0, volume: 0.9 },
+            steps: steps.map((s, i) => (s === null
+                ? { note: 0, rest: true }
+                : { note: [36, 36, 39, 43][i % 4], velocity: 114, ...(i === 5 ? { slide: true } : {}), ...(i === 9 ? { gate: 2 } : {}) })),
+        }, { sampleRate });
+        applyOpen303StripDrive(expected, [{ frame: 0, amount: 0.3 }]);
+        // The rest steps are the tail of the note before them, not silence.
+        const restStep = expected.subarray(Math.round(2 * 0.125 * sampleRate), Math.round(3 * 0.125 * sampleRate));
+        expect(Math.max(...restStep.map(Math.abs))).toBeGreaterThan(0);
         expect(Array.from(stem.getChannelData(0).subarray(0, expected.length))).toEqual(Array.from(expected));
         expect(Array.from(stem.getChannelData(1).subarray(0, expected.length))).toEqual(Array.from(expected));
     });

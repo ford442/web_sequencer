@@ -2,9 +2,12 @@
  * The AI-song preview bounces the song's automation lanes (#1384).
  *
  * The full fixture's `synthA.filterCutoff` lane rises over bar 1 and falls over
- * bar 2. Live, `AutomationScheduler` plays it into the 303. Offline, the
- * preview renders synthA through the pattern renderer — this test records the
- * cutoff every synthA hit was rendered with and checks it follows the lane.
+ * bar 2. Live, `AutomationScheduler` plays it into the 303. Offline, a 303 part
+ * renders through its offline 303 voice (#1773): the tests record the pattern
+ * that voice was given. A 303 part whose voice render fails (or that the voice
+ * cannot play) falls back to the generic pattern renderer: those tests make the
+ * voice render fail, record the cutoff every synthA hit was rendered with and
+ * check it follows the lane.
  *
  * Unit tests have no real `OfflineAudioContext`, so the stub below records
  * what the renderer schedules instead of producing samples. The spectral
@@ -14,6 +17,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fullSong from '../../../test-fixtures/ai-song/full.json';
 import type { AISongData } from '../../importers/ai-song';
 import { renderAISongPreview, summarizePreviewSkips } from '../aiSongPreview';
+import type { Offline303PatternData } from '../../audio/OfflineRenderer';
+
+/** Every pattern the offline 303 voice was asked to render, in order. */
+let rendered303: Offline303PatternData[] = [];
+/** Make the offline 303 voice throw, so each 303 part falls back to the generic renderer. */
+let fail303 = false;
+vi.mock('../../audio/OfflineRenderer', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../audio/OfflineRenderer')>();
+    return {
+        ...actual,
+        render303FreezeOffline: (_voice: unknown, pattern: Offline303PatternData, options: { sampleRate?: number }) => {
+            rendered303.push(pattern);
+            if (fail303) return Promise.reject(new Error('test: voice render failed'));
+            const frames = Math.ceil(pattern.steps.length * (pattern.stepDurationSec ?? 0.125) * (options.sampleRate ?? 44100));
+            return Promise.resolve({ buffer: new Float32Array(frames), latencyMs: 0, threadCount: 1, oversample: 1, job: {} });
+        },
+    };
+});
 
 vi.mock('../../audio/offline/compileOfflineGraph', () => ({
     bounceBuffersThroughOfflineGraph: (opts: { sampleRate: number }) =>
@@ -96,9 +117,13 @@ const CUTOFF_LANE = (fullSong as unknown as AISongData).automation!.find(
 )!.steps as number[];
 
 describe('AI song preview — automation lanes (#1384)', () => {
+    // Every test outside the "303 parts" block runs with the 303 voice failing:
+    // the generic renderer they check is the fallback route.
     beforeEach(() => {
         hits = [];
         allParams = [];
+        rendered303 = [];
+        fail303 = true;
         track = -1;
         globalThis.OfflineAudioContext = RecordingOfflineContext as unknown as typeof OfflineAudioContext;
         // renderSynthToBuffer checks `instanceof OscillatorNode`; happy-dom has none.
@@ -128,7 +153,7 @@ describe('AI song preview — automation lanes (#1384)', () => {
         });
     });
 
-    it('moves the cutoff inside a held 303 note, one value per step like the live scheduler', async () => {
+    it('moves the cutoff inside a held note, one value per step like the live scheduler', async () => {
         await renderAISongPreview(fullSong as unknown as AISongData, { sampleRatePref: 44100 });
         const synthA = synthAHits();
         // The last note (step 28) is two steps long: steps 28 and 29 both land.
@@ -170,5 +195,43 @@ describe('AI song preview — automation lanes (#1384)', () => {
         await renderAISongPreview(flat, { sampleRatePref: 44100 });
         const synthA = synthAHits();
         expect(new Set(synthA.map((h) => h.cutoff.events[0].value))).toEqual(new Set([2200]));
+    });
+
+    describe('303 parts (#1773)', () => {
+        const song = fullSong as unknown as AISongData;
+        beforeEach(() => { fail303 = false; });
+
+        it('render every 303 part through its offline voice, not the generic synth', async () => {
+            const result = await renderAISongPreview(song, { sampleRatePref: 44100 });
+            expect(synthAHits()).toHaveLength(0);
+            expect(rendered303).toHaveLength(3);
+            expect(result.voices303.map((r) => [r.track, r.route])).toEqual([
+                ['partA', '303-offline'], ['partB', '303-offline'], ['bass2', '303-offline'],
+            ]);
+        });
+
+        it('give SYNTH A the cutoff lane on each note step, rising over bar 1 and falling over bar 2', async () => {
+            await renderAISongPreview(song, { sampleRatePref: 44100 });
+            const synthA = rendered303[0];
+            const cutoffs = STEP_OF_SYNTH_A_NOTE.map((step) => synthA.paramSteps?.[step]?.cutoff);
+            cutoffs.forEach((c) => expect(c).toBeTypeOf('number'));
+            const bar1 = cutoffs.filter((_, i) => STEP_OF_SYNTH_A_NOTE[i] <= 16) as number[];
+            const bar2 = cutoffs.filter((_, i) => STEP_OF_SYNTH_A_NOTE[i] >= 16) as number[];
+            for (let i = 1; i < bar1.length; i++) expect(bar1[i]).toBeGreaterThan(bar1[i - 1]);
+            for (let i = 1; i < bar2.length; i++) expect(bar2[i]).toBeLessThan(bar2[i - 1]);
+        });
+
+        it('play envMod on a 303 part, which the generic renderer cannot', async () => {
+            const withEnvMod: AISongData = {
+                ...song,
+                automation: [
+                    ...song.automation!,
+                    { target: 'synthB', parameter: 'envMod', steps: Array.from({ length: 32 }, (_, i) => i * 4), interpolation: 'linear' },
+                ],
+            };
+            const result = await renderAISongPreview(withEnvMod, { sampleRatePref: 44100 });
+            expect(result.automation.applied).toContain('synthB.envMod');
+            expect(result.automation.notRendered).toEqual([]);
+        });
     });
 });

@@ -72,6 +72,13 @@ interface EngineLayerEdge extends GraphEdgeSpec {
     replaces?: { from: string; to: string };
 }
 
+/**
+ * `makeDistortionCurve` amount of every 303 strip's fixed drive shaper; the
+ * drive knob is the dry / wet crossfade into it (`Open303Manager.setDrive`).
+ * The offline renders apply the same stage (`open303StripDrive.ts`).
+ */
+export const OPEN303_STRIP_DRIVE_CURVE = 100;
+
 const OPEN303_STRIP_DEFAULTS: Record<Open303VoiceId, { label: string; pan: number }> = {
     lead303: { label: '303 Lead', pan: 0 },
     bass1: { label: '303 Bass', pan: -0.2 },
@@ -99,7 +106,7 @@ function open303Strip(voice: Open303VoiceId): { nodes: GraphNodeSpec[]; edges: E
                 label: `${label} Drive`,
                 fixed: true,
                 factory: 'waveShaper',
-                config: { drive: 100, oversample: 'none' },
+                config: { drive: OPEN303_STRIP_DRIVE_CURVE, oversample: 'none' },
             },
             { id: ids.gain, label: `${label} Level`, fixed: true, factory: 'gain', config: { gain: 1 } },
             { id: ids.pan, label: `${label} Pan`, fixed: true, factory: 'stereoPanner', config: { pan } },

@@ -147,10 +147,11 @@ the historical unlimited dry sum (`'dry-exclusive'`). `metadata.json` records
 **303 parts.** SYNTH A / B on a `303-*` waveform and BASS 2 render through the
 offline 303 engines at the export's rate, in the voice `model303` selects
 (`src/utils/stemExport303.ts` → `render303FreezeOffline`), on the exact step
-timeline, with the part's song-automation lanes as `paramSteps`. A part the
-engine cannot play (note FX, a non-default filter / distortion stage, rests or
-note lengths on a voice with no amplitude gate, microtiming, ratchets) or a
-render that fails keeps the generic per-hit synth, and `StemExportReport.voices303`
+timeline, with the part's song-automation lanes as `paramSteps` and its drive
+applied as the live strip's WaveShaper. Every engine plays rests and note lengths
+as its live voice does (#1773). A part the engine cannot play (note FX, a
+non-default filter / distortion stage, microtiming, ratchets) or a render that
+fails keeps the generic per-hit synth, and `StemExportReport.voices303`
 / `metadata.json` → `voices303` records the route, the engine that sounded and
 the reason per part. Details and the per-voice limits:
 [openrb338-voice.md](openrb338-voice.md#stem--wav-export). The XM export's 303
@@ -197,7 +198,10 @@ rests do not fit the format
 
 `renderAISongPreview` (`src/utils/aiSongPreview.ts`) converts the pasted song
 with the normal importer, renders the first N bars of each track, and bounces
-them through the offline graph. Anything it cannot play is a row in the report:
+them through the offline graph. 303 parts (SYNTH A / B on a `303-*` waveform,
+BASS 2) render through the same offline 303 voice as the stems, and
+`AISongPreviewResult.voices303` reports the route per part (#1773). Anything it
+cannot play is a row in the report:
 a sampler bank whose audio is TTS or a URL does not exist until import, so it is
 listed as skipped rather than dropped. The modal plays the rendered WAV and
 shows the skip rows plus any unsupported WAM2 insert.
@@ -209,7 +213,10 @@ Stems, the AI preview and the 303 freeze play `SavedSongData.automationLanes`
 resolver the live `AutomationScheduler` uses, and reach the renderers as
 per-step params: `renderSynthPattern`'s `automation` (filter cutoff and
 resonance, plus decay on 303 voices) and `Offline303PatternData.paramSteps`
-(plain data, so a job crosses the worker boundary unchanged). Nothing is
+(plain data, so a job crosses the worker boundary unchanged). On a 303 stem part
+a step without a lane value plays the knob again, as live re-sends the knobs on
+every note, and drive lanes reach the strip's WaveShaper. Gap note:
+[303-render-vs-live.md](303-render-vs-live.md). Nothing is
 scheduled against the `OfflineAudioContext`; the compiler's master bus never
 sees a lane, except master PCF lanes. Those are pre-timed onto the offline
 `masterPcf` stage (option `masterPcf`, `report.masterPcf`) by the live-patch

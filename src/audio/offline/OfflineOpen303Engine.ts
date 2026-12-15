@@ -389,16 +389,18 @@ export interface Offline303Step {
   /** Accent if velocity omitted and accent=true */
   accent?: boolean;
   /**
-   * Legato / slide into this step (no note-off first). On a `rebirthRest`
-   * step: a sliding rest (divergence 3), whose note-off the module skips and
-   * after which the next note arrives legato.
+   * Legato / slide into this step (no note-off first). Only openrb-338
+   * glides on it; the grid engines retrigger, as their live voices do
+   * ({@link playGridPattern}). On a `rebirthRest` step: a sliding rest
+   * (divergence 3), whose note-off the module skips and after which the next
+   * note arrives legato.
    */
   slide?: boolean;
   /**
-   * No note-on on this step: silence (a note still held from an earlier step
-   * keeps its gate). Only an engine with its own amplitude gate can render
-   * one — openrb-338 today; every other engine refuses the pattern
-   * ({@link assertGridPattern}) rather than drop the rest.
+   * No note-on on this step (a note still held from an earlier step keeps
+   * its gate). openrb-338 closes notes with its own amplitude gate; on the
+   * grid engines the previous note decays on through the rest, as live
+   * ({@link playGridPattern}).
    */
   rest?: boolean;
   /**
@@ -407,14 +409,16 @@ export interface Offline303Step {
    * rest note-on with `note` / `velocity` / `accent` (no gate opens) and the
    * rest's own note-off `gate` steps later (default 0.5, half a step), passed
    * on only while no note is held — what live playback sends the voice. A
-   * `rest` without it sends nothing. Same engine restriction as `rest`.
+   * `rest` without it sends nothing. The grid engines play it as a plain
+   * `rest`: live, rest records reach the openrb voice only.
    */
   rebirthRest?: boolean;
   /**
    * Gate length in steps (default 1: the note closes where the next step
    * starts). A note slid into has no gate of its own, as live (`playSynth`).
-   * On a `rebirthRest` step, the steps to the rest's note-off. Same engine
-   * restriction as `rest`.
+   * On a `rebirthRest` step, the steps to the rest's note-off. Inaudible on
+   * the grid engines (a note-off only closes their gate; see
+   * {@link playGridPattern}).
    */
   gate?: number;
 }
@@ -465,21 +469,82 @@ export function patternUsesRestOrGate(pattern: Offline303PatternData): boolean {
 }
 
 /**
- * Refuse a pattern the grid engines cannot play. They give every step a
- * note-on and have no amplitude gate (the Open303 port's VCA follows its decay
- * envelope, as live; a note-off does not end it), so a rest would silently
- * become a note and a gate would be ignored; callers must route those patterns
- * to an engine that has one (or to another renderer), never get a quietly
- * wrong buffer.
+ * What a grid engine's live voice does with a step pattern (#1773).
+ *
+ * Every live 303 voice but openrb-338 runs behind the native
+ * `hyphon::MonoNoteEngine` (emscripten/core/voice.h): a note-on while a note
+ * is held releases that note first, so the inner engine never sees a note-on
+ * with its gate open — it retriggers, and never glides, whatever the step's
+ * slide flag. `playSynth` sends a slid-into note no note-off of its own, but
+ * that changes nothing a listener hears: the next note-on releases it anyway.
+ * A rest step sends the voice nothing (rest records are the openrb voice's
+ * alone, `open303-processor.ts` `pushNote`), so the previous note decays on
+ * through it. A note's own note-off (`gate`) only closes the gate, which the
+ * Open303 port and the diode ladder read in `noteOn` alone, and the wrapper
+ * has always released it by then: inaudible, so not sent.
+ *
+ * The offline grid renderers play steps this way, so a freeze / stem / WAV
+ * export of these voices is what the live part plays: no glide on slide steps
+ * (live has none), rests and note lengths rendered rather than refused.
  */
-export function assertGridPattern(pattern: Offline303PatternData, engine: string): void {
-  if (patternUsesRestOrGate(pattern)) {
-    throw new Error(`${engine} cannot render rest or gate steps (Offline303Step.rest / .gate): it has no amplitude gate`);
-  }
+export interface GridVoice {
+  noteOn(midiNote: number, velocity: number): void;
+  noteOff(midiNote?: number): void;
+  setParams(partial: Partial<Offline303Params>): void;
+  process(output: Float32Array, numFrames?: number): void;
+}
+
+/** Velocity a step plays at: its own, else 120 for an accent flag, else 90. */
+export function gridStepVelocity(step: Offline303Step): number {
+  return step.velocity ?? (step.accent ? 120 : 90);
 }
 
 /**
- * Render a step pattern through a fresh OfflineOpen303Engine instance.
+ * Render `pattern` through `engine` with the live note discipline above.
+ * Step `i` occupies `[startOf(i), startOf(i + 1))`.
+ */
+export function playGridPattern(
+  engine: GridVoice,
+  pattern: Offline303PatternData,
+  sampleRate: number,
+  blockSize: number,
+): Float32Array {
+  const tempo = pattern.tempo ?? 120;
+  const stepDur = pattern.stepDurationSec ?? (60 / tempo) / 4; // 16th notes
+  const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
+  const totalFrames = startOf(pattern.steps.length);
+  const out = new Float32Array(totalFrames);
+  const block = new Float32Array(blockSize);
+
+  let write = 0;
+  let held = -1;
+  for (let i = 0; i < pattern.steps.length; i++) {
+    const step = pattern.steps[i];
+    // Per-step automation (#1384): see Offline303PatternData.paramSteps.
+    const changes = pattern.paramSteps?.[i];
+    if (changes) engine.setParams(changes);
+    if (!step.rest) {
+      // MonoNoteEngine: release the held note, then the note-on — a retrigger.
+      if (held >= 0) engine.noteOff(held);
+      engine.noteOn(step.note, gridStepVelocity(step));
+      held = step.note;
+    }
+
+    let remaining = startOf(i + 1) - startOf(i);
+    while (remaining > 0) {
+      const n = Math.min(blockSize, remaining);
+      engine.process(block, n);
+      out.set(block.subarray(0, n), write);
+      write += n;
+      remaining -= n;
+    }
+  }
+  return out;
+}
+
+/**
+ * Render a step pattern through a fresh OfflineOpen303Engine instance, as the
+ * live voice plays it ({@link playGridPattern}).
  * Deterministic for a given (modelId, pattern, oversample, sampleRate).
  */
 export function renderOffline303Pattern(
@@ -491,49 +556,10 @@ export function renderOffline303Pattern(
     blockSize?: number;
   } = {},
 ): Float32Array {
-  assertGridPattern(pattern, 'The Open303-family offline engine');
   const sampleRate = options.sampleRate ?? 44100;
-  const oversample = clampOversample(options.oversample);
-  const blockSize = options.blockSize ?? 128;
-  const tempo = pattern.tempo ?? 120;
-  const stepDur =
-    pattern.stepDurationSec ?? (60 / tempo) / 4; // 16th notes
-
   const engine = new OfflineOpen303Engine(sampleRate, modelId, pattern.params);
-  engine.setOversample(oversample);
-
-  const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
-  const totalFrames = startOf(pattern.steps.length);
-  const out = new Float32Array(totalFrames);
-  const block = new Float32Array(blockSize);
-
-  let write = 0;
-  let prevNote = -1;
-
-  for (let i = 0; i < pattern.steps.length; i++) {
-    const step = pattern.steps[i];
-    const changes = pattern.paramSteps?.[i];
-    if (changes) engine.setParams(changes);
-    if (!step.slide && prevNote >= 0) {
-      engine.noteOff(prevNote);
-    }
-    const vel =
-      step.velocity ??
-      (step.accent ? 120 : 90);
-    engine.noteOn(step.note, vel);
-    prevNote = step.note;
-
-    let remaining = startOf(i + 1) - startOf(i);
-    while (remaining > 0) {
-      const n = Math.min(blockSize, remaining);
-      engine.process(block, n);
-      out.set(block.subarray(0, n), write);
-      write += n;
-      remaining -= n;
-    }
-  }
-
-  return out;
+  engine.setOversample(clampOversample(options.oversample));
+  return playGridPattern(engine, pattern, sampleRate, options.blockSize ?? 128);
 }
 
 /** True when `pattern` carries at least one per-step param change. */

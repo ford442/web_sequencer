@@ -168,7 +168,26 @@ const OFFLINE_303_SKIP_REASON: Partial<Record<Open303LaneParam, string>> = {
 export interface Offline303Automation {
   /** For `Offline303PatternData.paramSteps`; undefined when nothing plays. */
   paramSteps: Array<Partial<Offline303Params> | undefined> | undefined;
+  /**
+   * With `stripDrive`: the drive lane per step (0–1), for the voice strip's
+   * drive send the caller applies after the engine (`applyOpen303StripDrive`).
+   * Undefined when no drive lane plays.
+   */
+  driveSteps?: Array<number | undefined>;
   report: OfflineAutomationReport;
+}
+
+export interface Offline303AutomationOptions {
+  /**
+   * The caller applies the live voice strip's drive send (`stemExport303.ts`):
+   * resolve drive lanes into `driveSteps` and report them as played.
+   */
+  stripDrive?: boolean;
+}
+
+/** The live scheduler clamps every 303 lane value to 0–1 (`AutomationScheduler._apply303Param`). */
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
 }
 
 /**
@@ -179,6 +198,7 @@ export function resolveOffline303Automation(
   lanes: readonly UnifiedAutomationLane[],
   timeline: LaneTimeline,
   target: Open303LaneTarget,
+  options: Offline303AutomationOptions = {},
 ): Offline303Automation {
   const resolved = resolveLaneTimeline(lanes.filter((l) => l.target === target), timeline);
   const applied = new Set<string>();
@@ -186,22 +206,36 @@ export function resolveOffline303Automation(
   for (const lane of playedLanes(resolved)) {
     const param = open303ParamForLane(lane.parameter);
     if (!param) continue;
-    if (OFFLINE_303_FIELDS[param]) applied.add(laneKey(lane));
+    if (OFFLINE_303_FIELDS[param] || (param === 'drive' && options.stripDrive)) applied.add(laneKey(lane));
     else skips.set(laneKey(lane), OFFLINE_303_SKIP_REASON[param] ?? 'not modelled offline');
   }
 
   let any = false;
-  const paramSteps = resolveOpen303ParamSteps(resolved, target).map((params) => {
+  let anyDrive = false;
+  const perStep = resolveOpen303ParamSteps(resolved, target);
+  const paramSteps = perStep.map((params) => {
     if (!params) return undefined;
     let out: Partial<Offline303Params> | undefined;
     for (const [param, value] of Object.entries(params) as Array<[Open303LaneParam, number]>) {
       const field = OFFLINE_303_FIELDS[param];
-      if (field) (out ??= {})[field] = value;
+      if (field) (out ??= {})[field] = clamp01(value);
     }
     if (out) any = true;
     return out;
   });
-  return { paramSteps: any ? paramSteps : undefined, report: finishReport(applied, skips) };
+  const driveSteps = options.stripDrive
+    ? perStep.map((params) => {
+      const value = params?.drive;
+      if (value === undefined) return undefined;
+      anyDrive = true;
+      return clamp01(value);
+    })
+    : undefined;
+  return {
+    paramSteps: any ? paramSteps : undefined,
+    ...(anyDrive ? { driveSteps } : {}),
+    report: finishReport(applied, skips),
+  };
 }
 
 // ---------------------------------------------------------------------------

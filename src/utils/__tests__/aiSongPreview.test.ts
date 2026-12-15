@@ -49,7 +49,9 @@ function song(overrides: Partial<AISongData['tracks']> = {}): AISongData {
         },
         globals: { tempo: 120 },
         tracks: {
-            synthA: { notes: [{ step: 0, note: 'C4' }] },
+            // A plain oscillator: these tests are about the generic path. A 303
+            // part (the importer's default) is the last test's.
+            synthA: { notes: [{ step: 0, note: 'C4' }], params: { waveform: 'sawtooth' } },
             kick: Array.from({ length: 32 }, (_, i) => i % 8 === 0),
             ...overrides,
         },
@@ -185,6 +187,32 @@ describe('renderAISongPreview', () => {
 
         const result = await renderAISongPreview(song());
         expect(summarizePreviewSkips(result)).toContain('1 WAM2 insert unsupported offline');
+    });
+
+    it('voices a 303 part through its selected voice, as the stem export does (#1773)', async () => {
+        vi.stubGlobal('Worker', undefined); // the 303 render runs in this thread
+        // The stem buffer factory: a context whose createBuffer is all it needs.
+        vi.stubGlobal('OfflineAudioContext', vi.fn().mockImplementation(function () {
+            return {
+                createBuffer: (_ch: number, length: number, sampleRate: number) => {
+                    const data = [new Float32Array(length), new Float32Array(length)];
+                    return { length, sampleRate, numberOfChannels: 2, getChannelData: (c: number) => data[c] };
+                },
+            };
+        }));
+        try {
+            const result = await renderAISongPreview(
+                song({ synthA: { notes: [{ step: 0, note: 'C2' }, { step: 4, note: 'C3', slide: true }], params: { waveform: '303-saw' } } }),
+                { sampleRatePref: 44100 },
+            );
+            expect(renderSynthPattern).not.toHaveBeenCalled();
+            expect(result.voices303).toEqual([expect.objectContaining({ track: 'partA', route: '303-offline' })]);
+            expect(result.slots).toEqual(expect.arrayContaining([{ slot: 'synthA', status: 'rendered' }]));
+            const { buffers } = bounceBuffersThroughOfflineGraph.mock.calls[0][0] as { buffers: AudioBuffer[] };
+            expect(buffers.some((b) => b.sampleRate === 44100 && b.getChannelData(0).some((x) => x !== 0))).toBe(true);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('refuses to preview a song the importer cannot convert', async () => {
