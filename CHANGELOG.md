@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Collab: see where the other tab is pointing on the step grid (#1597 P3, first slice)
+- **Peer cursors.** With `?collab=local`, the step another tab is hovering or has focused gets an outline in that tab's colour. `peerCursors.ts` (Yjs-free) sends this tab's cursor and marks the peers' steps with `data-peer-cursor` / `--peer-color`, like the playhead, so the grid does not re-render. Steps carry `data-row` / `data-step`.
+- **Presence in the provider interface.** `CollabProvider` gains `setPresence`, `presence()` and presence changes on `subscribe`; the `local` provider sends a `presence` message (re-sent to new peers and every 10 s, dropped after 30 s of silence, ignored by older builds, so the protocol stays v1). Ephemeral: not in the doc, the log or undo. `__HYPHON_COLLAB__.presence()` shows it.
+
 ### Touch: a swipe over the step grid scrolls instead of adding steps
 - **A finger now decides on release.** On touch a step no longer toggles the moment it is touched: a **tap** (lifted within 10 px, before 0.5 s) does what a click does; a **drag** scrolls the grid and edits nothing (before, every swipe that started on a step added one and then dragged its length); a **long-press** (0.5 s) does what Alt + click does (slide on a synth note, the phoneme painter on a sampler step); a second finger (pinch) cancels every pending step gesture. Two quick finger taps on steps no longer reset the timeline zoom (`useTimelineZoom`), so drumming in steps keeps the compact layout's 2.2× zoom. `stepTouchGesture.ts`, used by `SvgStep`; mouse, pen and keyboard are unchanged.
 - The step toggle callbacks take a shared `StepToggleEvent` (what a pointer, key or long-press event all provide). iOS's long-press callout is off on steps. `docs/ui/MOBILE_UX.md` documents the gestures and corrects its "drag to paint" checklist step, which the grid never did.

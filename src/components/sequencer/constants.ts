@@ -37,6 +37,8 @@ export const SEQUENCER_STYLES = `
     .svg-step[aria-pressed="true"].is-current .step-glow {
         fill: rgba(255,255,255,0.4) !important;
     }
+    /* Another tab's cursor (collab presence, src/collab/peerCursors.ts). */
+    .svg-step[data-peer-cursor] .step-body { stroke: var(--peer-color, #f472b6); stroke-width: 2px; stroke-opacity: 0.95; }
     .automation-step.is-current rect { fill-opacity: 1 !important; filter: drop-shadow(0 0 4px white); }
 
     /* Hover feedback (mouse / trackpad only: a touch "hover" sticks after the tap). Placed before the
