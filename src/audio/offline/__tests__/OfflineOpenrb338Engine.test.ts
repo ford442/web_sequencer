@@ -150,6 +150,24 @@ describe('openrb338PatternScript: rests, gates and exact step timing (stem expor
     ]);
   });
 
+  it('a rest\'s note-off still follows an earlier note\'s gate close when a later step changes a knob on that frame', () => {
+    const rb = { note: 41, rest: true, rebirthRest: true, gate: 1 } as const;
+    const events = openrb338PatternScript(
+      pattern([{ note: 36, gate: 2 }, rb, { note: 38 }], { exactStepTiming: true, paramSteps: [null, null, { cutoff: 0.9 }] }),
+      SR,
+    ).events.filter((e) => e.frame === 11025);
+    // Live queue order: step 0's gate close, step 1's rest note-off, then step 2's knob and note-on.
+    expect(events.map((e) => e.kind)).toEqual(['param', 'off', 'restoff', 'on']);
+  });
+
+  it('a rest\'s note-off that rounds to the rest\'s own frame comes after the rest', () => {
+    const events = noteEvents(pattern([{ note: 0, rest: true, rebirthRest: true, gate: 1e-6 }, REST], { exactStepTiming: true }));
+    expect(events).toEqual([
+      { frame: 0, kind: 'rest', note: 0, velocity: 90 },
+      { frame: 0, kind: 'restoff', note: 0 },
+    ]);
+  });
+
   it('keeps a rest step\'s parameter changes, and never schedules the close that falls on the end', () => {
     const script = openrb338PatternScript(pattern([{ note: 36 }, REST, { note: 38 }], { exactStepTiming: true, paramSteps: [null, { cutoff: 0.9 }] }), SR);
     expect(script.events.filter((e) => e.kind === 'param' && e.frame === 5513)).toEqual([{ frame: 5513, kind: 'param', id: PARAM.cutoff, value: 0.9 }]);

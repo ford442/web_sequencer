@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef } from 'react';
-import { getNoteColor } from '../../utils/noteColors';
-import type { TrackKey } from '../../types';
+import { getNoteColor } from '@/utils/noteColors';
+import type { TrackKey } from '@/types';
 import { TRACK_COLORS } from './constants';
 import { getStepHitRect } from './stepHitGeometry';
 import { longPressToggleEvent, TouchStepGesture, type StepToggleEvent } from './stepTouchGesture';

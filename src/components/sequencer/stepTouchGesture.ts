@@ -13,8 +13,9 @@
  *   Steps keep `touch-action: none` so that the timeline's own pinch-zoom
  *   still gets every pointer, so the drag scrolls the nearest scrollable
  *   ancestors itself.
- * - **A second finger** anywhere (a pinch) cancels every pending step gesture:
- *   nothing is toggled and nothing scrolls until all of them are lifted.
+ * - **A second finger** anywhere (a pinch) cancels every pending step gesture,
+ *   whichever finger landed first: nothing is toggled and nothing scrolls
+ *   until every finger is lifted.
  */
 
 /** How far (CSS px) a finger may move and still count as a tap. */
@@ -51,24 +52,32 @@ export interface TouchStepGestureOptions {
 
 /** Gestures whose finger is still down. */
 const pending = new Set<TouchStepGesture>();
+/** Every touch contact down anywhere on the page, step or not, by pointer id. */
+const contacts = new Set<number>();
 
 function onAnyPointerDown(e: PointerEvent): void {
     if (e.pointerType !== 'touch') return;
+    // The first finger of a new touch: a contact still listed lost its pointerup.
+    if (e.isPrimary) contacts.clear();
+    contacts.add(e.pointerId);
     for (const g of pending) if (g.pointerId !== e.pointerId) g.abandon();
 }
 
-function track(g: TouchStepGesture): void {
-    if (pending.size === 0 && typeof document !== 'undefined') {
-        document.addEventListener('pointerdown', onAnyPointerDown, true);
-    }
-    pending.add(g);
+function onAnyPointerUp(e: PointerEvent): void {
+    if (e.pointerType === 'touch') contacts.delete(e.pointerId);
 }
 
-function untrack(g: TouchStepGesture): void {
-    if (!pending.delete(g)) return;
-    if (pending.size === 0 && typeof document !== 'undefined') {
-        document.removeEventListener('pointerdown', onAnyPointerDown, true);
-    }
+// Listens from the start, so a finger that lands off the steps before one on a step is counted too.
+if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', onAnyPointerDown, true);
+    document.addEventListener('pointerup', onAnyPointerUp, true);
+    document.addEventListener('pointercancel', onAnyPointerUp, true);
+}
+
+/** True when a touch contact other than `pointerId` is down anywhere. */
+function otherContactDown(pointerId: number): boolean {
+    for (const id of contacts) if (id !== pointerId) return true;
+    return false;
 }
 
 function scrollable(el: Element, axis: 'x' | 'y'): boolean {
@@ -117,10 +126,10 @@ export class TouchStepGesture {
         this.onTap = options.onTap;
         this.onLongPress = options.onLongPress;
         this.scroll = options.scroll ?? null;
-        // A finger already down elsewhere on the grid makes this a pinch, not a tap.
-        const multiTouch = pending.size > 0;
+        // A finger already down anywhere makes this a pinch, not a tap.
+        const multiTouch = pending.size > 0 || otherContactDown(this.pointerId);
         for (const g of pending) g.abandon();
-        track(this);
+        pending.add(this);
         this.timer = multiTouch ? null : setTimeout(() => this.fireLongPress(), TOUCH_LONG_PRESS_MS);
         if (multiTouch) this.state = 'abandoned';
     }
@@ -182,7 +191,7 @@ export class TouchStepGesture {
     private finish(): void {
         this.clearTimer();
         this.state = 'done';
-        untrack(this);
+        pending.delete(this);
     }
 
     private clearTimer(): void {
@@ -191,7 +200,8 @@ export class TouchStepGesture {
     }
 }
 
-/** Ends every pending gesture (tests). */
+/** Ends every pending gesture and forgets every touch contact (tests). */
 export function resetTouchStepGesturesForTests(): void {
     for (const g of [...pending]) g.cancel();
+    contacts.clear();
 }

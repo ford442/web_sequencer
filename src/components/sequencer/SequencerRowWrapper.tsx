@@ -1,7 +1,7 @@
 import { memo, useCallback } from 'react';
-import type { Note, PartSequence, RestStep, TrackKey } from '../../types';
-import type { AlignmentResult } from '../../engines/rubberband/PhonemeAligner';
-import type { SequencerCellCoord } from '../../utils/sequencerGridKeyboard';
+import type { Note, PartSequence, RestStep, TrackKey } from '@/types';
+import type { AlignmentResult } from '@/engines/rubberband/PhonemeAligner';
+import type { SequencerCellCoord } from '@/utils/sequencerGridKeyboard';
 import { SequencerRow, type SequencerRowHandle } from './SequencerRow';
 import type { StepToggleEvent } from './stepTouchGesture';
 

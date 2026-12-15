@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes: rest note-off order, second finger on the step grid
+- **openrb-338 offline: a rest's note-off keeps live order.** On a frame with several events, a rest's note-off now goes after every event scheduled at or before the rest's own step, the rest itself included (`OfflineOpenrb338Engine` `mergeRestOffs`). Before, it went ahead of a gate close from an earlier step, and a rest shorter than one frame put its note-off before its note-on.
+- **Touch: a step does nothing while another finger is down anywhere.** The step gestures now track every touch contact on the page, so a finger on empty timeline space followed by one on a step is a pinch too; steps edit again once every finger lifts. The touch gestures cover the step-grid rows (`SvgStep`); melodic sampler steps keep their own pointer handling (`docs/ui/MOBILE_UX.md` says so).
+- The 303 comparison harness doc now says rest steps are the one place the openrb backends' event list differs from the others'.
 ### Build: the release-dist gate recovers (rust_osc.wasm, dist/assets)
 - **`rust_osc.wasm` 28,933 → 12,950 B, same output.** The module's one `Engine` holds four zero `[f32; 1024]` buffers, but `Engine::new()` is not all zero, so the whole 16 KB static was stored in the file as a `.data` segment (the distortion, #1743, added the fourth buffer). It now lives in zeroed memory (`.bss`, which wasm-ld does not store) and is seeded once on first use. No DSP, opt-level or SIMD change: the old and new binaries give bit-identical output through every export (115 outputs compared), and a host test pins the seed to `Engine::new()`. The `native["rust_osc.wasm"]` row is lowered 21,900 → 13,600.
 - **The offline 303 render worker no longer bundles telemetry, stores and React** (`Offline303Renderer.worker` 34,483 → 14,219 B, `dist/assets` −20,297 B). It imported a two-line predicate from `WebGpu303Engine`, a main-thread WebGPU engine; the predicate now lives in `src/engines/gpuHighFidModel.ts` (re-exported by `WebGpu303Engine`, so no other importer changes), and a test fails if the worker imports the engine again.

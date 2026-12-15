@@ -14,18 +14,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const loadVoiceModule = vi.hoisted(() => vi.fn());
-vi.mock('../../engines/Openrb338ModuleLink', () => ({ loadOpenrb338VoiceModule: loadVoiceModule }));
+vi.mock('@/engines/Openrb338ModuleLink', () => ({ loadOpenrb338VoiceModule: loadVoiceModule }));
 
-import type { Note, PartSequence, RestStep, SynthParams } from '../../types';
-import { resetHyphonNativeSessionForTests } from '../../audio-worklets/hyphonNativeSession';
-import { OPENRB338_REST_ARG, OPENRB338_SLIDING_REST_ARG } from '../../audio-worklets/openrb338';
-import { OPEN303_PARAM_IDS } from '../../audio-worklets/open303/shared';
-import { DEFAULT_303_PARAMS } from '../../engines/Open303Params';
-import { resetOfflineOpenrb338 } from '../../audio/offline/OfflineOpenrb338Engine';
-import type { LaneTimeline } from '../../audio/automation/laneResolver';
-import { noteToMidi } from '../musicTheory';
-import { restStepAt } from '../restSteps';
-import { createStem303Renderer } from '../stemExport303';
+import type { Note, PartSequence, RestStep, SynthParams } from '@/types';
+import { resetHyphonNativeSessionForTests } from '@/audio-worklets/hyphonNativeSession';
+import { OPENRB338_REST_ARG, OPENRB338_SLIDING_REST_ARG } from '@/audio-worklets/openrb338';
+import { OPEN303_PARAM_IDS } from '@/audio-worklets/open303/shared';
+import { DEFAULT_303_PARAMS } from '@/engines/Open303Params';
+import { resetOfflineOpenrb338 } from '@/audio/offline/OfflineOpenrb338Engine';
+import type { LaneTimeline } from '@/audio/automation/laneResolver';
+import { noteToMidi } from '@/utils/musicTheory';
+import { restStepAt } from '@/utils/restSteps';
+import { createStem303Renderer } from '@/utils/stemExport303';
 import {
   BLOCK,
   OPENRB_WASM,
@@ -35,7 +35,7 @@ import {
   installOpen303Processor,
   openRoute,
   renderBlock,
-} from '../../audio-worklets/__tests__/open303ProcessorHarness';
+} from '@/audio-worklets/__tests__/open303ProcessorHarness';
 
 installOpen303Processor();
 

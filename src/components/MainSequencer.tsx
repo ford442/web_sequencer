@@ -1,28 +1,28 @@
 import React, { useMemo, useCallback, useImperativeHandle, forwardRef, memo, useRef, useLayoutEffect, useEffect, useState } from 'react';
 import { MelodicSequencerRow, type MelodicSequencerRowHandle } from './MelodicSequencerRow';
 import { PhonemePainter } from './PhonemePainter';
-import type { Note, Pattern, PartSequence, TrackKey, PhonemeData } from '../types';
-import type { AlignmentResult } from '../engines/rubberband/PhonemeAligner';
-import { useTimelineZoom } from '../hooks/useTimelineZoom';
+import type { Note, Pattern, PartSequence, TrackKey, PhonemeData } from '@/types';
+import type { AlignmentResult } from '@/engines/rubberband/PhonemeAligner';
+import { useTimelineZoom } from '@/hooks/useTimelineZoom';
 import { DEFAULT_ZOOM, ROWS, SEQUENCER_STYLES } from './sequencer/constants';
 import { AutomationStep } from './sequencer/AutomationStep';
 import { SequencerRow, type SequencerRowHandle } from './sequencer/SequencerRow';
 import { SequencerRowWrapper } from './sequencer/SequencerRowWrapper';
-import { noop } from '../utils/noop';
+import { noop } from '@/utils/noop';
 import {
     getAdjacentSequencerCell,
     keyToGridDirection,
     sequencerCellKey,
     type SequencerCellCoord,
-} from '../utils/sequencerGridKeyboard';
+} from '@/utils/sequencerGridKeyboard';
 import { RackPanelChrome } from './ui/RackPanelChrome';
 import type { HighlightTrackStep } from './sequencer/SequencerRow';
 import { sequencerCssWidth, sequencerViewBoxWidth } from './sequencer/stepHitGeometry';
 import { fitSequencerLayout, LEGACY_LAYOUT, SequencerLayoutContext } from './sequencer/sequencerFit';
-import { useCompactLayoutOptional } from '../contexts/CompactLayoutContext';
-import { useTransportMixStore } from '../stores/transportMixStore';
-import { gridColumns, trackLoopLength } from '../utils/songMeter';
-import { stepsPerBar as meterStepsPerBar, stepsPerBeat as meterStepsPerBeat } from '../utils/musicTheory';
+import { useCompactLayoutOptional } from '@/contexts/CompactLayoutContext';
+import { useTransportMixStore } from '@/stores/transportMixStore';
+import { gridColumns, trackLoopLength } from '@/utils/songMeter';
+import { stepsPerBar as meterStepsPerBar, stepsPerBeat as meterStepsPerBeat } from '@/utils/musicTheory';
 import type { StepToggleEvent } from './sequencer/stepTouchGesture';
 
 export { ROWS };
