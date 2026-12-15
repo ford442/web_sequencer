@@ -31,11 +31,8 @@ import { engineTelemetry, logEngineFallback } from '@/utils/engineTelemetry';
 import { onWebGpuDeviceChange, probeWebGPU } from '@/engines/backends/webgpuProbe';
 import { GPU_303_MAX_BYTES } from '@/webgpu/deviceRequirements';
 
-export const GPU_HIGHFID_MODEL_ID = 'gpu-highfid' as const;
-
-export function isGpuHighFidModel(modelId: string): boolean {
-  return modelId === GPU_HIGHFID_MODEL_ID || modelId === 'gpu-highfid';
-}
+// Defined in their own module so the render worker does not import this file.
+export { GPU_HIGHFID_MODEL_ID, isGpuHighFidModel } from '@/engines/gpuHighFidModel';
 
 export interface WebGpu303RenderOptions {
   oversample?: OversampleFactor;

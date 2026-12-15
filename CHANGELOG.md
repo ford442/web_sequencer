@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Build: the release-dist gate recovers (rust_osc.wasm, dist/assets)
+- **`rust_osc.wasm` 28,933 → 12,950 B, same output.** The module's one `Engine` holds four zero `[f32; 1024]` buffers, but `Engine::new()` is not all zero, so the whole 16 KB static was stored in the file as a `.data` segment (the distortion, #1743, added the fourth buffer). It now lives in zeroed memory (`.bss`, which wasm-ld does not store) and is seeded once on first use. No DSP, opt-level or SIMD change: the old and new binaries give bit-identical output through every export (115 outputs compared), and a host test pins the seed to `Engine::new()`. The `native["rust_osc.wasm"]` row is lowered 21,900 → 13,600.
+- **The offline 303 render worker no longer bundles telemetry, stores and React** (`Offline303Renderer.worker` 34,483 → 14,219 B, `dist/assets` −20,297 B). It imported a two-line predicate from `WebGpu303Engine`, a main-thread WebGPU engine; the predicate now lives in `src/engines/gpuHighFidModel.ts` (re-exported by `WebGpu303Engine`, so no other importer changes), and a test fails if the worker imports the engine again.
+- **`cpp_osc.wasm` / `cpp_osc_scalar.wasm` measured with emcc 6.0.13** (28,169 / 18,566 B) in place of the estimate in `dist-budget.json`; the scalar row is lowered 19,750 → 19,500.
+- **A flaky unit test is deterministic.** "gives up, with a reason, when the probe never answers" (`WamFilter.test.ts`, and the identical test in `WamDistortion.test.ts`) polled for 100 event-loop ticks while `WebAssembly.compile` finished off-thread; it failed 2 of 5 full runs and 7 of 12 under CPU load. It now waits for the outcome; its assertions are unchanged.
+- The two rows that still need a raise (`dist/assets` raw, the lazy `AgentBridge` chunk's brotli size) are in the separate budget PR, with measured per-chunk numbers. The gate is green only with both applied.
+
 ### Collab: see where the other tab is pointing on the step grid (#1597 P3, first slice)
 - **Peer cursors.** With `?collab=local`, the step another tab is hovering or has focused gets an outline in that tab's colour. `peerCursors.ts` (Yjs-free) sends this tab's cursor and marks the peers' steps with `data-peer-cursor` / `--peer-color`, like the playhead, so the grid does not re-render. Steps carry `data-row` / `data-step`.
 - **Presence in the provider interface.** `CollabProvider` gains `setPresence`, `presence()` and presence changes on `subscribe`; the `local` provider sends a `presence` message (re-sent to new peers and every 10 s, dropped after 30 s of silence, ignored by older builds, so the protocol stays v1). Ephemeral: not in the doc, the log or undo. `__HYPHON_COLLAB__.presence()` shows it.
