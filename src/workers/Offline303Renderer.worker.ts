@@ -25,7 +25,7 @@ import {
   isHighFidCpuModel,
   renderOfflineHighFid303Pattern,
 } from '../audio/offline/OfflineHighFid303Engine';
-import { isGpuHighFidModel } from '../engines/WebGpu303Engine';
+import { isGpuHighFidModel } from '../engines/gpuHighFidModel';
 
 export interface Offline303RenderOptions {
   oversample?: OversampleFactor;
