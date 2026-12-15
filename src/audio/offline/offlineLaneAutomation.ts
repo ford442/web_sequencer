@@ -40,10 +40,16 @@ import type { Offline303Params } from './OfflineOpen303Engine';
 import type { PcfTimelineEvent } from '../../engines/PcfEffect';
 import { macroEngineForWaveform } from '../../engines/MacroParams';
 
-/** Cutoff Hz a full-scale per-note override reaches (`playSynth`: `value × 20000`). */
-export const SYNTH_NOTE_CUTOFF_FULL_SCALE_HZ = 20000;
+/**
+ * Cutoff Hz a full-scale per-note override reaches on a non-303 voice.
+ * `playSynth` (`resolveEffectiveParams`) scales every synth lane with the
+ * CUTOFF knob's full scale, 8000 Hz (`useSynthParamHandlers`: `val × 8000`),
+ * so a lane at 0.4 lands where the knob does at 0.4 — on the oscillator voices
+ * (rust / cpp / dwgs / Web Audio) exactly as on the 303.
+ */
+export const SYNTH_NOTE_CUTOFF_FULL_SCALE_HZ = OPEN303_CUTOFF_FULL_SCALE_HZ;
 /** Resonance a full-scale per-note override reaches (`playSynth`: `value × 20`). */
-export const SYNTH_NOTE_RESONANCE_FULL_SCALE = 20;
+export const SYNTH_NOTE_RESONANCE_FULL_SCALE = OPEN303_RESONANCE_FULL_SCALE;
 
 const PCF_PARAMETERS = new Set(['pcfCutoff', 'pcfResonance', 'pcfEnvAmount']);
 
