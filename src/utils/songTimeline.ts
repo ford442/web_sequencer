@@ -1,5 +1,5 @@
 import { NUM_STEPS } from '@/constants';
-import type { Pattern, PartSequence } from '@/types';
+import type { Pattern, PartSequence, RestStep } from '@/types';
 import type { TrackKey } from '@/constants/appDefaults';
 import { tilePartSequence, trackLoopLength, type TrackLengths } from '@/utils/songMeter';
 import type { Arrangement, PatternClip } from '@/types/song';
@@ -49,6 +49,9 @@ function writeClip(
     for (let pos = clip.startStep; pos < end; pos++) {
         const local = clipLocalStep(clip, pos, loopLength);
         out.steps[pos] = local >= 0 ? seq?.steps[local] ?? null : null;
+        // RBS-imported rest steps ride along, so an offline openrb-338 render plays them as live does.
+        const rest = local >= 0 ? seq?.rests?.[local] ?? null : null;
+        if (rest) (out.rests ??= new Array<RestStep | null>(totalSteps).fill(null))[pos] = rest;
         if (!seq?.automation) continue;
         for (const [param, values] of Object.entries(seq.automation)) {
             const lane = (out.automation ??= {})[param] ??= new Array<number | null>(totalSteps).fill(null);

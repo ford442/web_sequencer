@@ -13,7 +13,7 @@ vi.mock('../../../engines/Openrb338ModuleLink', () => ({ loadOpenrb338VoiceModul
 
 import { render303OfflineMultiWithMeta, render303OfflineWithMeta, type Offline303PatternData } from '../../OfflineRenderer';
 import { openrb338PatternScript, resetOfflineOpenrb338 } from '../OfflineOpenrb338Engine';
-import { instantiateOpenrb338, renderOpenrb338 } from '../compare303/openrb338Voice';
+import { instantiateOpenrb338, renderOpenrb338, renderOpenrb338Live } from '../compare303/openrb338Voice';
 import { PARAM } from '../compare303/script';
 
 const OPENRB_WASM = resolve(__dirname, '../../../../openrb338/pkg/openrb338.wasm');
@@ -123,6 +123,33 @@ describe('openrb338PatternScript: rests, gates and exact step timing (stem expor
     expect(grid.events.filter((e) => e.kind === 'on').map((e) => e.frame)).toEqual([0, 5513, 11026, 16539]);
   });
 
+  it('a ReBirth rest sends the module\'s rest and its note-off half a step later (default) or `gate` steps later', () => {
+    const rb = (note: number, extra: Partial<Offline303PatternData['steps'][number]> = {}) => ({ note, rest: true, rebirthRest: true, ...extra });
+    expect(noteEvents(pattern([{ note: 36 }, rb(41, { velocity: 102 }), rb(43, { accent: true, gate: 1 }), REST], { exactStepTiming: true }))).toEqual([
+      { frame: 0, kind: 'on', note: 36, velocity: 90 },
+      // the note's gate closes before the rest on the same frame, so the rest is not a slide
+      { frame: 5513, kind: 'off', note: 36 },
+      { frame: 5513, kind: 'rest', note: 41, velocity: 102 },
+      { frame: 8269, kind: 'restoff', note: 41 }, // round(1.5 * 5512.5)
+      { frame: 11025, kind: 'rest', note: 43, velocity: 120 },
+      { frame: 16538, kind: 'restoff', note: 43 },
+    ]);
+  });
+
+  it('a rest under a held note comes after the note-on, and a rest\'s note-off comes before a note-on on its frame', () => {
+    const rb = (note: number, gate = 0.5) => ({ note, rest: true, rebirthRest: true, gate });
+    expect(noteEvents(pattern([{ note: 36, gate: 2 }, rb(41, 1), { note: 38 }, rb(40, 2)], { exactStepTiming: true }))).toEqual([
+      { frame: 0, kind: 'on', note: 36, velocity: 90 },
+      { frame: 5513, kind: 'rest', note: 41, velocity: 90 }, // under the held 36: the module slides its pitch
+      { frame: 11025, kind: 'off', note: 36 },
+      { frame: 11025, kind: 'restoff', note: 41 },
+      { frame: 11025, kind: 'on', note: 38, velocity: 90 },
+      { frame: 16538, kind: 'off', note: 38 },
+      { frame: 16538, kind: 'rest', note: 40, velocity: 90 },
+      // its note-off would land on the end (step 5): never scheduled
+    ]);
+  });
+
   it('keeps a rest step\'s parameter changes, and never schedules the close that falls on the end', () => {
     const script = openrb338PatternScript(pattern([{ note: 36 }, REST, { note: 38 }], { exactStepTiming: true, paramSteps: [null, { cutoff: 0.9 }] }), SR);
     expect(script.events.filter((e) => e.kind === 'param' && e.frame === 5513)).toEqual([{ frame: 5513, kind: 'param', id: PARAM.cutoff, value: 0.9 }]);
@@ -151,6 +178,22 @@ describe('render303OfflineWithMeta for openrb voices', () => {
       expect(meta.buffer).toEqual(reference);
       expect(Math.max(...meta.buffer.map(Math.abs))).toBeGreaterThan(0.05);
       expect(loadVoiceModule).toHaveBeenCalledTimes(1);
+    });
+
+    it('renders ReBirth rests as the live voice plays them, bit for bit', async () => {
+      const exports = await instantiateOpenrb338(readFileSync(OPENRB_WASM));
+      const rb = (note: number, extra: Partial<Offline303PatternData['steps'][number]> = {}) => ({ note, rest: true, rebirthRest: true, ...extra });
+      const steps: Offline303PatternData['steps'] = [
+        { note: 36, gate: 2 }, rb(43, { gate: 1 }), { note: 39, accent: true }, rb(41, { accent: true }),
+        { note: 0, rest: true }, rb(34, { gate: 1 }), { note: 46 }, rb(36),
+      ];
+      const withRests = openrb338PatternScript({ ...PATTERN, steps, exactStepTiming: true }, 44100);
+      const without = openrb338PatternScript({ ...PATTERN, steps: steps.map((st) => (st.rebirthRest ? { note: 0, rest: true } : st)), exactStepTiming: true }, 44100);
+      for (const mode of ['vintage', 'v2'] as const) {
+        const reference = renderOpenrb338(exports, mode, withRests);
+        expect(renderOpenrb338Live(exports, mode, withRests).subarray(0, reference.length)).toEqual(reference);
+        expect(reference).not.toEqual(renderOpenrb338(exports, mode, without));
+      }
     });
 
     it('mixes an openrb voice with a stock one', async () => {

@@ -143,7 +143,7 @@ export const ChassisVoiceDeck = memo(({
                     </LoadingButton>
                     {onGenerateVocals && vocalBanks > 0 && (
                         <LoadingButton
-                            onClick={handleGenerateVocals}
+                            onClick={() => void handleGenerateVocals()}
                             disabled={!ttsReady || isGenerating}
                             isLoading={isGenerating}
                             loadingText="VOCALS"

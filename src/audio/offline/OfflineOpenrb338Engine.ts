@@ -22,7 +22,7 @@ import {
 import { OPEN303_PARAM_IDS } from '../../audio-worklets/open303/shared';
 import { loadOpenrb338VoiceModule } from '../../engines/Openrb338ModuleLink';
 import { renderOpenrb338 } from './compare303/openrb338Voice';
-import type { Voice303Event, Voice303Script } from './compare303/script';
+import { sortEvents, type Voice303Event, type Voice303Script } from './compare303/script';
 import { stepStartFrame, type Offline303Params, type Offline303PatternData } from './OfflineOpen303Engine';
 
 /** Offline303Params keys the ReBirth model has a control for → shared 303 param ids. */
@@ -35,6 +35,14 @@ const PARAM_IDS: Partial<Record<keyof Offline303Params, number>> = {
   accent: OPEN303_PARAM_IDS.setAccent,
   volume: OPEN303_PARAM_IDS.setVolume,
 };
+
+/** A ReBirth rest's note-off comes half a step after it. */
+const REST_GATE_STEPS = 0.5;
+
+/** A step's MIDI velocity: its own, else the accent flag as `renderOffline303Pattern` reads it. */
+function velocityOf(step: Offline303PatternData['steps'][number]): number {
+  return step.velocity ?? (step.accent ? 120 : 90);
+}
 
 export type OfflineOpenrb338 = { exports: Openrb338Exports } | { reason: string };
 
@@ -84,7 +92,12 @@ function paramEvents(frame: number, params: Partial<Offline303Params> | null | u
  *   while it is held and glides — but only when that close has not fired yet
  *   (a gate shorter than the step, or a rest, closed it: plain note-on);
  * - a slide needs a note played before it (live: `lastFreq > 0`);
- * - a plain note-on closes whatever is still held.
+ * - a plain note-on closes whatever is still held;
+ * - a `rebirthRest` step is ReBirth's rest (live: `playRest303`): the module's
+ *   rest note-on on the step, which opens no gate and leaves a held note held
+ *   (the module slides its pitch), and the rest's own note-off `gate` steps
+ *   later (default half a step), which the driver passes on only while no
+ *   note is held. A slide does not drop it: it is not the gate it glides from.
  */
 export function openrb338PatternScript(pattern: Offline303PatternData, sampleRate: number): Voice303Script {
   const tempo = pattern.tempo ?? 120;
@@ -92,21 +105,38 @@ export function openrb338PatternScript(pattern: Offline303PatternData, sampleRat
   const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
   const totalFrames = startOf(pattern.steps.length);
   const events: Voice303Event[] = [];
+  /** The step that scheduled each gate close (live: the note's own step). */
+  const gateOrigin = new Map<Voice303Event, number>();
+  const rests: Voice303Event[] = [];
+  const restOffs: RestOff[] = [];
   paramEvents(0, pattern.params, events);
   let held = -1;
-  let pendingOff: { frame: number; note: number } | null = null;
+  let pendingOff: { frame: number; note: number; origin: number } | null = null;
   let playedAny = false;
+  const closeGate = (off: { frame: number; note: number; origin: number }) => {
+    const event: Voice303Event = { frame: off.frame, kind: 'off', note: off.note };
+    gateOrigin.set(event, off.origin);
+    events.push(event);
+  };
   for (let i = 0; i < pattern.steps.length; i++) {
     const step = pattern.steps[i];
     const frame = startOf(i);
     paramEvents(frame, pattern.paramSteps?.[i], events);
-    if (step.rest) continue;
+    if (step.rest) {
+      if (step.rebirthRest) {
+        rests.push({ frame, kind: 'rest', note: step.note, velocity: velocityOf(step) });
+        const off = startOf(i + (step.gate ?? REST_GATE_STEPS));
+        // As with a note's gate close, one at the render's very end is never heard.
+        if (off < totalFrames) restOffs.push({ event: { frame: off, kind: 'restoff', note: step.note }, origin: i });
+      }
+      continue;
+    }
     const slide = step.slide === true && playedAny;
     if (pendingOff) {
       if (slide && pendingOff.frame >= frame) {
         pendingOff = null;
       } else if (pendingOff.frame <= frame) {
-        events.push({ frame: pendingOff.frame, kind: 'off', note: pendingOff.note });
+        closeGate(pendingOff);
         held = -1;
         pendingOff = null;
       }
@@ -116,14 +146,67 @@ export function openrb338PatternScript(pattern: Offline303PatternData, sampleRat
       held = -1;
       pendingOff = null;
     }
-    events.push({ frame, kind: 'on', note: step.note, velocity: step.velocity ?? (step.accent ? 120 : 90) });
+    events.push({ frame, kind: 'on', note: step.note, velocity: velocityOf(step) });
     held = step.note;
     playedAny = true;
-    pendingOff = slide ? null : { frame: startOf(i + (step.gate ?? 1)), note: step.note };
+    pendingOff = slide ? null : { frame: startOf(i + (step.gate ?? 1)), note: step.note, origin: i };
   }
   // A gate close inside the render (the one at its very end is never heard).
-  if (pendingOff && pendingOff.frame < totalFrames) events.push({ frame: pendingOff.frame, kind: 'off', note: pendingOff.note });
-  return { sampleRate, totalFrames, events };
+  if (pendingOff && pendingOff.frame < totalFrames) closeGate(pendingOff);
+  return { sampleRate, totalFrames, events: mergeRestOffs(placeRests(sortEvents(events), rests), restOffs, gateOrigin) };
+}
+
+/**
+ * Put each rest last on its frame. Live, a rest is queued when its step is
+ * scheduled, after every gate close an earlier note scheduled for that frame
+ * and after the step's params; nothing later lands on a step's first frame.
+ * So a note whose gate closes where the rest starts is released first.
+ */
+function placeRests(sorted: Voice303Event[], rests: readonly Voice303Event[]): Voice303Event[] {
+  if (rests.length === 0) return sorted;
+  const out = sorted.slice();
+  for (const rest of rests) {
+    let at = 0;
+    while (at < out.length && out[at].frame <= rest.frame) at++;
+    out.splice(at, 0, rest);
+  }
+  return out;
+}
+
+interface RestOff {
+  event: Voice303Event & { kind: 'restoff' };
+  /** The rest's step. */
+  origin: number;
+}
+
+/**
+ * Place each rest's note-off among the frame-sorted events where the live
+ * voice's queue has it. Live, an event is queued when its step is scheduled
+ * and a frame's events apply in queue order, so on the rest's off frame it
+ * comes after the gate closes of notes from the rest's step or earlier, and
+ * before whatever later steps scheduled there (their params and note-ons).
+ * The order decides whether a note is still held when it arrives.
+ */
+function mergeRestOffs(
+  sorted: Voice303Event[],
+  restOffs: readonly RestOff[],
+  gateOrigin: ReadonlyMap<Voice303Event, number>,
+): Voice303Event[] {
+  if (restOffs.length === 0) return sorted;
+  const out = sorted.slice();
+  const ordered = restOffs.slice().sort((a, b) => a.event.frame - b.event.frame || a.origin - b.origin);
+  for (const { event, origin } of ordered) {
+    let at = 0;
+    while (at < out.length) {
+      const e = out[at];
+      const before = e.frame < event.frame
+        || (e.frame === event.frame && (e.kind === 'restoff' || (gateOrigin.get(e) ?? Infinity) <= origin));
+      if (!before) break;
+      at++;
+    }
+    out.splice(at, 0, event);
+  }
+  return out;
 }
 
 /** Render an openrb voice's step pattern (mono, at `sampleRate`, default 44.1 kHz). */

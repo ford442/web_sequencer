@@ -97,6 +97,25 @@ describe('songTimeline', () => {
             expect(hits(t.sequences.kick)).toEqual([0, 4, 8, 12, 40, 44]);
         });
 
+        it('carries RBS-imported rest steps with their clip, and tiles them in song measures', () => {
+            const storage = getInitialTrackStorage(UPDATED_INITIAL_PATTERN);
+            const rest = { note: 'G2', velocity: 0.8, length: 0.5 };
+            storage.partB[0] = { steps: Array.from({ length: 16 }, (_, i) => (i === 0 ? { note: 'C2', velocity: 0.8 } : null)), rests: Array.from({ length: 16 }, (_, i) => (i === 2 ? rest : null)) };
+            const restsAt = (seq: PartSequence) => (seq.rests ?? []).map((r, i) => (r ? i : -1)).filter((i) => i >= 0);
+
+            let arr = createArrangement(32);
+            arr = placeClip(arr, { id: 'b', track: 'partB', patternSlot: 0, startStep: 0, lengthSteps: 32, loop: true });
+            const clips = resolveSongTimeline([], storage, UPDATED_INITIAL_PATTERN, true, { stepCount: 16 }, arr);
+            expect(restsAt(clips.sequences.partB)).toEqual([2, 18]);
+            expect(clips.sequences.partB.rests?.[18]).toEqual(rest);
+
+            const measure = { partA: null, partB: 0, bass2: null, kick: null, snare: null, closedHat: null, openHat: null, sampler: null };
+            const walk = resolveSongTimeline([measure, measure], storage, UPDATED_INITIAL_PATTERN, true, { stepCount: 16 });
+            expect(restsAt(walk.sequences.partB)).toEqual([2, 18]);
+            // A part without rests stays without.
+            expect(walk.sequences.partA.rests).toBeUndefined();
+        });
+
         it('matches the Song Mode walk for a migrated v4 song', () => {
             const m = { partA: 0, partB: null, bass2: null, kick: 0, snare: null, closedHat: null, openHat: null, sampler: 0 };
             const structure = [m, m, m];

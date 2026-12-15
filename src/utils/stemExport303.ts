@@ -49,6 +49,7 @@ import { engineTelemetry } from './engineTelemetry';
 import { clamp } from './math';
 import { noteToMidi } from './musicTheory';
 import { getPitchOffsetSemitones, transposeMidi } from './pitchOffset';
+import { restStepAt } from './restSteps';
 import { stepDurationSeconds } from './songTimeline';
 import { throwIfAborted } from './stemExportBuffers';
 import type { Stem303PartReport } from './stemExportTypes';
@@ -181,7 +182,7 @@ function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSeq
             if (!caps.gate) {
                 return { ok: false, reason: `step ${i + 1} is a rest, and the offline ${engine} engine has no amplitude gate (a rest would sustain)` };
             }
-            steps.push({ note: 0, rest: true });
+            steps.push(rebirthRestStep(track, sequence, i, pitchOffset) ?? { note: 0, rest: true });
             continue;
         }
         if (source.microtiming !== undefined && source.microtiming !== 0) {
@@ -217,6 +218,22 @@ function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSeq
         }
     }
     return { ok: true, steps };
+}
+
+/**
+ * An RBS-imported rest on empty step `index` (`PartSequence.rests`) as the
+ * ReBirth rest the live voice plays there (`playRest303`): the rest's pitch
+ * with TUNE, its velocity mapped as a note's (BASS 2: `playSynth`'s default,
+ * as for its notes), its note-off `length` steps later. Only reached for an
+ * engine with a gate (openrb-338), the only voice that plays rests live.
+ */
+function rebirthRestStep(track: Stem303Track, sequence: PartSequence, index: number, pitchOffset: number): Offline303Step | null {
+    if (sequence.steps[index]) return null;
+    const rest = restStepAt(sequence, index);
+    const midi = rest ? noteToMidi(rest.note) : null;
+    if (!rest || midi === null || !(rest.length > 0) || !Number.isFinite(rest.length)) return null;
+    const velocity = Math.round((track === 'bass2' ? PLAYSYNTH_DEFAULT_VELOCITY : rest.velocity) * MIDI_VELOCITY_SCALE);
+    return { note: transposeMidi(midi, pitchOffset), velocity, rest: true, rebirthRest: true, gate: rest.length };
 }
 
 /** Mono samples as the stereo buffer every stem is. */
