@@ -181,7 +181,10 @@ describe('WamFilter.init', () => {
             reply = 'silent';
             let result: Awaited<ReturnType<WamFilter['init']>> | null = null;
             void new WamFilter('w.js', 'f.wasm').init(makeContext()).then((r) => { result = r; });
-            for (let i = 0; i < 100 && !result; i++) {
+            // Wait for the outcome rather than counting ticks: compile finishes off-thread, so how many
+            // real ticks pass before the ready-timer exists depends on machine load (a count of 100 lost
+            // that race). A hang still fails: by the test timeout.
+            while (!result) {
                 await new Promise((resolve) => setImmediate(resolve));
                 await vi.advanceTimersByTimeAsync(WAM_FILTER_READY_TIMEOUT_MS + 10);
             }
