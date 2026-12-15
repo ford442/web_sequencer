@@ -134,6 +134,11 @@ export interface RestStep {
   velocity: number;
   /** Steps from the rest to its note-off: half a ReBirth step. */
   length: number;
+  /**
+   * The rest step's slide flag (divergence 3): ReBirth skips its note-off and
+   * plays the next note legato. Absent means false.
+   */
+  slide?: boolean;
 }
 
 export interface PartSequence {

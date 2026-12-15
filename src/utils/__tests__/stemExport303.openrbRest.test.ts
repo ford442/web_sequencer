@@ -1,7 +1,8 @@
 /**
- * Offline rests (divergence 2, docs/audio-engine/openrb338-voice.md): a stem
- * export of an openrb-338 part with RBS rest steps renders what the live
- * voice plays for the same part, bit for bit at 44.1 kHz.
+ * Offline rests (divergences 2 and 3, docs/audio-engine/openrb338-voice.md): a
+ * stem export of an openrb-338 part with RBS rest steps, sliding ones
+ * included, renders what the live voice plays for the same part, bit for bit
+ * at 44.1 kHz.
  *
  * The offline side is the real export path (`createStem303Renderer` →
  * `render303FreezeOffline` → the event script → openrb338.wasm). The live side
@@ -17,7 +18,7 @@ vi.mock('@/engines/Openrb338ModuleLink', () => ({ loadOpenrb338VoiceModule: load
 
 import type { Note, PartSequence, RestStep, SynthParams } from '@/types';
 import { resetHyphonNativeSessionForTests } from '@/audio-worklets/hyphonNativeSession';
-import { OPENRB338_REST_ARG } from '@/audio-worklets/openrb338';
+import { OPENRB338_REST_ARG, OPENRB338_SLIDING_REST_ARG } from '@/audio-worklets/openrb338';
 import { OPEN303_PARAM_IDS } from '@/audio-worklets/open303/shared';
 import { DEFAULT_303_PARAMS } from '@/engines/Open303Params';
 import { resetOfflineOpenrb338 } from '@/audio/offline/OfflineOpenrb338Engine';
@@ -59,7 +60,7 @@ const START_PARAMS: Array<[number, number]> = [
   [OPEN303_PARAM_IDS.setVolume, 0.9],
 ];
 
-type Ev = { frame: number; kind: 'on' | 'off' | 'rest' | 'restOff' | 'param'; note: number; value: number };
+type Ev = { frame: number; kind: 'on' | 'off' | 'rest' | 'restOff' | 'param'; note: number; value: number; slide?: boolean };
 
 /**
  * What the step handler sends SYNTH B for `seq`, in queue order: a note's
@@ -81,11 +82,15 @@ function liveEvents(seq: PartSequence): Ev[] {
     const rest = restStepAt(seq, i);
     if (!rest) return;
     const note = noteToMidi(rest.note)!;
-    events.push({ frame: f(time), kind: 'rest', note, value: Math.round(rest.velocity * 127) });
-    events.push({ frame: f(time + rest.length * STEP), kind: 'restOff', note, value: 0 });
+    const slide = rest.slide === true;
+    events.push({ frame: f(time), kind: 'rest', note, value: Math.round(rest.velocity * 127), slide });
+    events.push({ frame: f(time + rest.length * STEP), kind: 'restOff', note, value: 0, slide });
   });
   return events.map((e, i) => ({ e, i })).sort((a, b) => a.e.frame - b.e.frame || a.i - b.i).map(({ e }) => e);
 }
+
+/** The `a0` `Open303Oscillator.rest` sends a rest's pair with. */
+const restArg = (slide: boolean | undefined) => (slide ? OPENRB338_SLIDING_REST_ARG : OPENRB338_REST_ARG);
 
 async function playLive(events: Ev[], module: WebAssembly.Module, totalFrames: number): Promise<Float32Array> {
   const r = openRoute(RATE);
@@ -101,8 +106,8 @@ async function playLive(events: Ev[], module: WebAssembly.Module, totalFrames: n
       const e = events[next++];
       if (e.kind === 'on') r.route.noteOn(e.note, e.value, time(e.frame));
       else if (e.kind === 'off') r.route.noteOff(e.note, time(e.frame));
-      else if (e.kind === 'rest') r.route.noteOn(e.note, e.value, time(e.frame), OPENRB338_REST_ARG);
-      else if (e.kind === 'restOff') r.route.noteOff(e.note, time(e.frame), OPENRB338_REST_ARG);
+      else if (e.kind === 'rest') r.route.noteOn(e.note, e.value, time(e.frame), restArg(e.slide));
+      else if (e.kind === 'restOff') r.route.noteOff(e.note, time(e.frame), restArg(e.slide));
       else r.route.param(e.note, e.value, time(e.frame));
     }
     await r.flush(voice);
@@ -155,6 +160,17 @@ function handPart(): PartSequence {
   return { steps, rests };
 }
 
+/**
+ * The same part with some rests sliding (divergence 3): one before a note, one
+ * under a held note, one whose note-off would land on the next note-on, and
+ * one before an accented note.
+ */
+function slidingPart(): PartSequence {
+  const part = handPart();
+  for (const i of [1, 4, 5, 8]) part.rests![i] = { ...part.rests![i]!, slide: true };
+  return part;
+}
+
 /** Node has no OfflineAudioContext: the stem buffer only needs channels to hold samples. */
 function stubOfflineAudioContext(): void {
   vi.stubGlobal('OfflineAudioContext', function (channels: number, length: number, sampleRate: number) {
@@ -181,6 +197,7 @@ describe.skipIf(!existsSync(OPENRB_WASM))('stem export: openrb-338 rests offline
   const cases: Array<[string, () => PartSequence]> = [
     ['an imported DEVL pattern', () => importDevlTb303Part(REST_FIXTURE_STEPS)],
     ['rests under held notes and on gate closes', handPart],
+    ['sliding rests', slidingPart],
   ];
 
   it.each(cases)('%s renders bit for bit what the live voice plays', async (_name, part) => {
@@ -208,5 +225,13 @@ describe.skipIf(!existsSync(OPENRB_WASM))('stem export: openrb-338 rests offline
     delete withoutRests.rests;
     const { stem: dry } = await renderStem(withoutRests);
     expect(Array.from(dry)).not.toEqual(Array.from(stem));
+
+    // A sliding rest is rendered as one: the same rests without their slide flag sound different.
+    if (sequence.rests?.some((rest) => rest?.slide)) {
+      resetOfflineOpenrb338();
+      const plain = { ...sequence, rests: sequence.rests.map((rest) => (rest ? { ...rest, slide: false } : null)) };
+      const { stem: unslid } = await renderStem(plain);
+      expect(Array.from(unslid)).not.toEqual(Array.from(stem));
+    }
   });
 });

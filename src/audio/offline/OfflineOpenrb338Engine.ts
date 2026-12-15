@@ -98,6 +98,8 @@ function paramEvents(frame: number, params: Partial<Offline303Params> | null | u
  *   (the module slides its pitch), and the rest's own note-off `gate` steps
  *   later (default half a step), which the driver passes on only while no
  *   note is held. A slide does not drop it: it is not the gate it glides from.
+ *   With `slide` set it is a sliding rest (divergence 3): the module's
+ *   `openrb303_rest_slide`, so the next note arrives legato.
  */
 export function openrb338PatternScript(pattern: Offline303PatternData, sampleRate: number): Voice303Script {
   const tempo = pattern.tempo ?? 120;
@@ -124,12 +126,13 @@ export function openrb338PatternScript(pattern: Offline303PatternData, sampleRat
     paramEvents(frame, pattern.paramSteps?.[i], events);
     if (step.rest) {
       if (step.rebirthRest) {
-        const rest: Voice303Event = { frame, kind: 'rest', note: step.note, velocity: velocityOf(step) };
+        const slide = step.slide === true ? { slide: true } : {};
+        const rest: Voice303Event = { frame, kind: 'rest', note: step.note, velocity: velocityOf(step), ...slide };
         scheduledBy.set(rest, i);
         rests.push(rest);
         const off = startOf(i + (step.gate ?? REST_GATE_STEPS));
         // As with a note's gate close, one at the render's very end is never heard.
-        if (off < totalFrames) restOffs.push({ event: { frame: off, kind: 'restoff', note: step.note }, origin: i });
+        if (off < totalFrames) restOffs.push({ event: { frame: off, kind: 'restoff', note: step.note, ...slide }, origin: i });
       }
       continue;
     }
