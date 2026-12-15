@@ -74,6 +74,8 @@
 
 #![cfg_attr(not(test), no_std)]
 
+use core::ptr::addr_of_mut;
+
 /// Capacity of the input/output buffers. A render quantum is 128 frames today;
 /// the headroom covers a future `renderSizeHint` without an ABI change. The
 /// worklet splits anything larger into chunks of this size.
@@ -106,6 +108,9 @@ const MAX_SAMPLE_RATE: f32 = 768_000.0;
 const THIRD: f32 = 1.0 / 3.0;
 const PI: f32 = core::f32::consts::PI;
 
+/// `Engine::inv_sample_rate` before the first `init` (the pre-`init` default of 48 kHz).
+const DEFAULT_INV_SAMPLE_RATE: f32 = 1.0 / 48_000.0;
+
 #[repr(C, align(16))]
 pub struct Engine {
     freq: [f32; MAX_FRAMES],
@@ -127,12 +132,36 @@ impl Engine {
             freq: [0.0; MAX_FRAMES],
             out: [0.0; MAX_FRAMES],
             phase: 0.0,
-            inv_sample_rate: 1.0 / 48_000.0,
+            inv_sample_rate: DEFAULT_INV_SAMPLE_RATE,
             filter: Biquad::new(),
             filt: [0.0; MAX_FRAMES],
             dist: Distortion::new(),
             dist_buf: [0.0; MAX_FRAMES],
         }
+    }
+
+    /// Turn all-zero memory into exactly what `Engine::new()` builds, writing only
+    /// the fields that are not zero.
+    ///
+    /// The wasm module keeps its one `Engine` in a zeroed static, which wasm-ld
+    /// places in `.bss` and does not store in the file. `static ENGINE: Engine =
+    /// Engine::new()` is not all zero (`inv_sample_rate`, `filter.b0 = 1.0`, ...),
+    /// so it was one `.data` segment that carried the four zero `[f32; MAX_FRAMES]`
+    /// buffers (16,384 of the module's 28,933 bytes) as literal zero bytes.
+    /// The test `seeded_zeroed_memory_equals_new` pins this to `new()`.
+    ///
+    /// # Safety
+    /// `p` must be valid for writes, aligned, and point at an `Engine`-sized region
+    /// of zero bytes.
+    pub unsafe fn seed_zeroed(p: *mut Engine) {
+        // `phase` and the four buffers are already their `new()` value: zero.
+        addr_of_mut!((*p).inv_sample_rate).write(DEFAULT_INV_SAMPLE_RATE);
+        // `const` items, so the values are fixed at compile time (calling the
+        // `const fn`s here would run `Block4::of` at runtime, in the module).
+        const FILTER: Biquad = Biquad::new();
+        const DIST: Distortion = Distortion::new();
+        addr_of_mut!((*p).filter).write(FILTER);
+        addr_of_mut!((*p).dist).write(DIST);
     }
 
     pub fn init(&mut self, sample_rate: f32) -> bool {
@@ -1131,16 +1160,35 @@ mod simd {
 #[cfg(target_arch = "wasm32")]
 mod abi {
     use super::*;
-    use core::ptr::addr_of_mut;
+    use core::mem::MaybeUninit;
+    use core::ptr::addr_of;
 
-    static mut ENGINE: Engine = Engine::new();
+    // Zeroed, so it lives in `.bss` (no bytes in the file); `engine()` seeds the
+    // few non-zero fields on first use. See `Engine::seed_zeroed`.
+    static mut ENGINE: MaybeUninit<Engine> = MaybeUninit::zeroed();
+    static mut SEEDED: bool = false;
 
     /// The module is single-threaded (one instance per worklet voice, no shared
     /// memory), so this is the only reference alive while an export runs.
     #[inline(always)]
     fn engine() -> &'static mut Engine {
         // SAFETY: see above — no export re-enters and nothing else holds it.
-        unsafe { &mut *addr_of_mut!(ENGINE) }
+        // `ENGINE` is zero until `SEEDED`; `seed_zeroed` then makes it `Engine::new()`.
+        unsafe {
+            let p = addr_of_mut!(ENGINE) as *mut Engine;
+            if !*addr_of!(SEEDED) {
+                seed(p);
+            }
+            &mut *p
+        }
+    }
+
+    /// Out of line on purpose: inlined, the seed is copied into all seventeen exports.
+    #[inline(never)]
+    #[cold]
+    unsafe fn seed(p: *mut Engine) {
+        Engine::seed_zeroed(p);
+        *addr_of_mut!(SEEDED) = true;
     }
 
     #[no_mangle]
@@ -1257,6 +1305,7 @@ mod abi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::mem::MaybeUninit;
 
     const SR: f32 = 48_000.0;
 
@@ -1787,6 +1836,56 @@ mod tests {
                 assert_eq!(a.filt[..n], b.filt[..n], "len {len}");
             }
             assert_eq!((a.filter.z1, a.filter.z2), (b.filter.z1, b.filter.z2));
+        }
+    }
+
+    /// The wasm module's `Engine` starts as zeroed memory plus `seed_zeroed`
+    /// (so wasm-ld keeps its 16 KB of buffers out of the file). That must be
+    /// `Engine::new()` exactly: same fields, same first renders.
+    #[test]
+    fn seeded_zeroed_memory_equals_new() {
+        fn bytes<T>(v: &T) -> &[u8] {
+            // SAFETY: `v` is a live reference; used only on padding-free all-f64 structs.
+            unsafe { core::slice::from_raw_parts(v as *const T as *const u8, core::mem::size_of::<T>()) }
+        }
+        let mut raw: Box<MaybeUninit<Engine>> = Box::new(MaybeUninit::zeroed());
+        // SAFETY: zeroed, aligned, owned memory of an `Engine`; every field is valid at zero.
+        let seeded: &mut Engine = unsafe {
+            Engine::seed_zeroed(raw.as_mut_ptr());
+            &mut *raw.as_mut_ptr()
+        };
+        let mut fresh = Box::new(Engine::new());
+
+        assert_eq!(seeded.phase.to_bits(), fresh.phase.to_bits());
+        assert_eq!(seeded.inv_sample_rate.to_bits(), fresh.inv_sample_rate.to_bits());
+        // Biquad is f64 fields and `Block4` arrays only: no padding, so bytes are exact.
+        assert_eq!(bytes(&seeded.filter), bytes(&fresh.filter));
+        assert_eq!(seeded.dist.drive_target.to_bits(), fresh.dist.drive_target.to_bits());
+        assert_eq!(seeded.dist.mix_target.to_bits(), fresh.dist.mix_target.to_bits());
+        assert_eq!(seeded.dist.drive_now.to_bits(), fresh.dist.drive_now.to_bits());
+        assert_eq!(seeded.dist.mix_now.to_bits(), fresh.dist.mix_now.to_bits());
+        assert_eq!(seeded.dist.primed, fresh.dist.primed);
+        for buf in [&seeded.freq, &seeded.out, &seeded.filt, &seeded.dist_buf] {
+            assert!(buf.iter().all(|v| v.to_bits() == 0));
+        }
+
+        // Behaviour before any `init` / `configure`: the 48 kHz default phase
+        // increment, then an identity filter and an identity distortion.
+        for e in [&mut *seeded, &mut *fresh] {
+            e.freq_mut()[0] = 440.0;
+            e.render(SHAPE_SAW, 128, false);
+            for i in 0..128 {
+                e.filter_buf_mut()[i] = (i as f32 - 64.0) / 64.0;
+                e.dist_buf_mut()[i] = (i as f32 - 64.0) / 64.0;
+            }
+            e.filter_process(128);
+            e.dist_process(128);
+        }
+        for i in 0..128 {
+            assert_eq!(seeded.out()[i].to_bits(), fresh.out()[i].to_bits(), "render {i}");
+            assert_eq!(seeded.filt[i].to_bits(), fresh.filt[i].to_bits(), "filter {i}");
+            assert_eq!(seeded.dist_buf[i].to_bits(), fresh.dist_buf[i].to_bits(), "dist {i}");
+            assert_eq!(fresh.filt[i], (i as f32 - 64.0) / 64.0, "filter is identity {i}");
         }
     }
 
