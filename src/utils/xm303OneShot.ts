@@ -41,9 +41,10 @@ export const XM_303_MIN_SECONDS = 2;
 /** Trailing samples below this are cut from the one-shot. */
 const SILENCE_FLOOR = 1e-5;
 /**
- * An engine with no gate offline holds its note for as long as the render
- * runs (the soft Open303 engine has no VCA decay), so its one-shot is one
- * song step, the note's live gate, with this fade where the release would be.
+ * An engine with no gate offline cannot rest after its note (and highfid-cpu,
+ * with no VCA envelope, holds it for as long as the render runs), so its
+ * one-shot is one song step, the note's live gate, with this fade where the
+ * release would be.
  */
 export const XM_303_GATELESS_FADE_SECONDS = 0.005;
 
