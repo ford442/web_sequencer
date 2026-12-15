@@ -105,8 +105,8 @@ export function openrb338PatternScript(pattern: Offline303PatternData, sampleRat
   const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
   const totalFrames = startOf(pattern.steps.length);
   const events: Voice303Event[] = [];
-  /** The step that scheduled each gate close (live: the note's own step). */
-  const gateOrigin = new Map<Voice303Event, number>();
+  /** The step that scheduled each gate close (live: the note's own step) and each rest. */
+  const scheduledBy = new Map<Voice303Event, number>();
   const rests: Voice303Event[] = [];
   const restOffs: RestOff[] = [];
   paramEvents(0, pattern.params, events);
@@ -115,7 +115,7 @@ export function openrb338PatternScript(pattern: Offline303PatternData, sampleRat
   let playedAny = false;
   const closeGate = (off: { frame: number; note: number; origin: number }) => {
     const event: Voice303Event = { frame: off.frame, kind: 'off', note: off.note };
-    gateOrigin.set(event, off.origin);
+    scheduledBy.set(event, off.origin);
     events.push(event);
   };
   for (let i = 0; i < pattern.steps.length; i++) {
@@ -124,7 +124,9 @@ export function openrb338PatternScript(pattern: Offline303PatternData, sampleRat
     paramEvents(frame, pattern.paramSteps?.[i], events);
     if (step.rest) {
       if (step.rebirthRest) {
-        rests.push({ frame, kind: 'rest', note: step.note, velocity: velocityOf(step) });
+        const rest: Voice303Event = { frame, kind: 'rest', note: step.note, velocity: velocityOf(step) };
+        scheduledBy.set(rest, i);
+        rests.push(rest);
         const off = startOf(i + (step.gate ?? REST_GATE_STEPS));
         // As with a note's gate close, one at the render's very end is never heard.
         if (off < totalFrames) restOffs.push({ event: { frame: off, kind: 'restoff', note: step.note }, origin: i });
@@ -153,7 +155,7 @@ export function openrb338PatternScript(pattern: Offline303PatternData, sampleRat
   }
   // A gate close inside the render (the one at its very end is never heard).
   if (pendingOff && pendingOff.frame < totalFrames) closeGate(pendingOff);
-  return { sampleRate, totalFrames, events: mergeRestOffs(placeRests(sortEvents(events), rests), restOffs, gateOrigin) };
+  return { sampleRate, totalFrames, events: mergeRestOffs(placeRests(sortEvents(events), rests), restOffs, scheduledBy) };
 }
 
 /**
@@ -183,26 +185,30 @@ interface RestOff {
  * Place each rest's note-off among the frame-sorted events where the live
  * voice's queue has it. Live, an event is queued when its step is scheduled
  * and a frame's events apply in queue order, so on the rest's off frame it
- * comes after the gate closes of notes from the rest's step or earlier, and
- * before whatever later steps scheduled there (their params and note-ons).
- * The order decides whether a note is still held when it arrives.
+ * comes after the gate closes of notes from the rest's step or earlier and after
+ * the rest itself (a gate that rounds to the rest's own frame), and before the
+ * note-ons later steps scheduled there. The order decides whether a note is
+ * still held when it arrives.
+ *
+ * It goes after the last same-frame event scheduled at or before the rest's
+ * step, not before the first one scheduled later: a later step's param change
+ * on that frame sorts ahead of an earlier note's gate close, and stopping at
+ * it would put the note-off in front of that close, where the driver drops it.
  */
 function mergeRestOffs(
   sorted: Voice303Event[],
   restOffs: readonly RestOff[],
-  gateOrigin: ReadonlyMap<Voice303Event, number>,
+  scheduledBy: ReadonlyMap<Voice303Event, number>,
 ): Voice303Event[] {
   if (restOffs.length === 0) return sorted;
   const out = sorted.slice();
   const ordered = restOffs.slice().sort((a, b) => a.event.frame - b.event.frame || a.origin - b.origin);
   for (const { event, origin } of ordered) {
     let at = 0;
-    while (at < out.length) {
-      const e = out[at];
-      const before = e.frame < event.frame
-        || (e.frame === event.frame && (e.kind === 'restoff' || (gateOrigin.get(e) ?? Infinity) <= origin));
-      if (!before) break;
-      at++;
+    while (at < out.length && out[at].frame < event.frame) at++;
+    for (let j = at; j < out.length && out[j].frame === event.frame; j++) {
+      const e = out[j];
+      if (e.kind === 'restoff' || (scheduledBy.get(e) ?? Infinity) <= origin) at = j + 1;
     }
     out.splice(at, 0, event);
   }

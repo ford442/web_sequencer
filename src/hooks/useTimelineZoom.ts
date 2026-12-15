@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback } from 'react';
-import { MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM } from '../components/sequencer/constants';
+import { MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM } from '@/components/sequencer/constants';
 
 interface UseTimelineZoomOptions {
     containerRef: React.RefObject<HTMLElement | null>;

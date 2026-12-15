@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixes: rest note-off order, second finger on the step grid
+- **openrb-338 offline: a rest's note-off keeps live order.** On a frame with several events, a rest's note-off now goes after every event scheduled at or before the rest's own step, the rest itself included (`OfflineOpenrb338Engine` `mergeRestOffs`). Before, it went ahead of a gate close from an earlier step, and a rest shorter than one frame put its note-off before its note-on.
+- **Touch: a step does nothing while another finger is down anywhere.** The step gestures now track every touch contact on the page, so a finger on empty timeline space followed by one on a step is a pinch too; steps edit again once every finger lifts. The touch gestures cover the step-grid rows (`SvgStep`); melodic sampler steps keep their own pointer handling (`docs/ui/MOBILE_UX.md` says so).
+- The 303 comparison harness doc now says rest steps are the one place the openrb backends' event list differs from the others'.
+
 ### Collab: see where the other tab is pointing on the step grid (#1597 P3, first slice)
 - **Peer cursors.** With `?collab=local`, the step another tab is hovering or has focused gets an outline in that tab's colour. `peerCursors.ts` (Yjs-free) sends this tab's cursor and marks the peers' steps with `data-peer-cursor` / `--peer-color`, like the playhead, so the grid does not re-render. Steps carry `data-row` / `data-step`.
 - **Presence in the provider interface.** `CollabProvider` gains `setPresence`, `presence()` and presence changes on `subscribe`; the `local` provider sends a `presence` message (re-sent to new peers and every 10 s, dropped after 30 s of silence, ignored by older builds, so the protocol stays v1). Ephemeral: not in the doc, the log or undo. `__HYPHON_COLLAB__.presence()` shows it.

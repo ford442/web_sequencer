@@ -19,32 +19,32 @@
  * `Q / 20`, velocity is `round(v × 127)` with an accent above 100, a slid-into
  * note has no gate of its own.
  */
-import type { Bass2Params, PartSequence, SynthParams } from '../types';
+import type { Bass2Params, PartSequence, SynthParams } from '@/types';
 import {
     render303FreezeOffline,
     type Offline303PatternData,
     type Offline303Step,
-} from '../audio/OfflineRenderer';
-import { bufferHasNonFinite, type Offline303Params } from '../audio/offline/OfflineOpen303Engine';
-import { loadOfflineOpenrb338 } from '../audio/offline/OfflineOpenrb338Engine';
+} from '@/audio/OfflineRenderer';
+import { bufferHasNonFinite, type Offline303Params } from '@/audio/offline/OfflineOpen303Engine';
+import { loadOfflineOpenrb338 } from '@/audio/offline/OfflineOpenrb338Engine';
 import {
     resolveOffline303Automation,
     type OfflineAutomationReport,
-} from '../audio/offline/offlineLaneAutomation';
-import { createOfflineBuffer } from '../audio/offline/createOfflineContext';
-import type { LaneTimeline, Open303LaneTarget } from '../audio/automation/laneResolver';
-import { isOpenrb338Model } from '../audio-worklets/openrb338';
-import { DEFAULT_303_PARAMS } from '../engines/Open303Params';
-import { resolveTB303FreezeJob } from '../engines/tb303VoiceExtra';
-import { normalizeTB303Model } from '../engines/TB303Models';
+} from '@/audio/offline/offlineLaneAutomation';
+import { createOfflineBuffer } from '@/audio/offline/createOfflineContext';
+import type { LaneTimeline, Open303LaneTarget } from '@/audio/automation/laneResolver';
+import { isOpenrb338Model } from '@/audio-worklets/openrb338';
+import { DEFAULT_303_PARAMS } from '@/engines/Open303Params';
+import { resolveTB303FreezeJob } from '@/engines/tb303VoiceExtra';
+import { normalizeTB303Model } from '@/engines/TB303Models';
 import {
     DEFAULT_FILTER_SOURCE,
     DEFAULT_FILTER_TYPE,
     resolveFilterSource,
     resolveFilterType,
-} from '../engines/backends/filterSource';
-import { DEFAULT_DISTORTION_SOURCE, resolveDistortionSource } from '../engines/backends/distortionSource';
-import type { UnifiedAutomationLane } from '../types';
+} from '@/engines/backends/filterSource';
+import { DEFAULT_DISTORTION_SOURCE, resolveDistortionSource } from '@/engines/backends/distortionSource';
+import type { UnifiedAutomationLane } from '@/types';
 import { engineTelemetry } from './engineTelemetry';
 import { clamp } from './math';
 import { noteToMidi } from './musicTheory';

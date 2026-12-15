@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
-import { SvgStep } from '../SvgStep';
+import { SvgStep } from '@/components/sequencer/SvgStep';
 import {
     resetTouchStepGesturesForTests,
     TOUCH_LONG_PRESS_MS,
     TOUCH_TAP_SLOP_PX,
     TouchStepGesture,
     type StepToggleEvent,
-} from '../stepTouchGesture';
-import type { TrackKey } from '../../../types';
+} from '@/components/sequencer/stepTouchGesture';
+import type { TrackKey } from '@/types';
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => {
@@ -79,6 +79,23 @@ describe('TouchStepGesture', () => {
         document.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, pointerType: 'touch' }));
         g.up(1);
         expect(onTap).not.toHaveBeenCalled();
+    });
+
+    it('a step touched while another finger is already down off the steps does nothing', () => {
+        document.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, pointerType: 'touch', isPrimary: true }));
+        const { g, onTap, onLongPress } = gesture(1);
+        vi.advanceTimersByTime(TOUCH_LONG_PRESS_MS * 2);
+        g.up(1);
+        expect(onTap).not.toHaveBeenCalled();
+        expect(onLongPress).not.toHaveBeenCalled();
+    });
+
+    it('taps again once every other finger has lifted', () => {
+        document.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, pointerType: 'touch', isPrimary: true }));
+        document.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, pointerType: 'touch' }));
+        const { g, onTap } = gesture(1);
+        g.up(1);
+        expect(onTap).toHaveBeenCalledTimes(1);
     });
 
     it('ignores another pointer\'s moves and lifts', () => {

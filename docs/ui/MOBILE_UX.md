@@ -26,14 +26,14 @@ Compact mode:
 
 ## Touch on steps
 
-A mouse edits a step the moment it is pressed. A finger can't: it lands on steps every time it scrolls or pinches the grid, so on touch a step decides when the finger lifts (`src/components/sequencer/stepTouchGesture.ts`):
+A mouse edits a step the moment it is pressed. A finger can't: it lands on steps every time it scrolls or pinches the grid, so on touch a step decides when the finger lifts (`src/components/sequencer/stepTouchGesture.ts`). This covers the step-grid rows (`SvgStep`); melodic sampler steps (`MelodicStep`) keep their own pointer handling and still add a note when a finger lands.
 
 | Gesture | What it does |
 |---------|--------------|
 | **Tap** (lift within 10 px, before 0.5 s) | Same as a click: adds a note on an empty step, selects a filled one |
 | **Long-press** (hold still 0.5 s, short buzz where supported) | Same as Alt + click: slide on a synth note, the phoneme painter on a sampler step |
 | **Drag** (move past 10 px first) | Scrolls the grid with the finger; edits nothing |
-| **Two fingers** | Pinch-zoom (and nothing else): every step under a finger is left as it was |
+| **Two fingers** | Pinch-zoom (and nothing else): every step under a finger is left as it was, whichever finger landed first and wherever, until every finger lifts |
 
 A quick double tap on empty timeline space still resets the zoom; two quick taps on steps no longer do (they are two step edits).
 

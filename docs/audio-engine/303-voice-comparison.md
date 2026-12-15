@@ -47,7 +47,8 @@ and `scripts/compare-303/` (the Node CLI), `emscripten/tests/port_baseline/event
 **One event script, many backends.** `rbsSource.ts` turns a pattern into a
 `Voice303Script`: timestamped `noteOn` / `noteOff` / param events at 44.1 kHz.
 Every backend renders that same list, so two renders differ only by the voice's
-DSP. 44.1 kHz is where openrb-338 is bit-exact.
+DSP, except on ReBirth rest steps, which only the openrb backends play (see
+[Notes](#notes) below). 44.1 kHz is where openrb-338 is bit-exact.
 
 **Every registered voice has an offline target** (`voices.ts`; the registry is
 `TB303_MODELS`):
