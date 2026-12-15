@@ -367,6 +367,8 @@ accuracy.
    Still not sent: rests of legacy-format songs (the file has no pitch for
    them). Editing a step drops its rest, and a rest's own pitch cannot be
    changed yet (draw it again after another note).
+   Still not sent: rests of legacy-format songs (the file has no pitch for
+   them) and rests drawn by hand. Editing a step drops its rest.
    A whole song is still not ReBirth's render: Hyphon gates imported notes for
    a full step, where ReBirth closes them half a step in.
 3. **Sliding rest step.** A rest step with its slide flag set cannot be
