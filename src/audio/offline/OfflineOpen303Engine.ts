@@ -351,7 +351,11 @@ export class OfflineOpen303Engine {
     const k = this.params.resonance * this.profile.resFeedback;
     const filtered = this.filter.process(osc, freqHz, k, srEff);
 
-    let gain = this.params.volume;
+    // VCA, as open303_wrapper.cpp (#1578): envLevel starts at 0 and decays to
+    // a 0 floor, so the voice is silent before the first note-on and after
+    // each note dies away. The filter keeps running underneath, as there.
+    if (this.envLevel === 0) return 0;
+    let gain = this.params.volume * this.envLevel;
     if (this.accented) {
       gain *= 1 + this.params.accent * this.profile.accentGainBoost;
     }
@@ -462,9 +466,11 @@ export function patternUsesRestOrGate(pattern: Offline303PatternData): boolean {
 
 /**
  * Refuse a pattern the grid engines cannot play. They give every step a
- * note-on and have no amplitude gate, so a rest or a gate would silently
- * become a sustained note; callers must route those patterns to an engine
- * that has one (or to another renderer), never get a quietly wrong buffer.
+ * note-on and have no amplitude gate (the Open303 port's VCA follows its decay
+ * envelope, as live; a note-off does not end it), so a rest would silently
+ * become a note and a gate would be ignored; callers must route those patterns
+ * to an engine that has one (or to another renderer), never get a quietly
+ * wrong buffer.
  */
 export function assertGridPattern(pattern: Offline303PatternData, engine: string): void {
   if (patternUsesRestOrGate(pattern)) {

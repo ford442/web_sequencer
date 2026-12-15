@@ -41,6 +41,19 @@ build_and_run prophecy_offline_test
 # core promises to accept; -pthread for the two-thread ring test.
 build_and_run voice_core_test -fno-exceptions -fno-rtti -pthread
 
+# The TypeScript open303 port (src/audio/offline/OfflineOpen303Engine.ts) is
+# tested against a committed render of this voice. Re-render it and require a
+# match, so a change to open303_wrapper.cpp cannot leave that reference stale.
+PARITY_FIXTURE="$SCRIPT_DIR/../../src/audio/offline/__tests__/fixtures/open303CppParity.json"
+echo "Compiling tb303_ts_parity_dump…"
+g++ -std=c++17 -O2 -Wall -Wextra \
+    -I "$SCRIPT_DIR/emscripten_stub" \
+    "$SCRIPT_DIR/tb303_ts_parity_dump.cpp" \
+    -o "$TMP/tb303_ts_parity_dump"
+"$TMP/tb303_ts_parity_dump" "$TMP/open303CppParity.json"
+node "$SCRIPT_DIR/check_open303_parity_fixture.mjs" "$TMP/open303CppParity.json" "$PARITY_FIXTURE"
+echo
+
 # Output-level alignment across the realtime 303 voices. Needs the rosic sources
 # from the jc303_wasm submodule, so it is skipped when that is not checked out.
 OPEN303_DSP="$SCRIPT_DIR/../../jc303_wasm/src/dsp/open303"
