@@ -3,6 +3,7 @@ import type { Note, PartSequence, RestStep, TrackKey } from '../../types';
 import type { AlignmentResult } from '../../engines/rubberband/PhonemeAligner';
 import type { SequencerCellCoord } from '../../utils/sequencerGridKeyboard';
 import { SequencerRow, type SequencerRowHandle } from './SequencerRow';
+import type { StepToggleEvent } from './stepTouchGesture';
 
 interface SequencerRowWrapperProps {
     row: { key: TrackKey; label: string };
@@ -15,7 +16,7 @@ interface SequencerRowWrapperProps {
     isSelected: boolean;
     activeSlot: number;
     trackSlots: (PartSequence | PartSequence[] | null)[];
-    handleStepPointerDown: (k: TrackKey, i: number, e: React.PointerEvent | React.KeyboardEvent) => void;
+    handleStepPointerDown: (k: TrackKey, i: number, e: StepToggleEvent) => void;
     onRightMouseDown: (k: TrackKey, i: number, e: React.MouseEvent) => void;
     onEditLength: (k: TrackKey, i: number, len: number) => void;
     onSelectRow: (k: TrackKey) => void;

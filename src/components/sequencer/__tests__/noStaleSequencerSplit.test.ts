@@ -61,6 +61,7 @@ describe('sequencer/ split has no stale abandoned duplicates', () => {
             'playhead.ts',
             'sequencerFit.ts',
             'stepHitGeometry.ts',
+            'stepTouchGesture.ts',
         ]);
     });
 });

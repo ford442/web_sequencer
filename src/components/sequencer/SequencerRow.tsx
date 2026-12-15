@@ -13,6 +13,7 @@ import { PianoRollChip } from './PianoRollChip';
 import { NUM_STEPS } from '../../constants';
 import { setStepPlayhead } from './playhead';
 import { SequencerLayoutContext } from './sequencerFit';
+import type { StepToggleEvent } from './stepTouchGesture';
 
 /**
  * `trackStep` maps a row to the step it is playing when tracks loop at their own
@@ -23,7 +24,7 @@ export interface SequencerRowHandle { setHighlight: (step: number, trackStep?: H
 
 interface SequencerRowProps {
     rowKey: TrackKey, label: string, rowIndex: number, steps: (Note | null)[], isSelected: boolean, activeSlot: number,
-    trackSlots: (PartSequence | PartSequence[] | null)[], onToggle: (k: TrackKey, i: number, e: React.PointerEvent | React.KeyboardEvent) => void,
+    trackSlots: (PartSequence | PartSequence[] | null)[], onToggle: (k: TrackKey, i: number, e: StepToggleEvent) => void,
     onRightMouseDown: (k: TrackKey, i: number, e: React.MouseEvent) => void, onEditLength: (k: TrackKey, i: number, len: number) => void,
     onSelectRow: (k: TrackKey) => void, onSelectSlot: (k: TrackKey, slot: number) => void,
     onSelectionStart?: (k: TrackKey, i: number) => void,
