@@ -72,6 +72,24 @@ test.describe('ai-song:render — agent render hook', () => {
         expect(Math.max(...centroids) / Math.min(...centroids)).toBeLessThan(1.3);
     });
 
+    test('rave-303-sketch.json --compare-live → a timbre report per 303 stem, live and export side by side', async () => {
+        // The live-vs-export gap this measures is the open bug, so the spec pins
+        // the check's plumbing and the export's sweep, and attaches the
+        // comparison rather than asserting it passes.
+        const { report, files } = await renderAISongInPage(page, fixture('rave-303-sketch'), { ...ALL, formats: ['wav'], compareLive: true });
+        const partA = report.timbre?.partA;
+        expect(partA, 'partA timbre entry').toBeDefined();
+        expect(partA!.liveSource).toBe('open303-lead303');
+        expect(partA!.live, 'the live capture is silent').not.toBeNull();
+        expect(partA!.vsLive).not.toBeNull();
+        expect(files.map((f) => f.path)).toContain('timbre/partA-live.wav');
+        // The cutoff lane opens over bar 1 and closes over bar 2 (beats 1–8).
+        const c = partA!.export.segments.map((s) => s.centroidHz ?? 0);
+        expect(c[3], `export centroid per beat: ${c.join(' / ')}`).toBeGreaterThan(c[0] * 1.2);
+        expect([EXIT.ok, EXIT.timbre]).toContain(report.exitCode);
+        test.info().annotations.push({ type: 'timbre partA vs live', description: JSON.stringify(partA!.vsLive!.summary) });
+    });
+
     test('strict mode: a kick lane fails the import with the warning in the report', async () => {
         const song = editable('minimal');
         song.automation = [{ target: 'kick', parameter: 'decay', steps: Array.from({ length: 16 }, (_, i) => i * 8) }];

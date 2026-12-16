@@ -7,7 +7,8 @@ modal, no listening.
 ```bash
 pnpm run build                    # once: the command serves dist/
 pnpm run ai-song:render path/to/song.json --out out/my-song \
-  [--formats wav,rbs,mid,xm] [--stems] [--engine303 open303|jc303] [--no-strict] [--url http://…]
+  [--formats wav,rbs,mid,xm] [--stems] [--engine303 open303|jc303] [--no-strict] [--url http://…] \
+  [--compare-live] [--timbre-golden golden.json] [--write-timbre-golden golden.json]
 ```
 
 It serves `dist/` with `vite preview` (or uses `--url`), boots the app in
@@ -94,6 +95,7 @@ part is buried.
 | 2 | Validation error, or — strict mode — any importer warning |
 | 3 | A render or export failed (`errors` names it) |
 | 4 | Everything rendered but `mix.wav` is silent |
+| 5 | `--compare-live` / `--timbre-golden`: a 303 stem's timbre diverges (see below) |
 
 `report.json` is written for codes 2–4 too.
 
@@ -119,6 +121,61 @@ oscillator ([automation.md § Offline renders](automation.md#offline-renders-ste
 `captureLive` (below) records them; `tests/ai-song-render.spec.ts` uses it to
 show a cutoff lane moves a JC303 voice (through `jc303_set_param`) the way it
 moves open303.
+
+## Live-vs-export timbre check (`--compare-live`, `--timbre-golden`)
+
+The offline render — stems, `mix.wav`, and so the MiniMax guide tracks built
+from them — does not run the live 303 engine (see `--engine303` above). When
+the two drift apart, a guide track sounds "untrue" to what was heard live.
+These flags catch that before the guide track is made:
+
+```bash
+# Export vs the live voice, captured in real time in the same page
+pnpm run ai-song:render test-fixtures/ai-song/rave-303-sketch.json --compare-live --out out/rave
+
+# Pin a known-good render, then check later renders against it
+pnpm run ai-song:render test-fixtures/ai-song/rave-303-sketch.json --write-timbre-golden out/rave-golden.json
+pnpm run ai-song:render test-fixtures/ai-song/rave-303-sketch.json --timbre-golden out/rave-golden.json
+```
+
+Both render the stems (written only with `--stems`). For each 303 stem with
+notes (`partA` / `partB` / `bass2`), the export is reduced to a per-**beat**
+profile — RMS, spectral centroid, and `highBand`, the share of energy above
+1 kHz (how open the filter is). `--compare-live` also runs `captureLive` on the
+matching voice (`synthA` / `synthB` / `bass2`), writes it as
+`timbre/<stem>-live.wav`, lines its first onset up with the export's, and
+compares the two; `--timbre-golden` compares against a profile file
+(`--write-timbre-golden` output, or any `report.json` that has a `timbre`
+section). Live capture plays the song in real time, so `--compare-live` adds
+about the song's length per 303 track.
+
+A comparison fails, and the run exits 5, when (defaults in
+[`src/agent/timbreCompare.ts`](../src/agent/timbreCompare.ts),
+`DEFAULT_TIMBRE_THRESHOLDS`):
+
+| Check | Fails when |
+|-------|-----------|
+| timbre | median per-beat centroid differs by more than 0.5 octave |
+| envelope | a beat's level, relative to each side's average, differs by more than 6 dB |
+| filter | a beat's `highBand` differs by more than 0.2 |
+| automation | the reference centroid moves (≥ 1.3×) and the export's does not follow it (correlation < 0.5) or is flattened to under a third of its range |
+| coverage | fewer than half the reference's audible beats are audible in the export |
+
+The absolute level offset is reported (`summary.levelOffsetDb`) but does not
+fail: the stem and the voice tap are gain-staged differently. `report.json`
+gains a `timbre` section — per stem `export` and `live` profiles, and
+`vsLive` / `vsGolden` with `ok`, `failures`, `summary` and per-beat diffs —
+and the console prints a one-line summary per comparison.
+
+`test-fixtures/ai-song/rave-303-sketch.json` (140 BPM, 2 bars, an accented,
+sliding A-minor line with a cutoff lane that opens over bar 1 and closes over
+bar 2) is the fixture for this. `src/agent/__tests__/timbreCompare.test.ts`
+proves the thresholds on a synthetic 303 driven by that fixture (a matching
+export passes; a lane that was not rendered, an export 3 octaves too bright,
+a different envelope and a silent export each fail), and
+`tests/ai-song-render.spec.ts` runs `--compare-live` on it against the built
+app and attaches the result. Add new rave sketches next to it and run them
+through the same command.
 
 ## The hook: `window.__HYPHON_AGENT__`
 

@@ -3,6 +3,7 @@
  *
  *   pnpm run ai-song:render path/to/song.json --out out/my-song \
  *     [--formats wav,rbs,mid,xm] [--stems] [--engine303 open303|jc303] [--no-strict]
+ *     [--compare-live] [--timbre-golden golden.json] [--write-timbre-golden golden.json]
  *
  * Serves the built app (`dist/`, so run `pnpm run build` first) or uses
  * `--url`, boots it in headless Chromium with `?agent=1`, and drives
@@ -12,7 +13,8 @@
  * metrics (peak, LUFS, RMS and spectral centroid per bar).
  *
  * Exit codes: 0 ok · 1 usage / boot · 2 validation (or a strict-mode warning)
- * · 3 render or export failure · 4 silent master. See docs/ai-song-render.md.
+ * · 3 render or export failure · 4 silent master · 5 303 timbre mismatch
+ * (`--compare-live` / `--timbre-golden`). See docs/ai-song-render.md.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -22,7 +24,16 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { initializeHyphonAudio } from '../tests/helpers/boot';
-import { EXIT, RENDER_FORMATS, parseFormats, renderAISongInPage, type RenderOptions } from './ai-song-render/render';
+import {
+    EXIT,
+    RENDER_FORMATS,
+    TIMBRE_TRACKS,
+    parseFormats,
+    renderAISongInPage,
+    type RenderOptions,
+    type TimbreStem,
+} from './ai-song-render/render';
+import type { TimbreProfile } from '../src/agent/timbreCompare';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -33,6 +44,11 @@ const USAGE = `Usage: pnpm run ai-song:render <song.json> [options]
   --stems                 Also write stems/*.wav and their metrics
   --engine303 <engine>    open303 | jc303 — put every 303 voice on this engine
   --no-strict             Load the song even if the importer warns (default: warnings fail)
+  --compare-live          Capture each 303 voice live and fail (exit 5) when its exported
+                          stem's timbre / envelope / filter automation diverges
+  --timbre-golden <file>  Compare each 303 stem to a golden profile (exit 5 on divergence)
+  --write-timbre-golden <file>
+                          Write this render's 303 stem profiles as a golden file
   --url <url>             Use a running Hyphon instead of serving dist/
   -h, --help              This text`;
 
@@ -40,12 +56,29 @@ interface CliArgs extends RenderOptions {
     song: string;
     out: string;
     url: string | null;
+    timbreGoldenPath: string | null;
+    writeTimbreGolden: string | null;
+}
+
+/** A golden file (`--write-timbre-golden`) or a report.json with a `timbre` section. */
+function readTimbreGolden(path: string): Partial<Record<TimbreStem, TimbreProfile>> {
+    const json = JSON.parse(readFileSync(resolve(path), 'utf8')) as {
+        stems?: Partial<Record<TimbreStem, TimbreProfile>>;
+        timbre?: Partial<Record<TimbreStem, { export: TimbreProfile }>>;
+    };
+    if (json.stems) return json.stems;
+    if (json.timbre) {
+        return Object.fromEntries(Object.entries(json.timbre).map(([stem, entry]) => [stem, entry!.export]));
+    }
+    throw new Error(`${path} has neither "stems" nor "timbre"`);
 }
 
 function parseArgs(argv: string[]): CliArgs {
     let song: string | null = null;
     let out: string | null = null;
     let url: string | null = null;
+    let timbreGoldenPath: string | null = null;
+    let writeTimbreGolden: string | null = null;
     const options: RenderOptions = { formats: [...RENDER_FORMATS], stems: false, strict: true };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -66,6 +99,9 @@ function parseArgs(argv: string[]): CliArgs {
             case '--stems': options.stems = true; break;
             case '--no-strict': options.strict = false; break;
             case '--url': url = value(); break;
+            case '--compare-live': options.compareLive = true; break;
+            case '--timbre-golden': timbreGoldenPath = value(); break;
+            case '--write-timbre-golden': writeTimbreGolden = value(); break;
             case '--engine303': {
                 const engine = value();
                 if (engine !== 'open303' && engine !== 'jc303') throw new Error(`--engine303 must be open303 or jc303, not "${engine}"`);
@@ -79,7 +115,8 @@ function parseArgs(argv: string[]): CliArgs {
         }
     }
     if (!song) throw new Error('no song given');
-    return { ...options, song, out: out ?? join('out', basename(song, extname(song))), url };
+    if (writeTimbreGolden && !options.formats.includes('wav')) throw new Error('--write-timbre-golden needs the wav format');
+    return { ...options, song, out: out ?? join('out', basename(song, extname(song))), url, timbreGoldenPath, writeTimbreGolden };
 }
 
 function freePort(): Promise<number> {
@@ -130,6 +167,13 @@ function summarize(report: Awaited<ReturnType<typeof renderAISongInPage>>['repor
     if (master) {
         lines.push(`  mix.wav: ${master.durationSeconds}s, peak ${master.peakDbfs ?? '-inf'} dBFS, ${master.integratedLufs ?? '-inf'} LUFS`);
     }
+    for (const [stem, entry] of Object.entries(report.timbre ?? {})) {
+        for (const [label, cmp] of [['live', entry?.vsLive], ['golden', entry?.vsGolden]] as const) {
+            if (!cmp) continue;
+            const s = cmp.summary;
+            lines.push(`  timbre ${stem} vs ${label}: ${cmp.ok ? 'ok' : 'MISMATCH'} — centroid ${s.medianCentroidOctaves ?? '-'} oct, envelope ${s.maxSegmentRmsDb ?? '-'} dB, filter Δ${s.maxHighBandDelta ?? '-'}, trend r=${s.trendCorrelation ?? '-'}, level ${s.levelOffsetDb ?? '-'} dB`);
+        }
+    }
     lines.push(`  files: ${report.files.join(', ') || '(none)'}`);
     return lines.join('\n');
 }
@@ -151,6 +195,17 @@ async function main(): Promise<number> {
         return EXIT.usage;
     }
 
+    if (args.timbreGoldenPath) {
+        try {
+            args.timbreGolden = readTimbreGolden(args.timbreGoldenPath);
+        } catch (error) {
+            console.error(`ai-song:render: cannot read ${args.timbreGoldenPath}: ${error instanceof Error ? error.message : String(error)}`);
+            return EXIT.usage;
+        }
+    }
+    // Writing a golden needs the profiles even without a comparison.
+    if (args.writeTimbreGolden && !args.timbreGolden) args.timbreGolden = {};
+
     let server: ChildProcess | null = null;
     const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
     try {
@@ -171,6 +226,14 @@ async function main(): Promise<number> {
             writeFileSync(join(out, file.path), file.bytes);
         }
         writeFileSync(join(out, 'report.json'), `${JSON.stringify({ song: args.song, ...report }, null, 2)}\n`);
+        if (args.writeTimbreGolden && report.timbre) {
+            const stems = Object.fromEntries(
+                Object.entries(report.timbre).filter(([stem]) => stem in TIMBRE_TRACKS).map(([stem, entry]) => [stem, entry!.export]),
+            );
+            mkdirSync(dirname(resolve(args.writeTimbreGolden)), { recursive: true });
+            writeFileSync(resolve(args.writeTimbreGolden), `${JSON.stringify({ song: args.song, stems }, null, 2)}\n`);
+            console.log(`  timbre golden: ${args.writeTimbreGolden} (${Object.keys(stems).join(', ') || 'no 303 stems'})`);
+        }
         console.log(summarize(report, args.out));
         return report.exitCode;
     } catch (error) {

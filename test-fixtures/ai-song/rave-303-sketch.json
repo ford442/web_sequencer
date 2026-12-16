@@ -1,0 +1,60 @@
+{
+  "meta": {
+    "title": "Rave 303 Sketch",
+    "author": "hyphon-fixtures",
+    "version": "1.0",
+    "createdAt": "2026-12-16T00:00:00Z",
+    "generator": "hyphon-fixtures",
+    "prompt": "A short rave acid line: driving 16ths with accents and slides, and a filter opening over bar 1 and closing over bar 2. The live-vs-export timbre fixture.",
+    "tags": ["fixture", "rave", "303", "timbre"]
+  },
+  "globals": {
+    "tempo": 140
+  },
+  "tracks": {
+    "synthA": {
+      "notes": [
+        { "step": 0, "note": "A1", "velocity": 0.95, "accent": true },
+        { "step": 2, "note": "A1" },
+        { "step": 3, "note": "A2", "slide": true },
+        { "step": 4, "note": "A1" },
+        { "step": 6, "note": "C2", "accent": true },
+        { "step": 8, "note": "A1" },
+        { "step": 10, "note": "E2", "slide": true },
+        { "step": 11, "note": "G2" },
+        { "step": 12, "note": "A1", "accent": true },
+        { "step": 14, "note": "A2" },
+        { "step": 16, "note": "A1", "velocity": 0.95, "accent": true },
+        { "step": 18, "note": "A1" },
+        { "step": 19, "note": "C3", "slide": true },
+        { "step": 20, "note": "A1" },
+        { "step": 22, "note": "D2", "accent": true },
+        { "step": 24, "note": "A1" },
+        { "step": 26, "note": "G2", "slide": true },
+        { "step": 27, "note": "E2" },
+        { "step": 28, "note": "A1", "accent": true },
+        { "step": 30, "note": "A2" }
+      ],
+      "params": {
+        "waveform": "303-saw",
+        "filterCutoff": 900,
+        "filterResonance": 22,
+        "decay": 0.3
+      }
+    },
+    "kick": [
+      true, false, false, false, true, false, false, false,
+      true, false, false, false, true, false, false, false,
+      true, false, false, false, true, false, false, false,
+      true, false, false, false, true, false, false, false
+    ]
+  },
+  "automation": [
+    {
+      "target": "synthA",
+      "parameter": "filterCutoff",
+      "steps": [10, 16, 22, 28, 35, 42, 50, 58, 66, 74, 82, 90, 98, 106, 114, 122, 127, 120, 112, 104, 96, 88, 80, 72, 64, 56, 48, 40, 32, 24, 18, 12],
+      "interpolation": "linear"
+    }
+  ]
+}
