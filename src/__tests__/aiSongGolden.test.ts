@@ -55,7 +55,7 @@ beforeEach(() => {
   automationStore.reset();
 });
 
-describe.each(['minimal', 'full'])('AI song fixture: %s', (name) => {
+describe.each(['minimal', 'full', 'rave-303-sketch'])('AI song fixture: %s', (name) => {
   it('validates against the published schema', () => {
     expect(validateAISongData(loadFixture(name))).toEqual({ valid: true });
   });

@@ -167,6 +167,33 @@ export function spectralCentroid(mono: Float32Array, sampleRate: number, start =
     return energy > 1e-9 ? weighted / energy : null;
 }
 
+/**
+ * Fraction of `mono`'s spectral power over `[start, end)` that lies at or above
+ * `splitHz` — how open a low-pass filter sounds, independent of level. Null
+ * when silent.
+ */
+export function highBandFraction(mono: Float32Array, sampleRate: number, splitHz: number, start = 0, end = mono.length): number | null {
+    const re = new Float64Array(FFT_SIZE);
+    const im = new Float64Array(FFT_SIZE);
+    const splitBin = Math.max(1, Math.round((splitHz * FFT_SIZE) / sampleRate));
+    let high = 0;
+    let total = 0;
+    for (let frame = start; frame < end; frame += HOP) {
+        for (let i = 0; i < FFT_SIZE; i++) {
+            const idx = frame + i;
+            re[i] = idx < end ? mono[idx] * HANN[i] : 0;
+            im[i] = 0;
+        }
+        fft(re, im);
+        for (let bin = 1; bin < FFT_SIZE / 2; bin++) {
+            const p = re[bin] * re[bin] + im[bin] * im[bin];
+            total += p;
+            if (bin >= splitBin) high += p;
+        }
+    }
+    return total > 1e-9 ? high / total : null;
+}
+
 // ---------------------------------------------------------------------------
 // Levels
 // ---------------------------------------------------------------------------
