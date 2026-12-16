@@ -6,6 +6,7 @@ import type * as ort from 'onnxruntime-web';
 import { loadOrt, type Ort } from './ortRuntime';
 import { fetchPublicArrayBuffer, fetchPublicJson, isMissingPublicAsset } from '../utils/publicAsset';
 import { resolvePublicAsset } from '../utils/engineTelemetry';
+import { normalizeTtsLevel } from './ttsLevel';
 
 interface StyleData {
     style_ttl: { data: number[], dims: number[] };
@@ -339,8 +340,11 @@ export class SupertonicService {
         // 6. Vocoder
         const vocOut = await this.models.vocoder.run({ latent: xtTensor });
 
-        // Return raw data
-        return vocOut.wav_tts.data as Float32Array;
+        // The vocoder renders 10-15 dB below the kit; bring every phrase onto
+        // the shared TTS level target (see ttsLevel.ts).
+        const { samples, gain } = normalizeTtsLevel(vocOut.wav_tts.data as Float32Array, sampleRate);
+        log.debug(`Supertonic: level compensation ${(20 * Math.log10(gain)).toFixed(1)} dB`);
+        return samples;
     }
 
     getLastTokenDurations(): number[] | null {
