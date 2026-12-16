@@ -138,6 +138,7 @@ Only these markdown files may live at the repository root. `pnpm run check:root`
 | [TTS_DEPLOYMENT.md](docs/tts/TTS_DEPLOYMENT.md) | TTS deployment, assets, troubleshooting |
 | [TTS_IMPLEMENTATION_SUMMARY.md](docs/tts/TTS_IMPLEMENTATION_SUMMARY.md) | Per-bank TTS implementation |
 | [TTS_PER_BANK_VERIFICATION.md](docs/tts/TTS_PER_BANK_VERIFICATION.md) | Manual per-bank TTS testing |
+| [TTS_LEVELS.md](docs/tts/TTS_LEVELS.md) | TTS bank loudness vs 303 / drums, level compensation |
 | [TTS_VISUAL_GUIDE.md](docs/tts/TTS_VISUAL_GUIDE.md) | TTS voice designer visual guide |
 | [VOCAL_WORKSTATION_PLAN.md](docs/tts/VOCAL_WORKSTATION_PLAN.md) | Vocal workstation feature plan |
 

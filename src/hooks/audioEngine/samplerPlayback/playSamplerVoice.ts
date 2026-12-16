@@ -234,6 +234,9 @@ export function createPlaySamplerVoice(
             ? noteParams.filterResonance * 20
             : (params.filterResonance ?? 0);
         strip.updateFilter(filterCutoff, filterResonance, triggerTime);
+        // Bank volume: loop / wavetable apply it on their per-note GainNode; the
+        // stretch voice has none, so it lands on the strip output.
+        strip.updateVolume(params.volume ?? 1, triggerTime);
 
         const rawSpectralDepth =
           noteParams?.spectralPanDepth !== undefined ? noteParams.spectralPanDepth : spectralPanDepth;

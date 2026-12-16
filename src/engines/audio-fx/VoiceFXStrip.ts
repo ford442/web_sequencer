@@ -135,6 +135,11 @@ export class VoiceFXStrip {
         this.input.connect(this.filter);
     }
 
+    /** Output level (the bank's `volume`); post-fader, so the reverb/delay sends follow it. */
+    updateVolume(volume: number, time: number) {
+        this.output.gain.setValueAtTime(Math.max(0, volume), time);
+    }
+
     updateFilter(cutoff: number, resonance: number, time: number) {
         this.filter.frequency.setValueAtTime(cutoff, time);
         this.filter.Q.setValueAtTime(resonance, time);
