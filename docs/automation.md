@@ -84,7 +84,7 @@ first lane per `target:parameter` with a value wins the step.
 |----------|------------|-------|
 | `render303FreezeOffline` / `render303Offline*` (open303, jc303, highfid-cpu) | `Offline303PatternData.paramSteps`: cutoff, resonance, decay, envMod, accent, volume, set as each step starts and held | The normalised values the worklet gets live |
 | `gpu-highfid` | An automated pattern renders through highfid-cpu: the shader takes one param set per pattern | — |
-| Stems + AI preview (`renderSynthPattern`) | Filter cutoff + resonance; decay on 303 voices. 303 voices move the filter on every step of a held note, as the scheduler does; other voices keep the value the note started with, as the per-note override does | 303: `× 8000` Hz / `× 20` (`Open303Manager`'s knob scale); others: `× 20000` Hz / `× 20` (`playSynth`) |
+| Stems + AI preview (`renderSynthPattern`) | Filter cutoff + resonance; decay on 303 voices. 303 voices move the filter on every step of a held note, as the scheduler does; other voices keep the value the note started with, as the per-note override does | `× 8000` Hz / `× 20` on every voice — the CUTOFF / RES knob scale, which is what `playSynth` applies to a lane live (oscillator voices included) |
 
 What a renderer cannot play is reported, never dropped: `StemExportReport.automation`
 (also in the ZIP's `metadata.json`, and a toast), and `AISongPreviewResult.automation`
@@ -104,6 +104,15 @@ What a renderer cannot play is reported, never dropped: `StemExportReport.automa
 Unrouted targets (drums, sampler, `filterMode`, `waveform`, `pitch`, delay) are
 out of scope here; see #1387.
 
+**Null steps.** An authored `null` is "no point", not "back to the knob": once
+a lane has a point, every step has a value. Before the first point the lane
+holds that point's value, after the last it holds the last, and an interior
+run of nulls follows the lane's interpolation (`step` holds, `linear` /
+`smooth` glide across). Live and offline resolve it identically
+(`interpolateLaneAtStep`); `automationRenderParity.test.ts` pins it. To let the
+knob through for part of a pattern, split the movement into a pattern-scoped
+lane instead of padding with nulls.
+
 ## Testing touchpoints
 
 - `src/__tests__/RbsParser.test.ts` validates sample-file parse + parse→convert flow.
@@ -112,3 +121,4 @@ out of scope here; see #1387.
 - `src/__tests__/laneResolver.test.ts` checks live/offline parity: the fixture lanes resolve to exactly what the scheduler schedules.
 - `src/__tests__/offlineAutomation.freeze.test.ts` is the spectral golden: a frozen 303 gets brighter and darker with the cutoff lane on every engine family; a flat render does not move.
 - `src/utils/__tests__/offlineAutomation.preview.test.ts` and `stemExport.automation.test.ts` cover the preview and stem paths.
+- `src/__tests__/automationRenderParity.test.ts` checks a filter sweep and a resonance climb on synthA / synthB / bass2 reach the stem renderer at the Hz / Q live `playSynth` plays, for the Web Audio, rust, cpp, dwgs and 303 voices and all three interpolations, and lists the routed lanes the stem render still reports as not rendered.

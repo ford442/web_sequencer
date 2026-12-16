@@ -215,7 +215,7 @@ Optional array of lanes. Each lane drives exactly one parameter on one target.
 |-------|------|----------|-------|
 | `target` | enum | ✅ | `synthA`, `synthB`, `bass2`, `kick`, `snare`, `closedHat`, `openHat`, `sampler`, `master` |
 | `parameter` | enum | ✅ | Must be valid **for that target** (table below) |
-| `steps` | `(number \| null)[]` | ✅ | One entry per step, `0–127` or `null` for "no change" |
+| `steps` | `(number \| null)[]` | ✅ | One entry per step, `0–127` or `null` for "no point here" — the lane holds / interpolates across it, it does not hand the step back to the knob ([automation.md](automation.md#offline-renders-stems-ai-preview-303-freeze)) |
 | `interpolation` | `"step" \| "linear" \| "smooth"` | — | Default `"step"` |
 
 `steps.length` must **exactly** match the pattern length. In v1.0 the importer

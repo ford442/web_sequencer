@@ -69,8 +69,8 @@ describe('song preview — clip lanes', () => {
         expect(synthA.sequence.steps.filter(Boolean)).toHaveLength(32);
         const cutoff = synthA.automation!.filterCutoff!;
         expect(cutoff[0]).toBe(20); // 0 → floored at 20 Hz, like playSynth
-        expect(cutoff[5]).toBeCloseTo(0.25 * 20000);
-        expect(cutoff[15]).toBeCloseTo(0.75 * 20000);
+        expect(cutoff[5]).toBeCloseTo(0.25 * 8000);
+        expect(cutoff[15]).toBeCloseTo(0.75 * 8000);
         expect(cutoff.slice(16)).toEqual(Array(16).fill(null));
     });
 });

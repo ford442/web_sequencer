@@ -102,7 +102,8 @@ describe('laneResolver', () => {
       [{ target: 'synthA', waveform: 'sawtooth' }],
     );
     expect(byTarget.synthA?.perStep).toBe(false);
-    expect(byTarget.synthA?.filterCutoff?.[15]).toBe(20000);
+    // The CUTOFF knob's full scale (`playSynth`: lane × 8000 Hz), not 20 kHz.
+    expect(byTarget.synthA?.filterCutoff?.[15]).toBe(8000);
   });
 
   it('first enabled lane per target:parameter wins; disabled and note FX lanes do not play', () => {
