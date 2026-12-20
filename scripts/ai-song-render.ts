@@ -68,7 +68,7 @@ function readTimbreGolden(path: string): Partial<Record<TimbreStem, TimbreProfil
     };
     if (json.stems) return json.stems;
     if (json.timbre) {
-        return Object.fromEntries(Object.entries(json.timbre).map(([stem, entry]) => [stem, entry!.export]));
+        return Object.fromEntries(Object.entries(json.timbre).map(([stem, entry]) => [stem, entry.export]));
     }
     throw new Error(`${path} has neither "stems" nor "timbre"`);
 }
@@ -228,7 +228,7 @@ async function main(): Promise<number> {
         writeFileSync(join(out, 'report.json'), `${JSON.stringify({ song: args.song, ...report }, null, 2)}\n`);
         if (args.writeTimbreGolden && report.timbre) {
             const stems = Object.fromEntries(
-                Object.entries(report.timbre).filter(([stem]) => stem in TIMBRE_TRACKS).map(([stem, entry]) => [stem, entry!.export]),
+                Object.entries(report.timbre).filter(([stem]) => stem in TIMBRE_TRACKS).map(([stem, entry]) => [stem, entry.export]),
             );
             mkdirSync(dirname(resolve(args.writeTimbreGolden)), { recursive: true });
             writeFileSync(resolve(args.writeTimbreGolden), `${JSON.stringify({ song: args.song, stems }, null, 2)}\n`);

@@ -28,7 +28,10 @@ env:
 jobs:
   smoke:
     name: Smoke (built dist/, Chromium)
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is now ubuntu-26.04, where Playwright 1.57 cannot install its
+    # browsers ("Playwright does not support chromium on ubuntu26.04-x64"). Move back once
+    # @playwright/test supports 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
