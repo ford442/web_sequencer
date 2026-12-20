@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveParamAtStep } from '../audio/automation/laneResolver';
 import { resolveSynthLaneAutomation } from '../audio/offline/offlineLaneAutomation';
 import { resolveEffectiveParams } from '../hooks/audioEngine/audioPlayback/playSynth';
-import type { SynthParams, UnifiedAutomationLane } from '../types';
+import type { SynthParams, UnifiedAutomationLane, Waveform } from '../types';
 
 const STEPS = 32;
 
@@ -70,7 +70,7 @@ const KNOB: SynthParams = {
 } as SynthParams;
 
 /** What live playback hands the voice on `step`: the per-note override, scaled by `playSynth`. */
-function liveAt(lanes: UnifiedAutomationLane[], target: string, step: number, waveform: string) {
+function liveAt(lanes: UnifiedAutomationLane[], target: string, step: number, waveform: Waveform) {
   const forParam = (p: string) => lanes.filter((l) => l.target === target && l.parameter === p);
   const cutoff = resolveParamAtStep(forParam('filterCutoff'), step, 0);
   const resonance = resolveParamAtStep(forParam('filterResonance'), step, 0);
@@ -97,7 +97,7 @@ function offlineAt(
   };
 }
 
-const VOICES: Array<{ target: 'synthA' | 'synthB' | 'bass2'; waveform: string }> = [
+const VOICES: Array<{ target: 'synthA' | 'synthB' | 'bass2'; waveform: Waveform }> = [
   { target: 'synthA', waveform: 'sawtooth' },
   { target: 'synthA', waveform: 'rust-saw' },
   { target: 'synthA', waveform: 'cpp-saw' },
