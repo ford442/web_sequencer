@@ -158,7 +158,7 @@ describe('automation render parity: filter sweep + resonance climb', () => {
   it('a 127 lane lands where the CUTOFF knob does at full turn (8000 Hz), not past it', () => {
     for (const waveform of ['sawtooth', 'rust-saw', 'cpp-saw', 'dwgs-saw']) {
       const { byTarget } = resolveSynthLaneAutomation(
-        [lane('synthA', 'filterCutoff', Array(16).fill(127), 'step')],
+        [lane('synthA', 'filterCutoff', Array<number>(16).fill(127), 'step')],
         { totalSteps: 16, stepCount: 16, songMode: false },
         [{ target: 'synthA', waveform }],
       );
@@ -171,7 +171,7 @@ describe('automation render parity: what the stem / preview render still cannot 
   const ROUTED = ['filterCutoff', 'filterResonance', 'decay', 'envMod', 'accent', 'volume', 'drive'];
   const report = (target: 'synthA' | 'bass2', waveform: string) =>
     resolveSynthLaneAutomation(
-      ROUTED.map((p) => lane(target, p, Array(16).fill(64), 'step')),
+      ROUTED.map((p) => lane(target, p, Array<number>(16).fill(64), 'step')),
       { totalSteps: 16, stepCount: 16, songMode: false },
       [{ target, waveform }],
     ).report;
