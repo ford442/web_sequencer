@@ -57,6 +57,20 @@ const packageJson = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'ut
     scripts: Record<string, string>;
 };
 
+/** Effective asc options for a `build:wasm:*` script: asconfig.json `options` + its `--target`. */
+const asconfig = JSON.parse(readFileSync(join(REPO_ROOT, 'asconfig.json'), 'utf8')) as {
+    options: Record<string, unknown>;
+    targets: Record<string, Record<string, unknown>>;
+};
+function ascOptions(script: string): Record<string, unknown> {
+    const cmd = packageJson.scripts[script];
+    expect(cmd, `${script} missing from package.json`).toBeTruthy();
+    const target = /--config asconfig\.json --target (\w+)/.exec(cmd)?.[1];
+    expect(target, `${script} must be \`asc ... --config asconfig.json --target <name>\``).toBeTruthy();
+    expect(asconfig.targets[target!], `asconfig.json has no target ${target}`).toBeTruthy();
+    return { ...asconfig.options, ...asconfig.targets[target!] };
+}
+
 describe('hyphon_native memory budget', () => {
     it('page size in the budget matches the WebAssembly page size', () => {
         expect(budget.pageSizeBytes).toBe(WASM_PAGE_BYTES);
@@ -119,26 +133,22 @@ describe('hyphon_native memory budget', () => {
         };
 
         for (const [script, pages] of Object.entries(expected)) {
-            const cmd = packageJson.scripts[script];
-            expect(cmd, `${script} missing from package.json`).toBeTruthy();
-            const match = /--initialMemory (\d+)/.exec(cmd);
-            expect(match, `${script} has no --initialMemory`).toBeTruthy();
-            expect(Number(match![1]), `${script} --initialMemory`).toBe(pages);
+            expect(ascOptions(script).initialMemory, `${script} initialMemory`).toBe(pages);
         }
     });
 });
 
 describe('the WASM OSC filter module (#1663)', () => {
-    const cmd = packageJson.scripts['build:wasm:wamfilter'];
+    const opts = ascOptions('build:wasm:wamfilter');
 
     it('is fixed memory: maximum = initial = the budget, so a worklet instance can never grow', () => {
-        expect(Number(/--maximumMemory (\d+)/.exec(cmd)?.[1])).toBe(budget.assemblyScript.wamFilterPages);
-        expect(Number(/--initialMemory (\d+)/.exec(cmd)?.[1])).toBe(budget.assemblyScript.wamFilterPages);
+        expect(opts.maximumMemory).toBe(budget.assemblyScript.wamFilterPages);
+        expect(opts.initialMemory).toBe(budget.assemblyScript.wamFilterPages);
     });
 
     it('has no heap runtime and no abort import (worklet-loaded wasm may not throw)', () => {
-        expect(cmd).toContain('--runtime stub');
-        expect(cmd).toContain('--use abort=');
+        expect(opts.runtime).toBe('stub');
+        expect(opts.use).toContain('abort=');
     });
 });
 

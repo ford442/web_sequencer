@@ -68,8 +68,8 @@ node "$SCRIPT_DIR/check_open303_parity_fixture.mjs" "$TMP/open303LiveEventParity
 echo
 
 # Output-level alignment across the realtime 303 voices. Needs the rosic sources
-# from the jc303_wasm submodule, so it is skipped when that is not checked out.
-OPEN303_DSP="$SCRIPT_DIR/../../jc303_wasm/src/dsp/open303"
+# from the vendored third_party/open303.
+OPEN303_DSP="$SCRIPT_DIR/../../third_party/open303"
 if compgen -G "$OPEN303_DSP/*.cpp" > /dev/null; then
     echo "Compiling tb303_level_alignment_test…"
     # Suppress third-party rosic warning noise; our own sources stay -Wall -Wextra.
@@ -77,7 +77,6 @@ if compgen -G "$OPEN303_DSP/*.cpp" > /dev/null; then
         -Wno-strict-aliasing -Wno-unused-parameter -Wno-aggressive-loop-optimizations \
         -I "$SCRIPT_DIR/emscripten_stub" \
         -I "$OPEN303_DSP" \
-        -I "$SCRIPT_DIR/../../jc303_wasm/src/dsp" \
         "$SCRIPT_DIR/tb303_level_alignment_test.cpp" \
         "$SCRIPT_DIR/tb303_level_alignment_jc303_tu.cpp" \
         "$OPEN303_DSP"/*.cpp \
@@ -92,7 +91,6 @@ if compgen -G "$OPEN303_DSP/*.cpp" > /dev/null; then
         -Wno-strict-aliasing -Wno-unused-parameter -Wno-aggressive-loop-optimizations \
         -I "$SCRIPT_DIR/emscripten_stub" \
         -I "$OPEN303_DSP" \
-        -I "$SCRIPT_DIR/../../jc303_wasm/src/dsp" \
         "$SCRIPT_DIR/tb303_jc303_event_test.cpp" \
         "$OPEN303_DSP"/*.cpp \
         -o "$TMP/tb303_jc303_event_test"
@@ -100,8 +98,7 @@ if compgen -G "$OPEN303_DSP/*.cpp" > /dev/null; then
     "$TMP/tb303_jc303_event_test"
     echo
 else
-    echo "Skipping tb303_level_alignment_test + tb303_jc303_event_test (jc303_wasm submodule not checked out)."
-    echo "  Run: git submodule update --init jc303_wasm"
+    echo "Skipping tb303_level_alignment_test + tb303_jc303_event_test (third_party/open303 missing)."
     echo
 fi
 
@@ -115,11 +112,11 @@ for engine in OPEN303 JC303 HIGHFID303 PROPHECY DRUMKIT; do
     extra=()
     if [ "$engine" = JC303 ]; then
         if ! compgen -G "$OPEN303_DSP/*.cpp" > /dev/null; then
-            echo "Skipping denormal_tail_test [jc303] (jc303_wasm submodule not checked out)."
+            echo "Skipping denormal_tail_test [jc303] (third_party/open303 missing)."
             continue
         fi
         extra=(-Wno-strict-aliasing -Wno-unused-parameter -Wno-aggressive-loop-optimizations
-               -I "$OPEN303_DSP" -I "$SCRIPT_DIR/../../jc303_wasm/src/dsp" "$OPEN303_DSP"/*.cpp)
+               -I "$OPEN303_DSP" "$OPEN303_DSP"/*.cpp)
     fi
     for guard in 0 1; do
         echo "Compiling denormal_tail_test [$engine, guards $guard]…"

@@ -8,7 +8,7 @@
  * |--------------------|------------------------------------------|-------|
  * | `native-open303`   | the open303-family profiles              | host g++ build of `open303_wrapper.cpp` |
  * | `ts-open303`       | the same profiles, the app's TS port     | nothing (`OfflineOpen303Engine`) |
- * | `native-jc303`     | `jc303` (rosic Open303)                  | host g++ + the `jc303_wasm` submodule |
+ * | `native-jc303`     | `jc303` (rosic Open303)                  | host g++ (vendored third_party/open303) |
  * | `ts-highfid`       | `highfid-cpu` (and `live-highfid`, `gpu-highfid` as stand-ins) | nothing |
  * | `openrb338-wasm`   | `openrb338-vintage`, `openrb338-2.0`     | `pnpm run build:wasm:openrb338` |
  *
@@ -99,7 +99,7 @@ function resolveOne(
     case 'jc303':
       return runners.nativeJc303
         ? { ...base, backend: 'native-jc303' }
-        : { ...base, unavailableReason: 'needs host g++ and the jc303_wasm submodule (git submodule update --init jc303_wasm)' };
+        : { ...base, unavailableReason: 'needs host g++ and the vendored third_party/open303 sources' };
     case 'highfid':
       // live-highfid freezes through the CPU diode ladder; gpu-highfid falls back to it without WebGPU.
       return {

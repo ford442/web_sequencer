@@ -25,16 +25,16 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/base"
 git -C "$REPO_ROOT" archive "$REF" emscripten | tar -x -C "$TMP/base"
 
-# jc303 wraps the rosic engine from the jc303_wasm submodule (same sources for
-# both builds; only the wrapper differs).
+# jc303 wraps the rosic engine from the vendored third_party/open303 (same sources
+# for both builds; only the wrapper differs).
 EXTRA=()
 if [ "$ENGINE" = "jc303" ]; then
-    DSP="$REPO_ROOT/jc303_wasm/src/dsp"
-    compgen -G "$DSP/open303/*.cpp" > /dev/null || {
-        echo "jc303 needs the jc303_wasm submodule: git submodule update --init jc303_wasm" >&2
+    DSP="$REPO_ROOT/third_party/open303"
+    compgen -G "$DSP/*.cpp" > /dev/null || {
+        echo "jc303 needs the vendored rosic sources in third_party/open303" >&2
         exit 2
     }
-    EXTRA=(-I "$DSP/open303" -I "$DSP" "$DSP"/open303/*.cpp)
+    EXTRA=(-I "$DSP" "$DSP"/*.cpp)
 fi
 
 # Each tree builds against its own emscripten stub: older refs still include

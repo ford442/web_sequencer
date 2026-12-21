@@ -21,10 +21,9 @@
     },
     "sources": {
       "type": "object",
-      "required": ["gitHead", "jc303Submodule"],
+      "required": ["gitHead"],
       "properties": {
-        "gitHead": { "type": ["string", "null"] },
-        "jc303Submodule": { "type": ["string", "null"] }
+        "gitHead": { "type": ["string", "null"] }
       }
     },
     "exportContract": {

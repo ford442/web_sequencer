@@ -189,8 +189,7 @@ build_profile() {
 
     local includes="-I $SCRIPT_DIR \
           -I $temp_dir \
-          -I $REPO_ROOT/jc303_wasm/src/dsp/open303 \
-          -I $REPO_ROOT/jc303_wasm/src/dsp"
+          -I $REPO_ROOT/third_party/open303"
 
     # C++ Flags. No exceptions and no RTTI: the voice code neither throws nor
     # catches, and RTTI was only there for embind. (Rubber Band, a separate module,
@@ -234,8 +233,8 @@ build_profile() {
     # 2. Compile custom Open303 TB-303 synthesizer engine
     compile_cpp "$SCRIPT_DIR/open303_wrapper.cpp"
 
-    # 3. Compile authentic rosic Open303 DSP (from jc303_wasm submodule)
-    for f in $REPO_ROOT/jc303_wasm/src/dsp/open303/*.cpp; do
+    # 3. Compile authentic rosic Open303 DSP (vendored in third_party/open303)
+    for f in $REPO_ROOT/third_party/open303/*.cpp; do
         compile_cpp "$f"
     done
     compile_cpp "$SCRIPT_DIR/jc303_wrapper.cpp"

@@ -68,7 +68,7 @@ checks that knob canvases render non-blank output (no screenshot comparisons).
 ## Build
 From a fresh clone (works on a network-restricted machine once the packages are fetched):
 ```bash
-git submodule update --init --depth 1 jc303_wasm third_party/eurorack third_party/stmlib
+git submodule update --init --depth 1 third_party/eurorack third_party/stmlib
 pnpm install --frozen-lockfile
 pnpm run setup:emsdk        # pinned emcc into .cache/emsdk (linux-x64; or use your own emsdk)
 pnpm run build              # build:release — native + Pyodide + Vite + release gate (no JS source maps)

@@ -63,7 +63,7 @@ export default defineConfig([
     'emsdk/**',
     'assembly/**',
     'emscripten/**',
-    'jc303_wasm/**',
+    'third_party/open303/**',
     'rubberband/**',
     'public/**',
     'patch_*.ts',

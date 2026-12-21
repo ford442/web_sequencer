@@ -36,7 +36,7 @@ High-level architecture (big picture)
   - C++ (emscripten/cpp_osc.cpp -> `public/cpp_osc.wasm`) — `cpp-*` oscillator voices: standalone em++ module, windowed-sinc BLEP in wasm_simd128.h with a scalar twin `public/cpp_osc_scalar.wasm`, one AudioWorklet per voice (#1665, #1667)
   - Rust (dwgs-audio/ -> `public/dwgs_osc.wasm`) — `dwgs-*` oscillator voices: Korg-style DWGS harmonic-recipe waves rendered additively, scalar, one AudioWorklet per voice (#1666)
   - Emscripten C++ (emscripten/ -> `public/hyphon_native.js`, `rubberband.wasm`) — Rubberband, pyodide glue, native code
-  - JC-303 submodule (jc303_wasm/) — TB-303 clone; its rosic DSP is compiled into `hyphon_native`
+  - Vendored rosic Open303 DSP (third_party/open303/) — compiled into `hyphon_native`
 - Other runtimes: WebGPU (voice designer / GPU DSP), Pyodide (Python DSP/TTS), ONNX Runtime Web for TTS, and standard Web Audio for the final audio graph.
 - Build outputs (generated): `src/wasm/`, `public/hyphon_native.js`. These are build artifacts — expect them to be missing on a fresh checkout.
 
@@ -50,7 +50,7 @@ Important runtime & build notes
 Key conventions (project-specific)
 
 - Central audio orchestration: `src/hooks/useAudioEngine.ts` — start here for backend resolution and fallback ladders.
-- Per-domain code lives under distinct folders: AssemblyScript in `assembly/`, Rust in `rust-audio/`, Emscripten/C++ in `emscripten/`, JC-303 under `jc303_wasm/` (submodule). The build scripts are intentionally separate.
+- Per-domain code lives under distinct folders: AssemblyScript in `assembly/`, Rust in `rust-audio/`, Emscripten/C++ in `emscripten/`, the vendored Open303 DSP under `third_party/open303/`. The build scripts are intentionally separate.
 - Dynamic loading pattern: WASM and heavy modules are loaded with `import()` / top-level-await. Vite 8 handles `*.wasm?init` / `?url` and top-level await natively (no wasm/TLA plugins).
 - Tests: Vitest config uses `happy-dom` and `vitest.setup.ts` to mock `AudioContext` / `AudioWorkletNode`. Expect tests to mock audio primitives.
 - ESLint: TypeScript + React hooks rules are enforced; `no-unused-vars` is adjusted (see `eslint.config.js`).
@@ -87,7 +87,7 @@ Relevant files & locations (short list)
 
 - Main app: `src/` (`src/main.tsx`, `src/App.tsx`)
 - Audio orchestration: `src/hooks/useAudioEngine.ts`, `src/hooks/audioEngine/`
-- Engines: `src/engines/` and `assembly/` / `rust-audio/` / `emscripten/` / `jc303_wasm/`
+- Engines: `src/engines/` and `assembly/` / `rust-audio/` / `emscripten/` / `third_party/open303/`
 - Tests: `src/__tests__/`, `src/components/__tests__/`, `tests/` (Playwright)
 - Config: `vite.config.ts`, `eslint.config.js`, `vitest.setup.ts`, `playwright.config.ts`
 

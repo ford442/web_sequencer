@@ -104,6 +104,7 @@ export function defineWorlds(repoRoot, scripts = loadPackageScripts(repoRoot)) {
       ...(mod.shared ?? []).map(fileInput),
       fileInput(budgetRel),
       fileInput('package.json'),
+      fileInput('asconfig.json'),
       textInput(`script:${mod.script}`, scripts[mod.script] ?? ''),
     ],
     outputs: [
@@ -148,9 +149,9 @@ export function defineWorlds(repoRoot, scripts = loadPackageScripts(repoRoot)) {
   const rubberbandSrc = walkFiles(repoRoot, 'rubberband/src', {
     excludeDirNames: new Set(['.git']),
   });
-  // The jc303_wasm submodule's only consumer: build.sh compiles its rosic Open303
-  // DSP into hyphon_native (the standalone public/jc303* build is gone).
-  const open303Dsp = walkFiles(repoRoot, 'jc303_wasm/src/dsp/open303', {
+  // Vendored rosic Open303 DSP (third_party/open303): build.sh compiles it into
+  // hyphon_native (the standalone public/jc303* build is gone).
+  const open303Dsp = walkFiles(repoRoot, 'third_party/open303', {
     excludeDirNames: new Set(['.git']),
   });
   // macro-* voices: the vendored Plaits/stmlib sources (third_party submodules)

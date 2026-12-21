@@ -47,7 +47,7 @@ describe('resolveCompareVoices', () => {
   it('reports jc303 and openrb-338 unavailable with a reason instead of substituting another voice', () => {
     const by = Object.fromEntries(resolveCompareVoices({}).map((v) => [v.id, v]));
     expect(by['jc303'].backend).toBeNull();
-    expect(by['jc303'].unavailableReason).toMatch(/jc303_wasm/);
+    expect(by['jc303'].unavailableReason).toMatch(/third_party\/open303/);
     for (const id of ['openrb338-vintage', 'openrb338-2.0']) {
       expect(by[id].backend).toBeNull();
       expect(by[id].unavailableReason).toMatch(/build:wasm:openrb338/);
