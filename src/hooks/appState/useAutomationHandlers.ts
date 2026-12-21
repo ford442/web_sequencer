@@ -14,7 +14,6 @@ export function useAutomationHandlers(deps: {
     setPattern: React.Dispatch<React.SetStateAction<Pattern>>;
     activeSamplerBankRef: React.MutableRefObject<number>;
     updateStorageForTrack: (track: TrackKey, sequence: PartSequence | PartSequence[]) => void;
-    currentStepRef: React.MutableRefObject<number>;
     schedPlaying: boolean;
     isAutomationRecording: boolean;
     isSongModeActive: boolean;
@@ -23,7 +22,7 @@ export function useAutomationHandlers(deps: {
 }) {
     const {
         automationParam, patternRef, setPattern, activeSamplerBankRef, updateStorageForTrack,
-        currentStepRef, schedPlaying, isAutomationRecording, isSongModeActive,
+        schedPlaying, isAutomationRecording, isSongModeActive,
         activeTrackSlotsRef, isSongModeActiveRef,
     } = deps;
 

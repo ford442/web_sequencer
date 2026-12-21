@@ -1,16 +1,16 @@
 import { log } from '@/utils/log';
 import { useCallback } from 'react'
-import type { AudioEngine, Pattern, PartSequence, SamplerParams } from '../../types'
+import type { AudioEngine, Bass2Params, HatParams, KickParams, Pattern, PartSequence, SamplerParams, SnareParams, SynthParams } from '../../types'
 
 export function useAutoMix(deps: {
     patternRef: React.MutableRefObject<Pattern>;
-    updateSynthA: (updates: any) => void;
-    updateSynthB: (updates: any) => void;
-    updateBass2: (updates: any) => void;
-    updateKick: (updates: any) => void;
-    updateSnare: (updates: any) => void;
-    updateClosedHat: (updates: any) => void;
-    updateOpenHat: (updates: any) => void;
+    updateSynthA: (updates: Partial<SynthParams>) => void;
+    updateSynthB: (updates: Partial<SynthParams>) => void;
+    updateBass2: (updates: Partial<Bass2Params>) => void;
+    updateKick: (updates: Partial<KickParams>) => void;
+    updateSnare: (updates: Partial<SnareParams>) => void;
+    updateClosedHat: (updates: Partial<HatParams>) => void;
+    updateOpenHat: (updates: Partial<HatParams>) => void;
     setSampler: React.Dispatch<React.SetStateAction<SamplerParams>>;
     setMasterVolume: React.Dispatch<React.SetStateAction<number>>;
     audioEngine: AudioEngine | null;
@@ -48,7 +48,7 @@ export function useAutoMix(deps: {
         const closedHatActivity = calculateActivity(pattern.closedHat);
         const openHatActivity = calculateActivity(pattern.openHat);
 
-        const samplerActivities = new Array(pattern.sampler.length);
+        const samplerActivities = new Array<number>(pattern.sampler.length);
         let totalSamplerActivity = 0;
         for (let i = 0; i < pattern.sampler.length; i++) {
             const activity = calculateActivity(pattern.sampler[i]);

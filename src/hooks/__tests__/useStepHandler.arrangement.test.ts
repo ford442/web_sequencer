@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useStepHandler } from '../useStepHandler';
-import type { Arrangement, Note, Pattern, PartSequence } from '../../types';
+import type { Arrangement, AudioEngine, Note, Pattern, PartSequence } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { resolveSongMeter } from '../../utils/songMeter';
@@ -31,7 +31,7 @@ const emptySeq = (): PartSequence => ({ steps: [] });
 function makeEngine() {
   return {
     context: { currentTime: 0, sampleRate: 48000 },
-    playSynth: vi.fn(),
+    playSynth: vi.fn<AudioEngine['playSynth']>(),
     playDrum: vi.fn(),
     playSampler: vi.fn(),
     stopTrackNotes: vi.fn(),

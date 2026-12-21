@@ -14,7 +14,7 @@ export function useSamplerVoiceState(deps: {
 }) {
     const { audioEngine, sampler, activeSamplerBank, activeSamplerBankRef, samplerRef, setSampler, currentStepRef } = deps;
 
-    const samplerVoiceParamsRef = useRef({
+    const [initialVoiceParams] = useState(() => ({
         drive: 0,
         rootNote: 60,
         coarseTune: 0,
@@ -29,8 +29,9 @@ export function useSamplerVoiceState(deps: {
         stretchProfile: 'vocal' as 'vocal' | 'harmonic' | 'fast',
         stretchMode: 'Time' as 'Time' | 'Pitch' | 'Formant',
         lockToSequencer: false
-    });
-    const [samplerVoiceParams, setSamplerVoiceParams] = useState(samplerVoiceParamsRef.current);
+    }));
+    const samplerVoiceParamsRef = useRef(initialVoiceParams);
+    const [samplerVoiceParams, setSamplerVoiceParams] = useState(initialVoiceParams);
 
     const [harmonizerConfig, setHarmonizerConfig] = useState<HarmonizerConfig>({
         voiceCount: 2,

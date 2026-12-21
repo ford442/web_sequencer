@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react'
 import { copySteps, pasteSteps } from '../../utils/clipboardUtils'
-import type { Note, Pattern } from '../../types'
+import type { Note, Pattern, PartSequence } from '../../types'
 import type { TrackKey } from '../../constants/appDefaults'
 import { updateSamplerRange, updateTrackRange } from './patternUpdates'
 
@@ -13,7 +13,7 @@ export function useClipboardHandlers(deps: {
     setSelection: React.Dispatch<React.SetStateAction<{ trackKey: TrackKey; startStep: number; endStep: number; } | null>>;
     patternRef: React.MutableRefObject<Pattern>;
     activeSamplerBankRef: React.MutableRefObject<number>;
-    updateStorageForTrack: (track: TrackKey, sequence: any) => void;
+    updateStorageForTrack: (track: TrackKey, sequence: PartSequence | PartSequence[]) => void;
     showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
     handleSelectionEnd: () => void;
     audioEngine: { triggerTapeStop?: (duration: number) => void } | null | undefined;

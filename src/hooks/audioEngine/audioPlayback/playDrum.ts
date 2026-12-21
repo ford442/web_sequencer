@@ -29,7 +29,7 @@ export function createPlayDrum(
     params,
     time,
     _tuning,
-    stepTime = 0.125,
+    _stepTime = 0.125,
     note?: string | { note: string; pan?: number },
   ) => {
     const noteStr = typeof note === "string" ? note : note?.note;

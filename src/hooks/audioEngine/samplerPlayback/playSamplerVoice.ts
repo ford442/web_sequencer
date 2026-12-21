@@ -3,7 +3,6 @@ import { noteToMidi } from "../../../utils/musicTheory";
 import { getSyncedSeconds, getSyncedLfoHz } from "../syncUtils";
 import { tunedNoteToFrequency } from "../../../utils/musicTheory";
 import { makeDistortionCurve } from "../distortion";
-import { resolveExpressiveness } from "./expressiveness";
 import { releaseStretchFxRouting, wireStretchFxRouting } from "./samplerStretchFx";
 import { performanceBudget } from "../../../utils/performanceBudget";
 import type { PlaySamplerVoiceFn, SamplerPlaybackRefs } from "./types";
@@ -47,18 +46,9 @@ export function createPlaySamplerVoice(
     // Handle Polyphony (Chords)
     const notes = Array.isArray(note) ? note : [note];
 
-    // Performance: Hoist expressive config resolution to avoid recalculating per note/retrigger.
-    const expressiveConfig = resolveExpressiveness(params);
-
     // --- HOISTED PARAMETERS START ---
     const pConsonantClarity = noteParams?.consonantClarity ?? params.consonantClarity ?? 0;
     const pConsonantSaturation = noteParams?.consonantSaturation ?? params.consonantSaturation ?? 0;
-    // Vocoder Mix
-    const vocoderMix = noteParams?.vocoderMix ?? params.vocoderMix ?? 0;
-    const pVocoderFormantShift = noteParams?.vocoderFormantShift ?? params.formantShift ?? 0;
-    const pVocoderPreservation = noteParams?.vocoderPreservation ?? 1.0;
-    const pVocoderAttack = noteParams?.vocoderAttack ?? 0.01;
-    const pVocoderRelease = noteParams?.vocoderRelease ?? 0.05;
     const pGrainPanSpreadOuter = noteParams?.spectralPanDepth !== undefined ? noteParams.spectralPanDepth : params.spectralPanDepth;
 
     // Spectral Panning
@@ -74,7 +64,6 @@ export function createPlaySamplerVoice(
     const baseShift = params.formantShift || 0;
     const currentShift = noteParams?.formantShift !== undefined ? (baseShift + noteParams.formantShift) : baseShift;
     const characterMorph = noteParams?.characterMorph !== undefined ? noteParams.characterMorph : (params.characterMorph ?? 0);
-    const morphTarget = params.morphTarget || 'female';
 
     const normalizedShift = Math.max(-12, Math.min(12, currentShift)) / 12;
     let reverbEqCutoff = 6000 - (normalizedShift * 4000);
@@ -86,15 +75,6 @@ export function createPlaySamplerVoice(
 
     // Delay
     const delaySendAmount = noteParams?.delaySend !== undefined ? noteParams.delaySend : (params.delaySend || 0);
-
-    // Timbre Modulation
-    let targetFormantShift = baseShift;
-    if (noteParams?.formantShift !== undefined) {
-      targetFormantShift = baseShift + noteParams.formantShift;
-    } else if (noteParams?.timbre !== undefined) {
-      targetFormantShift = baseShift + (noteParams.timbre * 12) - 6;
-    }
-    const startFormantShift = noteParams?.slideFromFormant !== undefined ? (baseShift + noteParams.slideFromFormant) : undefined;
 
     // General Params
     const pVibratoDepth = noteParams?.vibratoDepth;
@@ -178,15 +158,6 @@ export function createPlaySamplerVoice(
     const pPitchDecay = noteParams?.pitchDecay ?? params.pitchDecay ?? 0;
     const pPitchAmount = noteParams?.pitchAmount ?? params.pitchAmount ?? 0;
 
-    const pFilterCutoff = noteParams?.filterCutoff !== undefined
-      ? Math.max(20, noteParams.filterCutoff * 20000)
-      : params.filterCutoff;
-    const pFilterResonance = noteParams?.filterResonance !== undefined
-      ? noteParams.filterResonance * 20
-      : params.filterResonance;
-    const pDriveAmount = noteParams?.drive !== undefined
-      ? noteParams.drive
-      : params.drive;
     // --- HOISTED PARAMETERS END ---
 
 
@@ -405,10 +376,10 @@ export function createPlaySamplerVoice(
 
         if (pTransientExtraction !== undefined && voice.setTransientExtraction) voice.setTransientExtraction(pTransientExtraction, triggerTime);
         if (pAutoTune !== undefined) voice.setAutoTune(pAutoTune, triggerTime);
-        if (pDrumDuckDepth !== undefined && (voice as any).setDrumDuckDepth) (voice as any).setDrumDuckDepth(pDrumDuckDepth, triggerTime);
+        if (pDrumDuckDepth !== undefined && voice.setDrumDuckDepth) voice.setDrumDuckDepth(pDrumDuckDepth, triggerTime);
         if (pPhonemeFilterMod !== undefined) voice.setPhonemeFilterMod(pPhonemeFilterMod, triggerTime);
         if (pTranceGate !== undefined) voice.setTranceGate(pTranceGate, triggerTime);
-        if (pVolumeFilterMod !== undefined && (voice as any).setVolumeFilterMod) (voice as any).setVolumeFilterMod(pVolumeFilterMod, triggerTime);
+        if (pVolumeFilterMod !== undefined && voice.setVolumeFilterMod) voice.setVolumeFilterMod(pVolumeFilterMod, triggerTime);
         if (pConsonantClarity !== undefined && ('setConsonantClarity' in voice)) (voice as unknown as { setConsonantClarity: (v: number, t: number) => void }).setConsonantClarity(pConsonantClarity, triggerTime);
         if (pConsonantSaturation !== undefined && ('setConsonantSaturation' in voice)) (voice as unknown as { setConsonantSaturation: (v: number, t: number) => void }).setConsonantSaturation(pConsonantSaturation, triggerTime);
 

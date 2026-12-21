@@ -60,7 +60,7 @@ export function useHardwareModuleKnobRack({
     const smoothedRecordingRef = useRef<Record<string, number>>({});
     const dragNudgeRef = useRef(false);
     const automationTargetRef = useRef(automationTarget);
-    automationTargetRef.current = automationTarget;
+    useLayoutEffect(() => { automationTargetRef.current = automationTarget; });
 
     const knobCanvasRefs = useRef<(HTMLCanvasElement | null)[]>([]);
     const knobHandlesRef = useRef<(SlotHandle | null)[]>([]);

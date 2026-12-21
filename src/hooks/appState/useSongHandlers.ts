@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import type { Arrangement, AudioEngine, Pattern, PartSequence, SynthParams, Bass2Params, KickParams, SnareParams, HatParams, SamplerParams } from '../../types'
-import type { TrackKey, SongSnapshot } from '../../constants/appDefaults'
+import type { TrackKey } from '../../constants/appDefaults'
 import type { AlignmentResult } from '../../engines/rubberband/PhonemeAligner'
 import type { PyodideLike } from '../../utils/pyodideBuffers'
 import { transportMixStore } from '../../stores/transportMixStore'

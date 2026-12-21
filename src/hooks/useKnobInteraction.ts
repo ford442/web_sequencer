@@ -1,5 +1,4 @@
-import { log } from '@/utils/log';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { KNOB_MATERIAL, normalizedFromWgslAngle, resolveDetentPositions } from '../components/knobMaterial';
 import type { KnobMaterial } from '../components/knobMaterial';
 import {
@@ -97,9 +96,11 @@ export function useKnobInteraction({
     const propsRef = useRef({
         value, min, max, step, logarithmic, onChange, defaultValue, onDragValue, onActiveChange, detentSnap, material, detentFeedback,
     });
-    propsRef.current = {
-        value, min, max, step, logarithmic, onChange, defaultValue, onDragValue, onActiveChange, detentSnap, material, detentFeedback,
-    };
+    useLayoutEffect(() => {
+        propsRef.current = {
+            value, min, max, step, logarithmic, onChange, defaultValue, onDragValue, onActiveChange, detentSnap, material, detentFeedback,
+        };
+    });
 
     const isDraggingRef = useRef(false);
     const dragAnchorRef = useRef<KnobDragAnchor | null>(null);

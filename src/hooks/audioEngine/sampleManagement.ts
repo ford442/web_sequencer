@@ -6,6 +6,8 @@ import { MultisampleGenerator } from '../../engines/MultisampleGenerator';
 import { SingingVoiceManager } from '../../engines/SingingVoiceManager';
 import type { MultisampleBank, SamplerBankParams } from '../../types';
 import { noteBankStretchProfile } from '../../utils/workletPerfBridge';
+import { typedPort } from '../../shared/rt/workletPort';
+import type { RubberBandInMessage } from '../../shared/rt/rubberbandProtocol';
 
 interface SampleManagementRefs {
     audioContextRef: MutableRefObject<AudioContext | null>;
@@ -251,7 +253,7 @@ export function applySamplerVoiceParamUpdate({
                     }
                     _lastStretchProfiles.set(workletNode, profile);
                     noteBankStretchProfile(workletNode, profile);
-                    workletNode.port.postMessage({
+                    typedPort<never, RubberBandInMessage>(workletNode.port).postMessage({
                         type: 'setStretchProfile',
                         data: { profile }
                     });

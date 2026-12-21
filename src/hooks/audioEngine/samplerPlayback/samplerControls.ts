@@ -1,5 +1,5 @@
 import type { SamplerBankParams } from "../../../types";
-import { noteToMidi } from "../../../utils/musicTheory";
+import { noteToMidi, type ScaleDefinition } from "../../../utils/musicTheory";
 import type { PlaySamplerFn, PlaySamplerVoiceFn, SamplerPlaybackRefs } from "./types";
 
 export function createPlaySampler(
@@ -52,7 +52,7 @@ export type NoteOnSamplerFn = (
   params: SamplerBankParams,
   note: string,
   time?: number,
-  tuning?: any,
+  tuning?: ScaleDefinition | null,
 ) => number | null;
 
 export function createNoteOnSampler(

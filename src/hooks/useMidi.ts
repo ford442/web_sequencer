@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { midiPortManager } from '../midi/MidiPortManager';
 import { midiMapStore } from '../stores/midiMapStore';
 import type { MidiBinding, MidiControlTarget } from '../types/midi';
@@ -58,7 +58,7 @@ function handleRawMidiMessage(
  */
 export function useMidi({ handlers, showToast }: UseMidiOptions): void {
   const handlersRef = useRef(handlers);
-  handlersRef.current = handlers;
+  useLayoutEffect(() => { handlersRef.current = handlers; });
 
   useEffect(() => {
     const refreshInputs = () => {
