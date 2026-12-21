@@ -114,7 +114,7 @@ describe('PCF node config', () => {
             cutoff: 900,
             resonance: -4,
             envAmount: Number.NaN,
-            pattern: [200, -1, 'x', ...new Array(40).fill(64)],
+            pattern: [200, -1, 'x', ...new Array<number>(40).fill(64)],
             followMasterLanes: 1,
             filterMode: 'openrb',
         });

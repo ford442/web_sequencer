@@ -1,16 +1,16 @@
 import { useCallback } from 'react'
 import { automationStore } from '../../stores/automationStore'
-import type { AutomationTarget, SamplerBankParams, SamplerParams } from '../../types'
+import type { AutomationTarget, Bass2Params, HatParams, KickParams, SamplerBankParams, SamplerParams, SnareParams, SynthParams } from '../../types'
 import { MACRO_AUTOMATION_TARGETS, isMacroAutomationParam, macroControlValue } from '../../engines/MacroParams'
 
 export function useSynthParamHandlers(deps: {
-    updateSynthA: (updates: any) => void;
-    updateSynthB: (updates: any) => void;
-    updateBass2: (updates: any) => void;
-    updateKick: (updates: any) => void;
-    updateSnare: (updates: any) => void;
-    updateClosedHat: (updates: any) => void;
-    updateOpenHat: (updates: any) => void;
+    updateSynthA: (updates: Partial<SynthParams>) => void;
+    updateSynthB: (updates: Partial<SynthParams>) => void;
+    updateBass2: (updates: Partial<Bass2Params>) => void;
+    updateKick: (updates: Partial<KickParams>) => void;
+    updateSnare: (updates: Partial<SnareParams>) => void;
+    updateClosedHat: (updates: Partial<HatParams>) => void;
+    updateOpenHat: (updates: Partial<HatParams>) => void;
     setSampler: React.Dispatch<React.SetStateAction<SamplerParams>>;
     activeSamplerBank: number;
     currentStepRef: React.MutableRefObject<number>;

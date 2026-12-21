@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { defineConfig, mergeConfig } from 'vitest/config';
+import { defineConfig, mergeConfig, type TestUserConfig } from 'vitest/config';
 import type { Plugin, ResolvedConfig } from 'vite';
 import unitTestConfig from './vitest.unit.config.ts';
 import { vitestSharedConfig } from './vitest.shared.ts';
@@ -216,6 +216,6 @@ export default mergeConfig(
           : process.env.HYPHON_SOURCEMAP === '1',
       outDir: 'dist',
     },
-    test: unitTestConfig.test,
+    test: (unitTestConfig as { test?: TestUserConfig }).test,
   }),
 );

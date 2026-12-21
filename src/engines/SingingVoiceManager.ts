@@ -132,7 +132,7 @@ export class SingingVoiceManager extends VoicePool<SingingVoice> {
      * Note: This is largely redundant now that acquireVoiceForBank calls markActive directly,
      * but retained for backward compatibility with older sequencer patterns.
      */
-    registerActiveVoice(index: number, noteId: string, time?: number): void {
+    registerActiveVoice(index: number, _noteId: string, time?: number): void {
         this.markActive(index, time);
     }
 

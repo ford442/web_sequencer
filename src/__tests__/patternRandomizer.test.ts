@@ -299,7 +299,7 @@ describe('applyGrooveTemplate', () => {
 
 describe('GROOVE_TEMPLATES', () => {
     it('all templates have exactly 16 steps', () => {
-        for (const [key, tmpl] of Object.entries(GROOVE_TEMPLATES)) {
+        for (const tmpl of Object.values(GROOVE_TEMPLATES)) {
             expect(tmpl.steps).toHaveLength(16);
         }
     });

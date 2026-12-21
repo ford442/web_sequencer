@@ -223,9 +223,9 @@ export async function clickControl(target: Locator): Promise<void> {
     { b: box, fracs: [0.5, 0.2, 0.8, 0.1, 0.9] },
   );
 
-  if (clearFraction && (clearFraction as any).nullBlock) {
+  if (typeof clearFraction !== 'number') {
     throw new Error(
-      'clickControl: no unobstructed point on target — an overlay covers it entirely: ' + JSON.stringify((clearFraction as any).blockers),
+      'clickControl: no unobstructed point on target — an overlay covers it entirely: ' + JSON.stringify(clearFraction.blockers),
     );
   }
   await target.click({ position: { x: box.width * clearFraction, y: box.height / 2 } });

@@ -1,5 +1,5 @@
 export const triggerSidechainDuck = (
-  audioCtx: AudioContext,
+  _audioCtx: AudioContext,
   sidechainGainNode: BiquadFilterNode,
   time: number,
   depth: number = -24, // How quiet it gets in dB
@@ -33,7 +33,7 @@ import type { SingingVoiceManager } from "../../../engines/SingingVoiceManager";
  * (partA) paths do not. `velocity` is 0..1.
  */
 export const triggerBassEQDuck = (
-  audioCtx: AudioContext,
+  _audioCtx: AudioContext,
   eqNode: BiquadFilterNode | null,
   time: number,
   duration: number,

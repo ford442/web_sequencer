@@ -90,7 +90,6 @@ export const MelodicStep = memo(({
   const [isDragging, setIsDragging] = useState(false);
   const dragStartY = useRef(0);
   const dragStartPitch = useRef(60);
-  const elementRef = useRef<SVGGElement>(null);
   
   // Calculate position
   const x = propX ?? 220 + stepIndex * (baseWidth + gap);
@@ -110,7 +109,7 @@ export const MelodicStep = memo(({
   const isAltGroup = groupIndex % 2 === 1;
   const baseFill = active ? '#0d1f15' : (isAltGroup ? '#1c2229' : '#14181c');
 
-  const beginLengthEdit = useCallback((target: Element, pointerId: number, startX: number, startLength: number) => {
+  const beginLengthEdit = useCallback((target: SVGGElement, pointerId: number, startX: number, startLength: number) => {
     if (!onEditLength) return;
     target.setPointerCapture(pointerId);
     const sensitivity = 20;
@@ -123,15 +122,15 @@ export const MelodicStep = memo(({
       }
     };
     const handlePointerUp = (ev: PointerEvent) => {
-      target.removeEventListener('pointermove', handlePointerMove as any);
-      target.removeEventListener('pointerup', handlePointerUp as any);
+      target.removeEventListener('pointermove', handlePointerMove);
+      target.removeEventListener('pointerup', handlePointerUp);
       target.releasePointerCapture(ev.pointerId);
     };
-    target.addEventListener('pointermove', handlePointerMove as any);
-    target.addEventListener('pointerup', handlePointerUp as any);
+    target.addEventListener('pointermove', handlePointerMove);
+    target.addEventListener('pointerup', handlePointerUp);
   }, [length, onEditLength, rowKey, stepIndex]);
 
-  const handlePointerDown = useCallback((e: React.PointerEvent) => {
+  const handlePointerDown = useCallback((e: React.PointerEvent<SVGGElement>) => {
     // Check for Alt+Click - pass through to onToggle for PhonemePainter
     if (e.altKey && active) {
       onToggle(rowKey, stepIndex, e);
@@ -143,7 +142,7 @@ export const MelodicStep = memo(({
       // Right click - handle length edit if shift is held
       if (e.shiftKey && onEditLength && active) {
         e.preventDefault();
-        beginLengthEdit(e.currentTarget as Element, e.pointerId, e.clientX, length);
+        beginLengthEdit(e.currentTarget, e.pointerId, e.clientX, length);
       }
       return;
     }
@@ -152,7 +151,7 @@ export const MelodicStep = memo(({
       // Inactive step - toggle on and allow drag-to-stretch
       onToggle(rowKey, stepIndex, e);
       if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-        beginLengthEdit(e.currentTarget as Element, e.pointerId, e.clientX, 1);
+        beginLengthEdit(e.currentTarget, e.pointerId, e.clientX, 1);
       }
       return;
     }
@@ -161,7 +160,7 @@ export const MelodicStep = memo(({
     e.preventDefault();
     e.stopPropagation();
     
-    const target = e.currentTarget as Element;
+    const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     
     dragStartY.current = e.clientY;
@@ -180,14 +179,14 @@ export const MelodicStep = memo(({
     };
     
     const handlePointerUp = (ev: PointerEvent) => {
-      target.removeEventListener('pointermove', handlePointerMove as any);
-      target.removeEventListener('pointerup', handlePointerUp as any);
+      target.removeEventListener('pointermove', handlePointerMove);
+      target.removeEventListener('pointerup', handlePointerUp);
       target.releasePointerCapture(ev.pointerId);
       setIsDragging(false);
     };
     
-    target.addEventListener('pointermove', handlePointerMove as any);
-    target.addEventListener('pointerup', handlePointerUp as any);
+    target.addEventListener('pointermove', handlePointerMove);
+    target.addEventListener('pointerup', handlePointerUp);
   }, [active, pitch, length, rowKey, stepIndex, onToggle, onPitchChange, onEditLength, beginLengthEdit]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -237,8 +236,6 @@ export const MelodicStep = memo(({
     return (
       <g
         ref={(el) => {
-          // @ts-ignore - TS complains about assigning to read-only ref, but this is a common pattern
-          elementRef.current = el;
           if (refsArray && refsArray.current) {
             refsArray.current[stepIndex] = el;
           }
@@ -266,8 +263,6 @@ export const MelodicStep = memo(({
   return (
     <g
       ref={(el) => {
-        // @ts-ignore
-        elementRef.current = el;
         if (refsArray && refsArray.current) {
           refsArray.current[stepIndex] = el;
         }
@@ -464,7 +459,7 @@ export const MelodicStep = memo(({
       )}
     </g>
   );
-}, (prev: any, next: any) => {
+}, (prev: MelodicStepProps, next: MelodicStepProps) => {
   return (
     prev.stepIndex === next.stepIndex &&
     prev.active === next.active &&

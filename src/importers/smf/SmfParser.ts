@@ -16,7 +16,6 @@ import type {
   ParsedSmf,
   SmfControlChangeEvent,
   SmfNoteEvent,
-  SmfParserError,
   SmfParserResult,
   SmfProgramChangeEvent,
   SmfTempoEvent,

@@ -38,6 +38,7 @@ import { loadWorkletModule } from '../audio/runtime/workletRegistry';
 import { attachOpen303StatusListener } from './open303StatusListener';
 import { Openrb338ModuleLink } from './Openrb338ModuleLink';
 import { isOpenrb338Model, OPENRB338_REST_ARG, OPENRB338_SLIDE_ARG, OPENRB338_SLIDING_REST_ARG } from '../audio-worklets/openrb338';
+import { open303Port } from '../shared/rt/open303Protocol';
 // Open303 DSP lives inside hyphon_native (see emscripten/open303_wrapper.cpp,
 // integrated in commit aa4fc93), built as a pthread and a single-threaded module;
 // resolveHyphonNativeArtifact picks one per audio context.
@@ -218,7 +219,7 @@ export class Open303Oscillator {
             const variant = artifact.threading;
             log.debug(`[Open303Oscillator] WASM variant: ${variant}`);
 
-            this.workletNode.port.postMessage({
+            open303Port(this.workletNode.port).postMessage({
                 type: 'init-wasm',
                 data: {
                     wasmBytes,
@@ -240,8 +241,7 @@ export class Open303Oscillator {
             // Wait for worklet to confirm initialization
             const initSuccess = await new Promise<boolean>((resolve) => {
                 let readyReceived = false;
-                
-                this.workletNode!.port.onmessage = (e) => {
+                this.workletNode!.port.onmessage = (e: MessageEvent<{ type?: string; error?: unknown; heap?: unknown }>) => {
                     if (e.data.type === 'ready') {
                         readyReceived = true;
                         try { engineTelemetry.recordHyphonNativeHeap(e.data.heap); } catch (_) {}
@@ -473,7 +473,7 @@ export class Open303Oscillator {
 
     private applyEngine303(): void {
         if (!this.workletNode) return;
-        this.workletNode.port.postMessage({ type: 'set-engine', data: { engine: this.engine303 } });
+        open303Port(this.workletNode.port).postMessage({ type: 'set-engine', data: { engine: this.engine303 } });
         if (this.isReady) {
             // Params were routed to the previous engine — push them to the new one.
             this.applyAllParameters();
@@ -574,7 +574,7 @@ export class Open303Oscillator {
             this.openrb338.ensure(node.port, () => this.workletNode?.port ?? null, () => this.applyModel303());
             return;
         }
-        node.port.postMessage({
+        open303Port(node.port).postMessage({
             type: 'set-303-model',
             // engine is included so the worklet can route correctly even when
             // the WASM build has no native model registry (pre-voices builds).
@@ -671,7 +671,7 @@ export class Open303Oscillator {
         if (this.workletNode) {
             // hyphon_native is shared by every voice in the audio session: ask the
             // processor to destroy its handles before the port goes away.
-            this.workletNode.port.postMessage({ type: 'dispose' });
+            open303Port(this.workletNode.port).postMessage({ type: 'dispose' });
             this.workletNode.disconnect();
             this.workletNode.port.close();
             this.workletNode = null;

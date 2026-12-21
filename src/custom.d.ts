@@ -5,7 +5,7 @@ declare module '*.wasm' {
 
 declare global {
 
-  var hyphonPyodide: any;
+  var hyphonPyodide: unknown;
 
   var hyphonPyodideReady: boolean;
 

@@ -16,6 +16,22 @@ import type { Engine303, Bass2Params, SynthParams } from '../types';
 import { OPEN303_PARAM_IDS } from '../audio-worklets/open303/shared';
 import { EventType } from '../shared/rt/eventLayout';
 import { postedRecords } from '../test/helpers/controlPlaneRecords';
+import type { VoiceEventRoute } from '../audio/controlPlane/VoiceEventRoute';
+
+// Private members the tests inject fakes into.
+interface Open303OscillatorInternals {
+    workletNode: AudioWorkletNode | null;
+    isReady: boolean;
+    events: VoiceEventRoute;
+}
+interface Open303ManagerInternals {
+    bass1: Open303Oscillator | null;
+    bass2: Open303Oscillator | null;
+    lead303: Open303Oscillator | null;
+    lead303Ready: boolean;
+}
+const oscInternals = (o: Open303Oscillator) => o as unknown as Open303OscillatorInternals;
+const mgrInternals = (m: Open303Manager) => m as unknown as Open303ManagerInternals;
 
 // ---------------------------------------------------------------------------
 // Open303Oscillator.setEngine303
@@ -32,10 +48,10 @@ describe('Open303Oscillator.setEngine303()', () => {
         // Inject a fake worklet node with a mock port
         const fakePort = { postMessage: mockPostMessage } as unknown as MessagePort;
         const fakeNode = { port: fakePort } as unknown as AudioWorkletNode;
-        (oscillator as any).workletNode = fakeNode;
-        (oscillator as any).isReady = true;
+        oscInternals(oscillator).workletNode = fakeNode;
+        oscInternals(oscillator).isReady = true;
         // The route init opens; params travel on it as records (#1497 P2).
-        (oscillator as any).events.open(fakePort, { sampleRate: 48000, sharedMemory: false, voiceRing: false });
+        oscInternals(oscillator).events.open(fakePort, { sampleRate: 48000, sharedMemory: false, voiceRing: false });
     });
 
     const resentParams = () => postedRecords(mockPostMessage).filter((e) => e.type === EventType.Param).map((e) => e.target);
@@ -61,7 +77,7 @@ describe('Open303Oscillator.setEngine303()', () => {
     });
 
     it('does nothing when workletNode is null (not yet initialised)', () => {
-        (oscillator as any).workletNode = null;
+        oscInternals(oscillator).workletNode = null;
         oscillator.setEngine303('jc303');
         expect(mockPostMessage).not.toHaveBeenCalled();
     });
@@ -86,8 +102,8 @@ describe('Open303Manager engine selection', () => {
         const fakeBass1 = { setEngine303: bass1SetEngine } as unknown as Open303Oscillator;
         const fakeBass2 = { setEngine303: bass2SetEngine } as unknown as Open303Oscillator;
 
-        (manager as any).bass1 = fakeBass1;
-        (manager as any).bass2 = fakeBass2;
+        mgrInternals(manager).bass1 = fakeBass1;
+        mgrInternals(manager).bass2 = fakeBass2;
     });
 
     it('setBass1Engine delegates to bass1.setEngine303()', () => {
@@ -105,12 +121,12 @@ describe('Open303Manager engine selection', () => {
     });
 
     it('setBass1Engine is a no-op when bass1 is null', () => {
-        (manager as any).bass1 = null;
+        mgrInternals(manager).bass1 = null;
         expect(() => manager.setBass1Engine('jc303')).not.toThrow();
     });
 
     it('setBass2Engine is a no-op when bass2 is null', () => {
-        (manager as any).bass2 = null;
+        mgrInternals(manager).bass2 = null;
         expect(() => manager.setBass2Engine('jc303')).not.toThrow();
     });
 
@@ -136,7 +152,7 @@ describe('Open303Manager lead303 engine selection', () => {
         lead303SetEngine = vi.fn();
 
         const fakeLead303 = { setEngine303: lead303SetEngine } as unknown as Open303Oscillator;
-        (manager as any).lead303 = fakeLead303;
+        mgrInternals(manager).lead303 = fakeLead303;
     });
 
     it('setLead303Engine delegates to lead303.setEngine303()', () => {
@@ -152,7 +168,7 @@ describe('Open303Manager lead303 engine selection', () => {
     });
 
     it('setLead303Engine is a no-op when lead303 is null', () => {
-        (manager as any).lead303 = null;
+        mgrInternals(manager).lead303 = null;
         expect(() => manager.setLead303Engine('jc303')).not.toThrow();
     });
 
@@ -165,12 +181,12 @@ describe('Open303Manager lead303 engine selection', () => {
     });
 
     it('isLead303Ready returns false when lead303Ready is false', () => {
-        (manager as any).lead303Ready = false;
+        mgrInternals(manager).lead303Ready = false;
         expect(manager.isLead303Ready()).toBe(false);
     });
 
     it('isLead303Ready returns true when lead303Ready is true', () => {
-        (manager as any).lead303Ready = true;
+        mgrInternals(manager).lead303Ready = true;
         expect(manager.isLead303Ready()).toBe(true);
     });
 });

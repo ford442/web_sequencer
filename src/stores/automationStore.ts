@@ -19,8 +19,6 @@ import type {
   AutomationSource,
   AutomationInterpolation,
   AutomationScope,
-  AutomationRecordArm,
-  AutomationRecordingBuffer,
 } from '../types';
 import type { HyphonAutomationLane } from '../importers/rbs/types';
 import { interpolateLaneAtStep } from '../utils/knobAutomationCurve';

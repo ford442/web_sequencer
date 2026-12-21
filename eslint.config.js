@@ -12,11 +12,6 @@ import { defineConfig, globalIgnores } from 'eslint/config'
  */
 const gradualTypeRules = {
   '@typescript-eslint/no-floating-promises': 'off',
-  '@typescript-eslint/no-unsafe-assignment': 'off',
-  '@typescript-eslint/no-unsafe-member-access': 'off',
-  '@typescript-eslint/no-unsafe-call': 'off',
-  '@typescript-eslint/no-unsafe-return': 'off',
-  '@typescript-eslint/no-unsafe-argument': 'off',
   '@typescript-eslint/no-misused-promises': 'off',
   '@typescript-eslint/require-await': 'off',
   '@typescript-eslint/no-redundant-type-constituents': 'off',
@@ -42,13 +37,9 @@ const legacyRelaxedRules = {
   // exhaustive-deps, set-state-in-effect are now ON). ~103 findings, concentrated in
   // AISongModal.tsx (refs) and useStepHandler.ts (preserve-manual-memoization).
   // Owner: noahc42 — target: 2026-11-30.
-  'react-hooks/refs': 'off',
   'react-hooks/immutability': 'off',
   'react-hooks/preserve-manual-memoization': 'off',
   'react-refresh/only-export-components': 'off',
-  '@typescript-eslint/no-unused-vars': 'off',
-  '@typescript-eslint/no-explicit-any': 'off',
-  '@typescript-eslint/ban-ts-comment': 'off',
   '@typescript-eslint/no-non-null-asserted-optional-chain': 'off',
   'no-var': 'off',
   'no-case-declarations': 'off',
@@ -95,6 +86,17 @@ export default defineConfig([
     rules: {
       ...legacyRelaxedRules,
       ...deferredTypeCheckedRules,
+      // Paid down to 0 (type-debt batch): enforced, not just ratcheted. A leading `_`
+      // is the same escape hatch tsc's noUnusedLocals / noUnusedParameters honour.
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          destructuredArrayIgnorePattern: '^_',
+        },
+      ],
       ...gradualTypeRules,
       // AudioWorklet modules must use Vite ?worker&url — raw .ts hrefs 404 in production.
       // (new URL(...audio-worklets/*.ts) is guarded by src/__tests__/audioWorkletModuleUrls.test.ts)

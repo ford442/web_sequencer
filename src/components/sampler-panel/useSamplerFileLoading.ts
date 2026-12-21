@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 
 export function useSamplerFileLoading(
   audioContext: AudioContext,

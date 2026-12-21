@@ -14,12 +14,12 @@ if (typeof window !== 'undefined') {
         close: vi.fn(),
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
-      } as any;
+      } as unknown as MessagePort;
     }
     connect() {}
     disconnect() {}
   }
-  (window as any).AudioWorkletNode = AudioWorkletNode;
+  (window as unknown as { AudioWorkletNode: unknown }).AudioWorkletNode = AudioWorkletNode;
 
   // vitest 4 constructs mock implementations via Reflect.construct, so any mock
   // used with `new` must be a constructable function expression, not an arrow.
@@ -73,7 +73,7 @@ if (typeof window !== 'undefined') {
     state: 'suspended',
     resume: vi.fn().mockResolvedValue(undefined),
     suspend: vi.fn().mockResolvedValue(undefined),
-    createBuffer: vi.fn().mockImplementation((channels, length, sampleRate) => {
+    createBuffer: vi.fn().mockImplementation((channels: number, length: number | undefined, sampleRate: number | undefined) => {
         const bufferLen = length || 1024;
         return {
             length: bufferLen,
@@ -116,7 +116,7 @@ if (typeof window !== 'undefined') {
       sampleRate: 44100,
       getChannelData: vi.fn().mockReturnValue(new Float32Array(44100)),
     }),
-  }); }) as any
+  }); }) as unknown as typeof AudioContext
 }
 
 // Mock Worker
@@ -128,7 +128,7 @@ if (typeof window !== 'undefined') {
         onerror: null,
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
-    }); }) as any;
+    }); }) as unknown as typeof Worker;
 }
 
 
@@ -155,5 +155,5 @@ if (typeof window !== 'undefined' && typeof window.indexedDB === 'undefined') {
                 })
             }
         })
-    } as any;
+    } as unknown as IDBFactory;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Note } from '../types';
 import {
   createEmptyTrackStorage,
   migrateTrackStorage,
@@ -17,8 +18,8 @@ describe('trackStorageUtils', () => {
 
   it('migrates legacy 8-slot storage to 32 slots preserving data', () => {
     const legacy = createEmptyTrackStorage(LEGACY_TRACK_PATTERN_SLOTS);
-    legacy.partA[3] = { steps: Array(32).fill(null) };
-    legacy.kick[7] = { steps: Array(32).fill({ note: 'C2', velocity: 1 }) };
+    legacy.partA[3] = { steps: Array<Note | null>(32).fill(null) };
+    legacy.kick[7] = { steps: Array<Note | null>(32).fill({ note: 'C2', velocity: 1 }) };
 
     const migrated = migrateTrackStorage(legacy);
     expect(migrated.partA.length).toBe(32);

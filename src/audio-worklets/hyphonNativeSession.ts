@@ -23,6 +23,10 @@ import {
     type HyphonNativeThreading,
     type WasmExportMap,
 } from './hyphonNativeImports';
+import type { HyphonNativeExports } from '../shared/rt/hyphonNativeExports';
+import type { HyphonNativeHeapStats } from '../shared/rt/nativeVoiceProtocol';
+
+export type { HyphonNativeHeapStats };
 
 /** 64 KiB — WebAssembly page size. */
 const WASM_PAGE_BYTES = 65536;
@@ -32,24 +36,29 @@ const INSTANTIATE_TIMEOUT_MS = 5000;
 
 const REGISTRY_KEY = Symbol.for('hyphon.nativeSession');
 
+/** Emscripten runtime hooks configureWasmStack() looks for; any of them may be absent from a build. */
+export interface WasmRuntimeHooks {
+    emscripten_stack_init?(): void;
+    __wasm_call_ctors?(): void;
+    __set_stack_limits?(stackBase: number, stackEnd: number): void;
+    emscripten_stack_get_base?(): number;
+}
+
+/**
+ * A session's exports once the export map has been applied: the typed C API
+ * (generated, so any entry may still be missing from a stale build: probe with
+ * hasOpen303Api and friends before relying on a voice), the runtime hooks, and
+ * every other export by name.
+ */
+export interface HyphonNativeSessionExports extends Partial<HyphonNativeExports>, WasmRuntimeHooks {
+    [exportName: string]: unknown;
+}
+
 export interface HyphonNativeInitData {
     wasmBytes?: ArrayBuffer;
     isThreaded?: boolean;
     memoryPages?: number;
     exportMap?: WasmExportMap;
-}
-
-/** Heap telemetry reported to the main thread (Engine HUD). */
-export interface HyphonNativeHeapStats {
-    /** hyphon_native memories alive in this audio session. Anything but 1 is a regression. */
-    heapCount: number;
-    initialPages: number;
-    currentPages: number;
-    growEvents: number;
-    /** Voice processors currently holding handles on the shared instance. */
-    voices: number;
-    /** Link profile the instance was built from: pthread (shared memory) or st. */
-    threading: HyphonNativeThreading;
 }
 
 interface SessionRegistry {
@@ -71,7 +80,7 @@ function getRegistry(): SessionRegistry {
 
 export class HyphonNativeSession {
     readonly instance: WebAssembly.Instance;
-    readonly exports: Record<string, any>;
+    readonly exports: HyphonNativeSessionExports;
     readonly memory: WebAssembly.Memory | null;
     readonly initialPages: number;
     readonly threading: HyphonNativeThreading;
@@ -83,7 +92,7 @@ export class HyphonNativeSession {
 
     constructor(
         instance: WebAssembly.Instance,
-        exports: Record<string, any>,
+        exports: HyphonNativeSessionExports,
         memory: WebAssembly.Memory | null,
         threading: HyphonNativeThreading,
     ) {
@@ -209,7 +218,8 @@ async function createSession(
     try {
         pendingInstance = await instantiateWithTimeout(module, imports);
 
-        const exports = normalizeWasmExports(pendingInstance.exports, data.exportMap ?? {}) as Record<string, any>;
+        // The one boundary: normalizeWasmExports() hands back the raw export table as unknown values.
+        const exports = normalizeWasmExports(pendingInstance.exports, data.exportMap ?? {}) as HyphonNativeSessionExports;
         const ownMemory =
             memory ?? ((pendingInstance.exports as { memory?: WebAssembly.Memory }).memory ?? null);
         configureWasmStack(exports);
@@ -279,7 +289,7 @@ async function instantiateWithTimeout(
  *   during init even though sp never falls below the real limit; stackEnd=0
  *   makes the check (sp < 0) always false.
  */
-export function configureWasmStack(exports: Record<string, any>): void {
+export function configureWasmStack(exports: WasmRuntimeHooks): void {
     if (typeof exports.emscripten_stack_init === 'function') {
         exports.emscripten_stack_init();
     }

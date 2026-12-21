@@ -27,7 +27,6 @@ type E2eHooks = {
 
 declare global {
   interface Window {
-    __HYPHON_E2E__?: Partial<E2eHooks>;
     __audioProbe?: Promise<AudioContextProbeResult>;
   }
 }
@@ -38,7 +37,7 @@ async function probeFromClick(page: Page, req: ProbeRequest): Promise<AudioConte
     document.addEventListener(
       'click',
       () => {
-        window.__audioProbe = window.__HYPHON_E2E__!.probeAudioContext!(r);
+        window.__audioProbe = (window as unknown as { __HYPHON_E2E__?: Partial<E2eHooks> }).__HYPHON_E2E__!.probeAudioContext!(r);
       },
       { once: true, capture: true },
     );
@@ -51,12 +50,12 @@ test.describe('AudioContext factory negotiation', () => {
   test.beforeEach(async ({ page }) => {
     // The hook is registered at module load: no need to boot the engine.
     await page.goto('/?e2e=1');
-    await page.waitForFunction(() => typeof window.__HYPHON_E2E__?.probeAudioContext === 'function');
+    await page.waitForFunction(() => typeof (window as unknown as { __HYPHON_E2E__?: Partial<E2eHooks> }).__HYPHON_E2E__?.probeAudioContext === 'function');
   });
 
   test.afterEach(async ({ page }) => {
     if (page.isClosed()) return;
-    await page.evaluate(() => window.__HYPHON_E2E__?.closeProbeContexts?.()).catch(() => undefined);
+    await page.evaluate(() => (window as unknown as { __HYPHON_E2E__?: Partial<E2eHooks> }).__HYPHON_E2E__?.closeProbeContexts?.()).catch(() => undefined);
   });
 
   test('device-native rate is reported as-is', async ({ page }) => {

@@ -14,7 +14,6 @@ import {
   STRETCH_RATIO_LIMITS,
   clampStretchRatio,
 } from "./singing-voice/constants";
-import type { SingingVoiceHost } from "./singing-voice/host";
 import type { SingingVoicePublic } from "./singing-voice/types";
 import { WorkletSetupMixin } from "./singing-voice/workletSetup";
 import { PitchControlMixin } from "./singing-voice/pitchControl";

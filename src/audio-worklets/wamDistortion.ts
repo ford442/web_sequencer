@@ -8,16 +8,15 @@
  * it whatever oscillator and filter it uses. Types, constants and pure functions only.
  */
 
+import type { WamFilterWasmExports } from '../shared/rt/assemblyScriptExports';
 import type { WamFilterExports } from './wamFilter';
 
 export const WAM_DISTORTION_PROCESSOR = 'wam-distortion-processor';
 
 /** The distortion exports of `assembly/wamFilter.ts`, on top of the filter's (`WamFilterExports`). */
-export interface WamDistortionExports extends WamFilterExports {
-    configureDistortion(drive: number, mix: number): number;
-    resetDistortion(): void;
-    processDistortion(frames: number): number;
-}
+export interface WamDistortionExports
+    extends WamFilterExports,
+        Pick<WamFilterWasmExports, 'configureDistortion' | 'resetDistortion' | 'processDistortion'> {}
 
 export const WAM_DISTORTION_REQUIRED_EXPORTS = [
     'abiVersion',

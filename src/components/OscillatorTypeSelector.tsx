@@ -35,10 +35,6 @@ export const OscillatorTypeSelector: React.FC<OscillatorTypeSelectorProps> = mem
 }) => {
   const types = Object.keys(OSCILLATOR_THEMES) as OscillatorType[];
 
-  const partAccent = accentColor === 'cyan'
-    ? 'from-cyan-500 to-cyan-600 text-white border-cyan-400 shadow-[0_0_10px_rgba(0,229,255,0.4)]'
-    : 'from-pink-500 to-pink-600 text-white border-pink-400 shadow-[0_0_10px_rgba(255,0,102,0.4)]';
-
   const inactiveBase = 'bg-gradient-to-b from-zinc-800 to-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200';
 
   return (
@@ -66,7 +62,7 @@ export const OscillatorTypeSelector: React.FC<OscillatorTypeSelectorProps> = mem
 
           // Static safe classes (Tailwind JIT cannot handle template literals for colors at runtime).
           // Each family gets its own distinctive but subtle active treatment for theming.
-          const activeStyleMap: Record<any, string> = {
+          const activeStyleMap: Record<OscillatorType, string> = {
             javascript: 'bg-gradient-to-b from-sky-500 to-sky-600 text-white border-sky-400 shadow-[0_0_10px_rgba(14,165,233,0.35)]',
             pcm: 'bg-gradient-to-b from-stone-500 to-stone-600 text-white border-stone-400 shadow-[0_0_10px_rgba(120,113,108,0.35)]',
             open303: 'bg-gradient-to-b from-emerald-500 to-emerald-600 text-white border-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.35)]',

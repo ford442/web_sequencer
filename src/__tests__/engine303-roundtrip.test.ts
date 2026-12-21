@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { SavedSongData, SynthParams, Bass2Params } from '../types';
+import type { SavedSongData, SynthParams, Bass2Params, Pattern } from '../types';
 import { DEFAULT_SYNTH_PARAMS_A, DEFAULT_SYNTH_PARAMS_B, DEFAULT_BASS2_PARAMS } from '../constants';
 import { getAvailableTB303Models, normalizeTB303Model } from '../engines/TB303Models';
 
@@ -36,7 +36,8 @@ function makeSongData(overrides: {
             closedHat: Array(32).fill(0),
             openHat: Array(32).fill(0),
             sampler: Array(32).fill(0),
-        } as any,
+            // Deliberately the legacy flat drum arrays this fixture has always used, not a PartSequence.
+        } as unknown as Pattern,
         params: {
             synthA: {
                 ...DEFAULT_SYNTH_PARAMS_A,
@@ -55,14 +56,14 @@ function makeSongData(overrides: {
                         ...DEFAULT_BASS2_PARAMS,
                         ...(overrides.bass2Engine !== undefined && { engine303: overrides.bass2Engine }),
                         ...(overrides.bass2Model !== undefined && { model303: overrides.bass2Model }),
-                    } as any,
+                    },
                 }
                 : {}),
             kick: { pitch: 60, decay: 0.4, tone: 0.9, volume: 1 },
             snare: { decay: 0.2, tone: 150, noise: 5000, volume: 0.8 },
             closedHat: { pitch: 9000, decay: 0.05, volume: 0.4 },
             openHat: { pitch: 7000, decay: 0.4, volume: 0.4 },
-            sampler: [] as any,
+            sampler: [],
         },
         trackStorage: {},
         activeTrackSlots: {},
@@ -72,7 +73,7 @@ function makeSongData(overrides: {
 }
 
 function roundTrip<T>(data: T): T {
-    return JSON.parse(JSON.stringify(data));
+    return JSON.parse(JSON.stringify(data)) as T;
 }
 
 // ---------------------------------------------------------------------------
@@ -108,13 +109,13 @@ describe('engine303 JSON round-trip (SavedSongData)', () => {
     it('bass2.engine303="jc303" survives JSON serialisation', () => {
         const song = makeSongData({ bass2Engine: 'jc303' });
         const restored = roundTrip(song);
-        expect((restored.params as any).bass2?.engine303).toBe('jc303');
+        expect(restored.params.bass2?.engine303).toBe('jc303');
     });
 
     it('bass2.engine303="open303" survives JSON serialisation', () => {
         const song = makeSongData({ bass2Engine: 'open303' });
         const restored = roundTrip(song);
-        expect((restored.params as any).bass2?.engine303).toBe('open303');
+        expect(restored.params.bass2?.engine303).toBe('open303');
     });
 
     it('all three voices with jc303 survive a round-trip', () => {
@@ -126,7 +127,7 @@ describe('engine303 JSON round-trip (SavedSongData)', () => {
         const restored = roundTrip(song);
         expect(restored.params.synthA.engine303).toBe('jc303');
         expect(restored.params.synthB.engine303).toBe('jc303');
-        expect((restored.params as any).bass2?.engine303).toBe('jc303');
+        expect(restored.params.bass2?.engine303).toBe('jc303');
     });
 
     it('engine303 field does not bleed between voices during round-trip', () => {
@@ -138,7 +139,7 @@ describe('engine303 JSON round-trip (SavedSongData)', () => {
         const restored = roundTrip(song);
         expect(restored.params.synthA.engine303).toBe('jc303');
         expect(restored.params.synthB.engine303).toBe('open303');
-        expect((restored.params as any).bass2?.engine303).toBe('jc303');
+        expect(restored.params.bass2?.engine303).toBe('jc303');
     });
 });
 
@@ -172,7 +173,7 @@ describe('model303 JSON round-trip (SavedSongData)', () => {
     it('bass2.model303="1ink303-v1" survives JSON serialisation', () => {
         const song = makeSongData({ bass2Model: '1ink303-v1', bass2Engine: 'open303' });
         const restored = roundTrip(song);
-        expect((restored.params as any).bass2?.model303).toBe('1ink303-v1');
+        expect(restored.params.bass2?.model303).toBe('1ink303-v1');
     });
 
     it('all three parts with distinct model303 ids survive a round-trip', () => {
@@ -187,7 +188,7 @@ describe('model303 JSON round-trip (SavedSongData)', () => {
         const restored = roundTrip(song);
         expect(restored.params.synthA.model303).toBe('jc303');
         expect(restored.params.synthB.model303).toBe('stock-open303');
-        expect((restored.params as any).bass2?.model303).toBe('experimental-01');
+        expect(restored.params.bass2?.model303).toBe('experimental-01');
     });
 
     it('model303 does not bleed between voices during round-trip', () => {
@@ -199,7 +200,7 @@ describe('model303 JSON round-trip (SavedSongData)', () => {
         const restored = roundTrip(song);
         expect(restored.params.synthA.model303).toBe('rebirth-338-1.5');
         expect(restored.params.synthB.model303).toBe('mb33-mkii');
-        expect((restored.params as any).bass2?.model303).toBe('raveolution');
+        expect(restored.params.bass2?.model303).toBe('raveolution');
     });
 
     it('every available model id round-trips and normalizes to itself on load', () => {

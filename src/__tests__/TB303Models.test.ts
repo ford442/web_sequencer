@@ -21,7 +21,6 @@ import {
     getTB303Model,
     getAvailableTB303Models,
     normalizeTB303Model,
-    reportTB303ModelFallback,
     resolveHighFidModelSelection,
     resolveRealtimeTB303Model,
     legacyEngine303ForModel,
@@ -32,6 +31,7 @@ import {
 } from '../engines/TB303Models';
 import { Open303Oscillator } from '../engines/Open303Oscillator';
 import { Open303Manager } from '../engines/Open303Manager';
+import type { VoiceEventRoute } from '../audio/controlPlane/VoiceEventRoute';
 import { DEFAULT_BASS2_PARAMS } from '../constants';
 import { DEFAULT_TB303_VOICE_FIELDS } from '../engines/TB303Models';
 import type { SynthParams, TB303ModelId } from '../types';
@@ -261,6 +261,17 @@ describe('family helpers', () => {
 // Open303Oscillator.setModel303
 // ---------------------------------------------------------------------------
 
+/** Private fields the tests inject fakes into. */
+interface OscillatorInternals {
+    workletNode: AudioWorkletNode | null;
+    events: VoiceEventRoute;
+}
+interface ManagerInternals {
+    bass1: Open303Oscillator | null;
+    bass2: Open303Oscillator | null;
+    lead303: Open303Oscillator | null;
+}
+
 describe('Open303Oscillator.setModel303()', () => {
     let oscillator: Open303Oscillator;
     let mockPostMessage: ReturnType<typeof vi.fn>;
@@ -270,10 +281,10 @@ describe('Open303Oscillator.setModel303()', () => {
         mockPostMessage = vi.fn();
         const fakePort = { postMessage: mockPostMessage } as unknown as MessagePort;
         const fakeNode = { port: fakePort } as unknown as AudioWorkletNode;
-        (oscillator as any).workletNode = fakeNode;
-        (oscillator as any).isReady = true;
+        (oscillator as unknown as OscillatorInternals).workletNode = fakeNode;
+        oscillator.isReady = true;
         // The route init opens; params travel on it as records (#1497 P2).
-        (oscillator as any).events.open(fakePort, { sampleRate: 48000, sharedMemory: false, voiceRing: false });
+        (oscillator as unknown as OscillatorInternals).events.open(fakePort, { sampleRate: 48000, sharedMemory: false, voiceRing: false });
     });
 
     it('posts set-303-model with the engine-family fallback hint and re-pushes params', () => {
@@ -322,7 +333,7 @@ describe('Open303Oscillator.setModel303()', () => {
     });
 
     it('does nothing when workletNode is null (model still persisted for later)', () => {
-        (oscillator as any).workletNode = null;
+        (oscillator as unknown as OscillatorInternals).workletNode = null;
         oscillator.setModel303('1ink303-v1');
         expect(mockPostMessage).not.toHaveBeenCalled();
         expect(oscillator.getModel303()).toBe('1ink303-v1');
@@ -345,9 +356,9 @@ describe('Open303Manager model selection', () => {
         bass2SetModel = vi.fn();
         leadSetModel = vi.fn();
 
-        (manager as any).bass1 = { setModel303: bass1SetModel } as unknown as Open303Oscillator;
-        (manager as any).bass2 = { setModel303: bass2SetModel } as unknown as Open303Oscillator;
-        (manager as any).lead303 = { setModel303: leadSetModel } as unknown as Open303Oscillator;
+        (manager as unknown as ManagerInternals).bass1 = { setModel303: bass1SetModel } as unknown as Open303Oscillator;
+        (manager as unknown as ManagerInternals).bass2 = { setModel303: bass2SetModel } as unknown as Open303Oscillator;
+        (manager as unknown as ManagerInternals).lead303 = { setModel303: leadSetModel } as unknown as Open303Oscillator;
     });
 
     it('setBass1Model / setBass2Model / setLead303Model delegate independently', () => {
@@ -361,9 +372,9 @@ describe('Open303Manager model selection', () => {
     });
 
     it('model setters are no-ops when the oscillator is null', () => {
-        (manager as any).bass1 = null;
-        (manager as any).bass2 = null;
-        (manager as any).lead303 = null;
+        (manager as unknown as ManagerInternals).bass1 = null;
+        (manager as unknown as ManagerInternals).bass2 = null;
+        (manager as unknown as ManagerInternals).lead303 = null;
         expect(() => {
             manager.setBass1Model('jc303');
             manager.setBass2Model('jc303');

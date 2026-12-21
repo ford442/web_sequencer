@@ -1,6 +1,5 @@
 import type { MutableRefObject } from "react";
 import type {
-  AudioEngine,
   DrumSound,
   ExpressionLedTarget,
   MacroSynthParams,

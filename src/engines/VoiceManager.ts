@@ -73,7 +73,7 @@ export class Voice implements PoolableVoice {
     currentNote: string = '';
     currentSourceType: string = '';
 
-    private cleanupTimer: any = null;
+    private cleanupTimer: ReturnType<typeof setTimeout> | null = null;
     private globalDelayNode?: DelayNode;
     private globalDelaySendGain?: GainNode;
 

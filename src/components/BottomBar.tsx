@@ -2,6 +2,7 @@ import React, { memo, useCallback, useRef } from 'react'
 import { useBottomBarHeightVar } from '../hooks/useHeaderHeightVar'
 import type { AiImportStage } from '../hooks/useSongStorage'
 import type { ReverbType } from '../types'
+import type { AudioEngine } from '../types/engine'
 import { registerMidiControlTouch, startMidiLearnForControl } from '../hooks/useMidi'
 import { makeMidiControlId } from '../types/midi'
 import { MidiBadge } from './MidiBadge'
@@ -49,7 +50,7 @@ interface BottomBarProps {
     handleGlobalPan: (e: React.ChangeEvent<HTMLInputElement>) => void
     handleGlobalPanKeyDown: (e: React.KeyboardEvent) => void
     handleGlobalPanReset: () => void
-    audioEngine: any
+    audioEngine: Pick<AudioEngine, 'triggerTapeStop'> | null | undefined
     forceScriptProcessorFallback: boolean
     setForceScriptProcessorFallback: React.Dispatch<React.SetStateAction<boolean>>
     showToast: (message: string, type?: 'success' | 'error' | 'info') => void

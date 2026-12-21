@@ -383,10 +383,10 @@ export async function initializeAudioContextAndEngines(
             open303Manager.attachToGraph(graph, masterBusInput);
             refs.open303ManagerRef.current = open303Manager;
             log.debug('[useAudioEngine] Open303Manager Ready');
-            try { engineTelemetry.registerResolution('jc303','open303','ready'); } catch (e) { /* noop */ }
+            try { engineTelemetry.registerResolution('jc303','open303','ready'); } catch { /* noop */ }
         } else {
             console.warn('[useAudioEngine] Open303Manager failed to initialize');
-            try { engineTelemetry.registerResolution('jc303','fallback','notReady'); } catch (e) { /* noop */ }
+            try { engineTelemetry.registerResolution('jc303','fallback','notReady'); } catch { /* noop */ }
         }
     } catch (e) {
         console.error('[useAudioEngine] Open303Manager crashed during init:', e);
@@ -411,10 +411,10 @@ export async function initializeAudioContextAndEngines(
             prophecyManager.attachToGraph(graph, { partA: partADest, partB: partBDest });
             refs.prophecyManagerRef.current = prophecyManager;
             log.debug('[useAudioEngine] ProphecyManager Ready');
-            try { engineTelemetry.registerResolution('prophecy', 'wasm-worklet', 'ready'); } catch (e) { /* noop */ }
+            try { engineTelemetry.registerResolution('prophecy', 'wasm-worklet', 'ready'); } catch { /* noop */ }
         } else {
             console.warn('[useAudioEngine] ProphecyManager failed to initialize');
-            try { engineTelemetry.registerResolution('prophecy', 'fallback', 'notReady'); } catch (e) { /* noop */ }
+            try { engineTelemetry.registerResolution('prophecy', 'fallback', 'notReady'); } catch { /* noop */ }
         }
     } catch (e) {
         console.error('[useAudioEngine] ProphecyManager crashed during init:', e);
@@ -423,7 +423,7 @@ export async function initializeAudioContextAndEngines(
             e instanceof Error ? e : new Error(String(e)),
             true,
         );
-        try { engineTelemetry.registerResolution('prophecy', 'fallback', String(e)); } catch (err) { /* noop */ }
+        try { engineTelemetry.registerResolution('prophecy', 'fallback', String(e)); } catch { /* noop */ }
     }
     if (refs.prophecyManagerRef.current) {
         loadingProgressStore.completeStep('prophecyEngine');
@@ -523,7 +523,7 @@ export async function initializeAudioContextAndEngines(
 
         await manager.init(wasmBinary);
         refs.singingVoiceManagerRef.current = manager;
-        try { engineTelemetry.registerResolution('singingVoice','wasm','loaded'); } catch (e) { /* noop */ }
+        try { engineTelemetry.registerResolution('singingVoice','wasm','loaded'); } catch { /* noop */ }
 
         // Rubber Band voices enter the patch at the `samplerVoice` stretch node.
         const stretchSocket = findEngineVoice(graph, 'samplerVoice', 'stretch');
@@ -553,7 +553,7 @@ export async function initializeAudioContextAndEngines(
         // and a missing pack is reported in the HUD rather than thrown.
         void loadLiveVowelLibrary(context);
     } catch (e) {
-        try { engineTelemetry.registerResolution('singingVoice','js','failed to init: ' + String(e)); } catch (err) { /* noop */ }
+        try { engineTelemetry.registerResolution('singingVoice','js','failed to init: ' + String(e)); } catch { /* noop */ }
         console.warn('SingingVoiceManager failed to init:', e);
         loadingProgressStore.failStep(
             'singingVoice',

@@ -50,7 +50,6 @@ export class MacroOscillator {
     private workletNode: AudioWorkletNode | null = null;
     private outputNode: GainNode | null = null;
     private detachPerf: (() => void) | null = null;
-    private audioContext: AudioContext | null = null;
 
     /** Last value posted per MacroParam id — the diff base for setParams. */
     private readonly sent = new Map<number, number>();
@@ -69,7 +68,6 @@ export class MacroOscillator {
      * fallback naming the cause) otherwise — callers substitute, never go silent.
      */
     async init(audioContext: AudioContext, workletUrl: string, label = 'macro'): Promise<boolean> {
-        this.audioContext = audioContext;
         this.outputNode = audioContext.createGain();
 
         if (!audioContext.audioWorklet || !workletUrl) {
@@ -290,7 +288,6 @@ export class MacroOscillator {
         this.outputNode = null;
         this.isReady = false;
         this.sent.clear();
-        this.audioContext = null;
     }
 
     private cleanupWorklet(): void {

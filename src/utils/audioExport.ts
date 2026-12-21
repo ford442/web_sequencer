@@ -7,19 +7,13 @@
 import initAudioExport from '../wasm/audioExport.wasm?init';
 import { engineTelemetry } from '@/utils/engineTelemetry';
 import { resampleAudioBuffer } from './resampleAudioBuffer';
+import type { AudioExportWasmExports } from '../shared/rt/assemblyScriptExports';
 
 export { resampleAudioBuffer } from './resampleAudioBuffer';
 
 // WASM Module Loader
-interface WasmExports {
+interface WasmExports extends AudioExportWasmExports {
     memory: WebAssembly.Memory;
-    floatToInt16: (inputPtr: number, outputPtr: number, length: number) => void;
-    interleaveChannels: (
-        channelPtrsPtr: number,
-        numChannels: number,
-        outputPtr: number,
-        frameCount: number
-    ) => void;
     __new: (size: number, classId: number) => number;
     __pin: (ptr: number) => number;
     __unpin: (ptr: number) => void;
@@ -42,9 +36,9 @@ const loadWasm = async () => {
             }
         });
         wasmInstance = instance.exports as unknown as WasmExports;
-        try { engineTelemetry.registerResolution('audioExport','wasm','loaded'); } catch (e) { /* noop */ }
+        try { engineTelemetry.registerResolution('audioExport','wasm','loaded'); } catch { /* noop */ }
     } catch (e) {
-        try { engineTelemetry.registerResolution('audioExport','js','failed to load wasm: ' + String(e)); } catch (err) { /* noop */ }
+        try { engineTelemetry.registerResolution('audioExport','js','failed to load wasm: ' + String(e)); } catch { /* noop */ }
         console.warn("Failed to load audioExport.wasm, using JS fallback", e);
     }
 };

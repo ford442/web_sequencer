@@ -6,9 +6,8 @@ import type {
     Bass2Params,
     SamplerParams,
     AudioEngine,
-    PartSequence,
-    SamplerBankParams,
-    ResolvedTrakEvent,
+    PartSequence, SamplerBankParams, ResolvedTrakEvent,
+    KickParams, SnareParams, HatParams, DrumSound,
 } from '../types';
 import type { MainSequencerHandle } from '../components/MainSequencer';
 import type { TrackKey } from '../constants/appDefaults';
@@ -101,10 +100,10 @@ export interface UseStepHandlerOptions {
     synthARef: React.MutableRefObject<SynthParams>;
     synthBRef: React.MutableRefObject<SynthParams>;
     bass2Ref: React.MutableRefObject<Bass2Params>;
-    kickRef: React.MutableRefObject<any>;
-    snareRef: React.MutableRefObject<any>;
-    closedHatRef: React.MutableRefObject<any>;
-    openHatRef: React.MutableRefObject<any>;
+    kickRef: React.MutableRefObject<KickParams>;
+    snareRef: React.MutableRefObject<SnareParams>;
+    closedHatRef: React.MutableRefObject<HatParams>;
+    openHatRef: React.MutableRefObject<HatParams>;
     currentScaleRef: React.MutableRefObject<ScaleDefinition | null>;
     samplerRef: React.MutableRefObject<SamplerParams>;
     samplerVoiceParamsRef: React.MutableRefObject<{
@@ -622,7 +621,7 @@ export const useStepHandler = ({
             } else {
                 const hasParams = noteParams.drive !== undefined || noteParams.filterCutoff !== undefined
                     || noteParams.filterResonance !== undefined || noteParams.velocity !== undefined;
-                audioEngine.playSynth(bass2SynthParams(lengthSteps ?? 1), notes, at, lengthSteps, stepTime, undefined, 'bass2' as any, currentScale, hasParams ? noteParams : undefined);
+                audioEngine.playSynth(bass2SynthParams(lengthSteps ?? 1), notes, at, lengthSteps, stepTime, undefined, 'bass2', currentScale, hasParams ? noteParams : undefined);
             }
         };
 
@@ -673,7 +672,7 @@ export const useStepHandler = ({
         triggerBass2();
 
         // === Drums ===
-        const playDrumIfActive = (trackKey: 'kick' | 'snare' | 'closedHat' | 'openHat', sound: any, params: any) => {
+        const playDrumIfActive = (trackKey: 'kick' | 'snare' | 'closedHat' | 'openHat', sound: DrumSound, params: KickParams | SnareParams | HatParams) => {
             if (!trackMuteSoloStore.isAudible(trackKey)) return;
             const stepData = p[trackKey].steps[trackStep(trackKey)];
             if (stepData && !(stepData.probability !== undefined && Math.random() > stepData.probability)) {
@@ -713,11 +712,11 @@ export const useStepHandler = ({
 
             // Sampler track automation (filter, volume) from lanes - complements the Voice Designer ramping below
             const sampCutoff = getAutomationValue('sampler', 'filterCutoff', step, lanePatternIndex(), laneSongStep, clipLayer);
-            if (sampCutoff !== undefined) (bankParams as any).filterCutoff = Math.max(20, sampCutoff * 20000);
+            if (sampCutoff !== undefined) bankParams.filterCutoff = Math.max(20, sampCutoff * 20000);
             const sampRes = getAutomationValue('sampler', 'filterResonance', step, lanePatternIndex(), laneSongStep, clipLayer);
-            if (sampRes !== undefined) (bankParams as any).filterResonance = sampRes * 20;
+            if (sampRes !== undefined) bankParams.filterResonance = sampRes * 20;
             const sampVol = getAutomationValue('sampler', 'volume', step, lanePatternIndex(), laneSongStep, clipLayer);
-            if (sampVol !== undefined) (bankParams as any).volume = sampVol;
+            if (sampVol !== undefined) bankParams.volume = sampVol;
             return bankParams as SamplerBankParams;
         };
         for (let bankIdx = 0; samplerAudible && bankIdx < p.sampler.length; bankIdx++) {
@@ -880,14 +879,14 @@ export const useStepHandler = ({
                         // Apply to the currently active sampler bank during playback (MVP; future: bank-specific lanes)
                         try {
                             audioEngine.updateSamplerVoiceParams(activeSamplerBankRef.current, lane.parameter, realVal);
-                        } catch (e) {
+                        } catch {
                             // ignore per-param errors
                         }
                     } else if (onParamChange) {
                         // Fallback to singing voice path for formant etc if no direct sampler updater
                         try {
-                            onParamChange(activeSamplerBankRef.current, lane.parameter as any, realVal, rampDuration);
-                        } catch (e) {}
+                            onParamChange(activeSamplerBankRef.current, lane.parameter as keyof SamplerBankParams, realVal, rampDuration);
+                        } catch {}
                     }
                 }
             }

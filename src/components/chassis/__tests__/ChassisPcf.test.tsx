@@ -4,7 +4,6 @@
  * and the master strip is a fixed footer. Drives the real ChassisNode with a
  * mocked app-state slice and a real PatchController.
  */
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ChassisNode } from '../../appParts/ChassisNode';

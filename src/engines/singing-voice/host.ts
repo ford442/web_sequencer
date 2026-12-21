@@ -73,4 +73,6 @@ export interface SingingVoiceHost extends SingingVoiceMixinMethods {
   outputDestinations: Set<AudioNode>;
   isActive: boolean;
   currentPitch: number | null;
+  /** Written by `setFormantSidechainDepth`; not read back on the host. */
+  formantSidechainDepth?: number;
 }

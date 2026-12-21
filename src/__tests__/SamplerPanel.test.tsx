@@ -2,6 +2,7 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SamplerPanel } from '../components/SamplerPanel';
+import type { SamplerBankParams } from '../types';
 
 // Mock the SupertonicService
 vi.mock('../services/Supertonic', () => ({
@@ -19,11 +20,11 @@ const mockAudioContext = {
   createBuffer: vi.fn((_channels: number, length: number) => ({
     getChannelData: () => new Float32Array(length)
   }))
-} as any;
+} as unknown as AudioContext;
 
 describe('SamplerPanel TTS per-bank functionality', () => {
   const defaultProps = {
-    params: Array(8).fill({
+    params: Array<SamplerBankParams>(8).fill({
       sampleName: 'bank_0',
       playbackSpeed: 1.0,
       volume: 1.0,
@@ -40,7 +41,7 @@ describe('SamplerPanel TTS per-bank functionality', () => {
     activeBankIdx: 0,
     onBankChange: vi.fn(),
     isVoiceEditorOpen: false,
-    ttsPhrases: Array(8).fill("Hello World"),
+    ttsPhrases: Array<string>(8).fill("Hello World"),
     onTtsPhraseChange: vi.fn()
   };
 

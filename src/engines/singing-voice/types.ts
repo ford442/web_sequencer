@@ -3,7 +3,6 @@ import type { PitchControlMixin } from "./pitchControl";
 import type { FormantControlMixin } from "./formantControl";
 import type { EffectsControlMixin } from "./effectsControl";
 import type { PlaybackMixin } from "./playback";
-import type { AlignmentResult } from "../rubberband/PhonemeAligner";
 import type { PhonemeAligner } from "../rubberband/PhonemeAligner";
 import type { SingingVoiceConfig } from "./constants";
 import type { PoolableVoice } from "../base/VoicePool";

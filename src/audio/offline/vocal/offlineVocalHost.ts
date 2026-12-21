@@ -41,6 +41,8 @@ import { resolveExportSampleRate, type SampleRatePref } from '../../../utils/aud
 import { stepDurationSeconds } from '../../../utils/songTimeline';
 import { fetchPublicArrayBuffer } from '../../../utils/publicAsset';
 import { isAppleWebKit } from '../../../utils/engineTelemetry';
+import { typedPort } from '../../../shared/rt/workletPort';
+import type { RubberBandInMessage } from '../../../shared/rt/rubberbandProtocol';
 
 /** The bank could not be rendered through Rubber Band offline. */
 export class OfflineVocalUnsupportedError extends Error {
@@ -117,7 +119,7 @@ function syncVoice(voice: SingingVoice, id: number): Promise<void> {
         };
         node.port.addEventListener('message', onMessage);
         node.port.start();
-        node.port.postMessage({ type: 'SYNC', data: { id } });
+        typedPort<never, RubberBandInMessage>(node.port).postMessage({ type: 'SYNC', data: { id } });
     });
 }
 

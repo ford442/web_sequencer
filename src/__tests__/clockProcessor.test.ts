@@ -81,7 +81,6 @@ describe('clock-processor step timing', () => {
     it('32-step bar duration equals 2 seconds at 120 BPM regardless of swing', () => {
         const tempo = 120;
         const times = stepFireTimes(tempo, 0, 32);
-        const base = baseSamplesPerStep(tempo);
         const barDuration = times[times.length - 1] + stepDuration(tempo, 0, (31 % 2) as 0 | 1);
         // 32 steps × (60/120/4 s) = 32 × 0.125 = 4 s  (one 4-bar phrase at 16ths)
         // but our bar above is just the 32 steps, = 4 seconds

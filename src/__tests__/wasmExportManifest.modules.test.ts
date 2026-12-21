@@ -13,6 +13,9 @@ import { exportedFunctions, moduleSurface } from '../../tools/hyphon_native_expo
 import { staleGeneratedFiles, unknownExportCallers } from '../../tools/gen_hyphon_native_types.mjs';
 import { RUBBERBAND_FX_EXPORTS, RUBBERBAND_STRETCHER_EXPORTS } from '../shared/rt/rubberbandExports';
 import { MIX_BUS_EXPORTS } from '../shared/rt/mixBusExports';
+import { RUST_OSC_EXPORTS, RUST_OSC_FILTER_EXPORTS } from '../shared/rt/rustOscExports';
+import { DWGS_OSC_EXPORTS, DWGS_OSC_DISTORTION_EXPORTS } from '../shared/rt/dwgsOscExports';
+import { OSCILLATORS_WASM_EXPORTS, WAM_FILTER_WASM_EXPORTS } from '../shared/rt/assemblyScriptExports';
 import { RB_REQUIRED_EXPORTS } from '../audio-worklets/rubberband/stretcher';
 import { RB_FX_REQUIRED_EXPORTS } from '../audio-worklets/rubberband/nativeVocalFx';
 import { MIX_BUS_REQUIRED_EXPORTS } from '../audio/offline/mixBus/mixBusKernel';
@@ -22,6 +25,8 @@ const read = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 const manifest = JSON.parse(read('emscripten/wasm_export_manifest.json')) as {
     rubberband: { required: string[] };
     mixBus: { required: string[]; runtime?: string[] };
+    rustOsc: { required: string[]; requiredFilter: string[]; requiredDistortion: string[] };
+    dwgsOsc: { required: string[]; requiredFilter: string[]; requiredDistortion: string[] };
 };
 
 describe('wasm_export_manifest.json covers every em++ module', () => {
@@ -54,6 +59,21 @@ describe('wasm_export_manifest.json covers every em++ module', () => {
         expect(MIX_BUS_REQUIRED_EXPORTS).toBe(MIX_BUS_EXPORTS);
     });
 
+    it('the Rust cdylibs\' generated lists are the manifest sections, in order', () => {
+        const rust = manifest.rustOsc;
+        expect([...RUST_OSC_EXPORTS]).toEqual([...rust.required, ...rust.requiredFilter, ...rust.requiredDistortion]);
+        expect([...RUST_OSC_FILTER_EXPORTS]).toEqual(rust.requiredFilter);
+        const dwgs = manifest.dwgsOsc;
+        expect([...DWGS_OSC_EXPORTS]).toEqual([...dwgs.required, ...dwgs.requiredFilter, ...dwgs.requiredDistortion]);
+        expect([...DWGS_OSC_DISTORTION_EXPORTS]).toEqual(dwgs.requiredDistortion);
+    });
+
+    it('the AssemblyScript lists are the export functions of their entry files', () => {
+        const names = (file: string) => [...read(`assembly/${file}.ts`).matchAll(/^export function (\w+)\s*\(/gm)].map((m) => m[1]);
+        expect([...OSCILLATORS_WASM_EXPORTS]).toEqual(names('oscillators'));
+        expect([...WAM_FILTER_WASM_EXPORTS]).toEqual(names('wamFilter'));
+    });
+
     it('the three modules are re-checked by check:exports', () => {
         const tool = read('tools/check_wasm_export_map.mjs');
         expect(tool).toContain('checkRubberBandModule');
@@ -75,6 +95,10 @@ describe('check:native-types rejects callers of undeclared exports', () => {
             'mix_bus:mix_bus_rms',
             'hyphon_native:open303_set_cutoff',
             'hyphon_native:hyphon_stack_reset',
+            'rust-osc:rosc_set_phase',
+            'rust-osc:rflt_set_q',
+            'dwgs-osc:dwgs_set_wave',
+            'dwgs-osc:ddst_set_bias',
         ]);
     });
 });

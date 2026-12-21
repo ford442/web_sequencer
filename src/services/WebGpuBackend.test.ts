@@ -1,15 +1,40 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { WebGpuBackend } from './WebGpuBackend';
 import { resetWebGpuProbe, restartWebGpuDevice } from '../engines/backends/webgpuProbe';
 
+interface MockGpuBuffer {
+  destroy: Mock;
+  mapAsync: Mock;
+  getMappedRange: Mock;
+  unmap: Mock;
+}
+
+interface MockComputePass {
+  setPipeline: Mock;
+  setBindGroup: Mock;
+  dispatchWorkgroups: Mock;
+  end: Mock;
+}
+
+interface MockBindGroupDescriptor {
+  entries: { binding: number; resource: { buffer: MockGpuBuffer } }[];
+}
+
+/** Buffer bound at `binding` in a recorded bind group (throws when the binding is missing). */
+function boundBuffer(group: MockBindGroupDescriptor | undefined, binding: number): MockGpuBuffer {
+  const entry = group?.entries.find((e) => e.binding === binding);
+  if (!entry) throw new Error(`bind group has no binding ${binding}`);
+  return entry.resource.buffer;
+}
+
 // Minimal WebGPU mock that records how buffers are wired through a chain.
 function installGpuMock() {
-  const createdBuffers: any[] = [];
-  const computePasses: any[] = [];
-  const bindGroups: any[] = [];
+  const createdBuffers: MockGpuBuffer[] = [];
+  const computePasses: MockComputePass[] = [];
+  const bindGroups: MockBindGroupDescriptor[] = [];
 
   const makeBuffer = () => {
-    const buf = {
+    const buf: MockGpuBuffer = {
       destroy: vi.fn(),
       mapAsync: vi.fn().mockResolvedValue(undefined),
       getMappedRange: vi.fn(() => new Float32Array(4096).buffer),
@@ -21,17 +46,17 @@ function installGpuMock() {
 
   const mockQueue = { writeBuffer: vi.fn(), submit: vi.fn() };
 
-  const mockDevice: any = {
+  const mockDevice = {
     createShaderModule: vi.fn().mockReturnValue({}),
     createComputePipeline: vi.fn(() => ({ getBindGroupLayout: vi.fn().mockReturnValue({}) })),
     createBuffer: vi.fn(makeBuffer),
-    createBindGroup: vi.fn((d: any) => {
+    createBindGroup: vi.fn((d: MockBindGroupDescriptor) => {
       bindGroups.push(d);
       return {};
     }),
     createCommandEncoder: vi.fn(() => ({
       beginComputePass: vi.fn(() => {
-        const pass = {
+        const pass: MockComputePass = {
           setPipeline: vi.fn(),
           setBindGroup: vi.fn(),
           dispatchWorkgroups: vi.fn(),
@@ -46,14 +71,15 @@ function installGpuMock() {
     queue: mockQueue,
   };
 
-  // @ts-ignore
-  global.navigator.gpu = {
-    requestAdapter: vi.fn().mockResolvedValue({ requestDevice: vi.fn().mockResolvedValue(mockDevice) }),
-  };
-  // @ts-ignore
-  global.GPUBufferUsage = { STORAGE: 1, COPY_SRC: 2, MAP_READ: 4, COPY_DST: 8, UNIFORM: 16 };
-  // @ts-ignore
-  global.GPUMapMode = { READ: 1 };
+  Object.assign(globalThis.navigator, {
+    gpu: {
+      requestAdapter: vi.fn().mockResolvedValue({ requestDevice: vi.fn().mockResolvedValue(mockDevice) }),
+    },
+  });
+  Object.assign(globalThis, {
+    GPUBufferUsage: { STORAGE: 1, COPY_SRC: 2, MAP_READ: 4, COPY_DST: 8, UNIFORM: 16 },
+    GPUMapMode: { READ: 1 },
+  });
 
   return { mockDevice, mockQueue, createdBuffers, computePasses, bindGroups };
 }
@@ -104,8 +130,8 @@ describe('WebGpuBackend.runChain', () => {
     const bg = mocks.bindGroups;
     expect(bg.length).toBeGreaterThanOrEqual(3);
     for (let i = 0; i < 2; i++) {
-      const out = bg[i].entries.find((e: any) => e.binding === 1).resource.buffer;
-      const nextIn = bg[i + 1].entries.find((e: any) => e.binding === 0).resource.buffer;
+      const out = boundBuffer(bg[i], 1);
+      const nextIn = boundBuffer(bg[i + 1], 0);
       expect(nextIn).toBe(out);
     }
   });

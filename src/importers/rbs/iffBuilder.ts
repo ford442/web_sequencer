@@ -254,11 +254,11 @@ export function buildDevlCatalogChunk(options: {
   } = options;
 
   const emptyDrum: DrumPattern = {
-    kick: Array(16).fill(false),
-    snare: Array(16).fill(false),
-    closedHat: Array(16).fill(false),
-    openHat: Array(16).fill(false),
-    accent: Array(16).fill(0),
+    kick: Array<boolean>(16).fill(false),
+    snare: Array<boolean>(16).fill(false),
+    closedHat: Array<boolean>(16).fill(false),
+    openHat: Array<boolean>(16).fill(false),
+    accent: Array<number>(16).fill(0),
     kitType: drumKit,
   };
 

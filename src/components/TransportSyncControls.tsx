@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import { memo } from 'react';
 import type { TransportSyncMode } from '../midi/clock/types';
 import { transportSyncStore, syncStateLabel, useTransportSyncStore } from '../stores/transportSyncStore';
 

@@ -36,15 +36,6 @@ const PC_KEY_MAPPING: Record<string, number> = {
 const OCTAVE_DOWN_CODE = 'BracketLeft';
 const OCTAVE_UP_CODE = 'BracketRight';
 
-const formatKeyLabel = (code: string) => {
-    if (code.startsWith('Digit')) return code.replace('Digit', '');
-    if (code.startsWith('Key')) return code.replace('Key', '');
-    if (code === 'BracketLeft') return '[';
-    if (code === 'Minus') return '-';
-    if (code === 'Equal') return '=';
-    return code;
-};
-
 // Note colors for chromatic coloring
 const NOTE_COLORS: Record<string, string> = {
     'C': '#dc2626',   // Red-600

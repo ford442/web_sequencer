@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SamplerPanel } from '../components/SamplerPanel';
+import { SamplerPanel, type SamplerPanelProps } from '../components/SamplerPanel';
+import type { SamplerBankParams } from '../types';
 
 // Mock the SupertonicService
 vi.mock('../services/Supertonic', () => ({
@@ -19,29 +20,30 @@ const mockAudioContext = {
   createBuffer: vi.fn((_channels: number, length: number) => ({
     getChannelData: () => new Float32Array(length)
   }))
-} as any;
+} as unknown as AudioContext;
 
 describe('SamplerPanel Slice Mode', () => {
-  const defaultProps = {
-    params: Array(8).fill({
-      sampleName: 'bank_0',
-      playbackSpeed: 1.0,
-      volume: 1.0,
-      filterCutoff: 20000,
-      filterResonance: 0,
-      drive: 0,
-      delaySend: 0,
-      mode: 'loop', // Default is loop
-      grainSize: 4410,
-      sliceMode: 'off'
-    }),
+  const bankParams: SamplerBankParams = {
+  sampleName: 'bank_0',
+  playbackSpeed: 1.0,
+  volume: 1.0,
+  filterCutoff: 20000,
+  filterResonance: 0,
+  drive: 0,
+  delaySend: 0,
+  mode: 'loop', // Default is loop
+  grainSize: 4410,
+  sliceMode: 'off'
+  };
+  const defaultProps: SamplerPanelProps = {
+    params: Array<SamplerBankParams>(8).fill(bankParams),
     onChange: vi.fn(),
     onLoadSample: vi.fn(),
     audioContext: mockAudioContext,
     activeBankIdx: 0,
     onBankChange: vi.fn(),
     isVoiceEditorOpen: false,
-    ttsPhrases: Array(8).fill("Hello World"),
+    ttsPhrases: Array<string>(8).fill("Hello World"),
     onTtsPhraseChange: vi.fn(),
     onParamChange: vi.fn() // Important for testing Slice Mode toggle
   };
@@ -51,7 +53,6 @@ describe('SamplerPanel Slice Mode', () => {
   });
 
   it('does NOT show Slice toggle when mode is LOOP', () => {
-    // @ts-ignore
     render(<SamplerPanel {...defaultProps} />);
 
     // Should not find the Slice toggle
@@ -60,11 +61,10 @@ describe('SamplerPanel Slice Mode', () => {
   });
 
   it('does NOT show Slice toggle when mode is WAVETABLE', () => {
-      const wavetableProps = {
+      const wavetableProps: SamplerPanelProps = {
           ...defaultProps,
-          params: [{ ...defaultProps.params[0], mode: 'wavetable' }]
+          params: [{ ...bankParams, mode: 'wavetable' }]
       };
-      // @ts-ignore
     render(<SamplerPanel {...wavetableProps} />);
 
     const sliceButton = screen.queryByLabelText('Toggle Slice Mode');
@@ -72,11 +72,10 @@ describe('SamplerPanel Slice Mode', () => {
   });
 
   it('SHOWS Slice toggle when mode is STRETCH', () => {
-      const stretchProps = {
+      const stretchProps: SamplerPanelProps = {
           ...defaultProps,
-          params: [{ ...defaultProps.params[0], mode: 'stretch' }]
+          params: [{ ...bankParams, mode: 'stretch' }]
       };
-      // @ts-ignore
     render(<SamplerPanel {...stretchProps} />);
 
     const sliceButton = screen.getByLabelText('Toggle Phoneme Slice Mode');
@@ -86,12 +85,11 @@ describe('SamplerPanel Slice Mode', () => {
 
   it('toggles Slice Mode ON when clicked', () => {
       const onParamChange = vi.fn();
-      const stretchProps = {
+      const stretchProps: SamplerPanelProps = {
           ...defaultProps,
-          params: [{ ...defaultProps.params[0], mode: 'stretch', sliceMode: 'off' }],
+          params: [{ ...bankParams, mode: 'stretch', sliceMode: 'off' }],
           onParamChange
       };
-      // @ts-ignore
     render(<SamplerPanel {...stretchProps} />);
 
     const sliceButton = screen.getByLabelText('Toggle Phoneme Slice Mode');
@@ -102,12 +100,11 @@ describe('SamplerPanel Slice Mode', () => {
 
   it('toggles Slice Mode OFF when clicked again', () => {
       const onParamChange = vi.fn();
-      const stretchProps = {
+      const stretchProps: SamplerPanelProps = {
           ...defaultProps,
-          params: [{ ...defaultProps.params[0], mode: 'stretch', sliceMode: 'phoneme' }],
+          params: [{ ...bankParams, mode: 'stretch', sliceMode: 'phoneme' }],
           onParamChange
       };
-      // @ts-ignore
     render(<SamplerPanel {...stretchProps} />);
 
     const sliceButton = screen.getByLabelText('Toggle Phoneme Slice Mode');

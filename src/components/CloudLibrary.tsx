@@ -10,12 +10,12 @@ import { a11yAnnouncerStore } from '../stores/a11yAnnouncerStore';
 interface CloudLibraryProps {
     isOpen: boolean;
     onClose: () => void;
-    onLoadData: (data: any, type: CloudItemType) => void;
+    onLoadData: (data: unknown, type: CloudItemType) => void;
     onShowToast: (msg: string, type: 'success' | 'error') => void;
     // Data getters for different types
-    getSongData: () => any;
-    getBankData: () => any;
-    getPatternData: () => any;
+    getSongData: () => unknown;
+    getBankData: () => unknown;
+    getPatternData: () => unknown;
 }
 
 const TABS = [
@@ -126,14 +126,15 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
                     setErrorMessage(result.error || "Unknown Error");
                 }
             }
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('CloudLibrary: upload failed', err);
             if (retryCount < 1) {
                 setUploadStatus('retrying');
                 setTimeout(() => performUpload(retryCount + 1), 1500);
             } else {
                 setUploadStatus('error');
-                setErrorMessage(err.message || "Network Error");
+                const thrownMessage = typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string' ? err.message : '';
+                setErrorMessage(thrownMessage || "Network Error");
             }
         }
     };
@@ -185,7 +186,7 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
 
         e.preventDefault();
         const nextTab = TABS[nextIndex];
-        setActiveTab(nextTab.id as any);
+        setActiveTab(nextTab.id);
         setTimeout(() => document.getElementById(`tab-${nextTab.id}`)?.focus(), 0);
     };
 
@@ -238,7 +239,7 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
                             aria-selected={activeTab === tab.id}
                             aria-controls="cloud-library-panel"
                             tabIndex={activeTab === tab.id ? 0 : -1}
-                            onClick={() => setActiveTab(tab.id as any)}
+                            onClick={() => setActiveTab(tab.id)}
                             className={`flex-1 py-4 font-orbitron font-bold text-sm tracking-widest transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset ${tab.focusClass} ${
                                 activeTab === tab.id
                                     ? tab.activeClass
@@ -263,10 +264,10 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
                             {/* Filter Bar */}
                             <div className="flex justify-between items-center mb-4">
                                 <div className="flex gap-2">
-                                    {['all', 'song', 'bank', 'pattern'].map((t) => (
+                                    {(['all', 'song', 'bank', 'pattern'] as const).map((t) => (
                                         <button type="button"
                                             key={t}
-                                            onClick={() => setFilterType(t as any)}
+                                            onClick={() => setFilterType(t)}
                                             className={`px-3 py-1 rounded text-xs font-bold uppercase transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${filterType === t ? 'bg-cyan-600 text-white' : 'bg-gray-800 text-gray-500 hover:bg-gray-700'}`}
                                             aria-pressed={filterType === t}
                                         >

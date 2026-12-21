@@ -1,5 +1,4 @@
 import React from "react";
-import { SynthGranularEffects } from "./SynthGranularEffects";
 import { SynthModulationEffects } from "./SynthModulationEffects";
 import { SynthSpectralEffects } from "./SynthSpectralEffects";
 export type { SynthEffectPropertiesProps } from "./synthEffectTypes";

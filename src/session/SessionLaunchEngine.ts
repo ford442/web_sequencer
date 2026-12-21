@@ -282,7 +282,7 @@ export class SessionLaunchEngine {
 
   private applyEvents(
     events: CompiledLaunchEvent[],
-    clock: TransportClockSnapshot,
+    _clock: TransportClockSnapshot,
     preemptSongMode: boolean,
     preemptSession: boolean,
   ): SessionTickResult {

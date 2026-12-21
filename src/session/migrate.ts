@@ -64,7 +64,7 @@ function parseColumn(raw: unknown, track: TrackKey): SessionTrackColumn {
   return { track, clips: clips.length > 0 ? clips : fallback.clips };
 }
 
-function parseScene(raw: unknown, index: number, fallback: SessionScene): SessionScene {
+function parseScene(raw: unknown, fallback: SessionScene): SessionScene {
   if (!isRecord(raw)) return fallback;
   const clipIds: SessionScene['clipIds'] = { ...fallback.clipIds };
   if (isRecord(raw.clipIds)) {
@@ -134,7 +134,7 @@ export function parseSessionDocument(
   const defaultScenes = fallback.scenes;
   const scenesRaw = Array.isArray(raw.scenes) ? raw.scenes : [];
   const scenes = (scenesRaw.length > 0 ? scenesRaw : defaultScenes).map((s, i) =>
-    parseScene(s, i, defaultScenes[i] ?? defaultScenes[0]),
+    parseScene(s, defaultScenes[i] ?? defaultScenes[0]),
   );
 
   const quant = raw.quantization;

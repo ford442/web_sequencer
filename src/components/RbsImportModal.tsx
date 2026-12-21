@@ -20,15 +20,11 @@ import { ParameterSummaryPanel } from './rbs-import-modal/ParameterSummaryPanel'
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
-  RbsParser,
-  RbsImporter,
   parseRbsFile,
   convertToHyphonSong,
   type RawRbsData,
   type HyphonSong,
   type RbsImportOptions,
-  type RbsParserResult,
-  type RbsParserError,
   DEFAULT_RBS_IMPORT_OPTIONS
 } from '../importers/rbs';
 import type { ImportReport } from '../importers/rbs';
@@ -38,10 +34,7 @@ import {
   getErrorMessage,
   getErrorSuggestions,
   getProgressColor,
-  noteToName,
   generateExampleRbsFile,
-  type ParseStage,
-  type ErrorCategory,
   type ParseState,
 } from '../utils/rbsImportUtils';
 

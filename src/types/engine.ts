@@ -53,7 +53,7 @@ export interface AudioEngine {
     slideFromFreq?: number,
     track?: 'partA' | 'partB' | 'bass2',
     tuning?: ScaleDefinition | null,
-    noteParams?: any
+    noteParams?: import('../hooks/audioEngine/audioPlayback/types').SynthNoteParams
   ) => void;
 
   /**
@@ -145,7 +145,7 @@ export interface AudioEngine {
   processSpoon?: (sampleName: string, note: string) => Promise<AudioBuffer | null>;
 
   // Harmonizer & effects
-  setHarmonizerConfig?: (config: any, isActive: boolean) => void;
+  setHarmonizerConfig?: (config: import('../engines/Harmonizer').HarmonizerConfig, isActive: boolean) => void;
   triggerTapeStop?: (duration?: number) => void;
   resetTapeStop?: () => void;
   getFrequencyForNote?: (note: string, tuning?: ScaleDefinition | null) => number;

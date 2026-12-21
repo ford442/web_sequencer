@@ -200,7 +200,7 @@ export function useAppState() {
 
     const automationHandlers = useAutomationHandlers({
         automationParam, patternRef, setPattern, activeSamplerBankRef,
-        updateStorageForTrack, currentStepRef, schedPlaying,
+        updateStorageForTrack, schedPlaying,
         isAutomationRecording, isSongModeActive, activeTrackSlotsRef, isSongModeActiveRef: song.isSongModeActiveRef,
     })
 

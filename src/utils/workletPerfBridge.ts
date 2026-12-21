@@ -7,6 +7,8 @@ import type { WorkletPerfMessage } from '@/audio-worklets/workletPerfReporter';
 import { WORKLET_PERF_MSG_TYPE } from '@/audio-worklets/workletPerfReporter';
 import { engineTelemetry } from '@/utils/engineTelemetry';
 import { performanceBudget } from '@/utils/performanceBudget';
+import { typedPort } from '@/shared/rt/workletPort';
+import type { RubberBandInMessage } from '@/shared/rt/rubberbandProtocol';
 
 const LATENCY_SPIKE_MS = 20;
 const GLITCH_POLL_MS = 250;
@@ -196,6 +198,6 @@ export function registerRubberbandNode(node: AudioWorkletNode): () => void {
       action === 'fast'
         ? 'fast'
         : bankStretchProfiles.get(node) ?? DEFAULT_STRETCH_PROFILE;
-    node.port.postMessage({ type: 'setStretchProfile', data: { profile } });
+    typedPort<never, RubberBandInMessage>(node.port).postMessage({ type: 'setStretchProfile', data: { profile } });
   });
 }

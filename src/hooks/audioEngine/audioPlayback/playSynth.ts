@@ -118,7 +118,6 @@ export function createPlaySynth(
     slideFromFreq,
     track,
     noteParams,
-    tuning,
   ) => {
     if (!refs.masterGainRef.current) {
       return;
@@ -212,8 +211,6 @@ export function createPlaySynth(
 
       if (track === "bass2") {
         if (refs.open303ManagerRef.current?.isBass2Ready()) {
-          const now = context.currentTime;
-          const startDelay = Math.max(0, noteTime - now);
           const noteDuration = subDuration;
 
           triggerBassEQDuck(
@@ -244,8 +241,6 @@ export function createPlaySynth(
         (params.waveform === "303-saw" || params.waveform === "303-sqr")
       ) {
         if (refs.open303ManagerRef.current?.isBass1Ready()) {
-          const now = context.currentTime;
-          const startDelay = Math.max(0, noteTime - now);
           const noteDuration = subDuration;
 
           triggerBassEQDuck(
@@ -277,8 +272,6 @@ export function createPlaySynth(
         (params.waveform === "303-saw" || params.waveform === "303-sqr")
       ) {
         if (refs.open303ManagerRef.current?.isLead303Ready()) {
-          const now = context.currentTime;
-          const startDelay = Math.max(0, noteTime - now);
           const noteDuration = subDuration;
 
           const driveAmount =
@@ -331,8 +324,6 @@ export function createPlaySynth(
       // === Prophecy Routing ===
       if (track === "partB" && prophecyWaveType !== undefined) {
         if (refs.prophecyManagerRef?.current?.isPartBReady()) {
-          const now = context.currentTime;
-          const startDelay = Math.max(0, noteTime - now);
           const noteDuration = subDuration;
 
           triggerBassEQDuck(
@@ -356,8 +347,6 @@ export function createPlaySynth(
 
       if (track === "partA" && prophecyWaveType !== undefined) {
         if (refs.prophecyManagerRef?.current?.isPartAReady()) {
-          const now = context.currentTime;
-          const startDelay = Math.max(0, noteTime - now);
           const noteDuration = subDuration;
 
           refs.prophecyManagerRef?.current?.noteOnPartA(engineMidi, 100, noteTime);
@@ -372,12 +361,15 @@ export function createPlaySynth(
 
       const noteDuration = subDuration;
       const effectiveSlide = i === 0 ? slideFromFreq : undefined;
+      // A chord (string[]) has no `.note`, so the VoiceManager paths get `undefined` for it;
+      // the cast keeps that long-standing behaviour (playNote's own types do not describe it).
+      const voiceNote = typeof note === "string" ? note : (note as unknown as { note: string }).note;
 
       let voice: Voice | null = null;
       if (track === "partB" && refs.voiceManagerBRef.current) {
         voice = refs.voiceManagerBRef.current.playNote(
           effectiveParams,
-          typeof note === "string" ? note : (note as any).note,
+          voiceNote,
           noteTime,
           noteDuration,
           effectiveSlide,
@@ -393,7 +385,7 @@ export function createPlaySynth(
       } else if (refs.voiceManagerARef.current) {
         voice = refs.voiceManagerARef.current.playNote(
           effectiveParams,
-          typeof note === "string" ? note : (note as any).note,
+          voiceNote,
           noteTime,
           noteDuration,
           effectiveSlide,
@@ -407,8 +399,10 @@ export function createPlaySynth(
 
         const reverbSendAmount =
           noteParams?.reverbSend !== undefined ? noteParams.reverbSend : 0;
-        if (typeof (voice as any).setReverbSend === "function") {
-          (voice as any).setReverbSend(reverbSendAmount, noteTime);
+        // No Voice class defines setReverbSend today; the guarded call is kept for subclasses/doubles.
+        const reverbVoice = voice as Voice & { setReverbSend?: (amount: number, time: number) => void };
+        if (typeof reverbVoice.setReverbSend === "function") {
+          reverbVoice.setReverbSend(reverbSendAmount, noteTime);
         }
       }
     }

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useState } from 'react'
 import { Voice303Selector } from '../../components/Voice303Selector'
 import {
     legacyEngine303ForModel,
@@ -21,7 +21,6 @@ import { engineTelemetry } from '../../utils/engineTelemetry'
 import { Open303Manager } from '../../engines/Open303Manager'
 import type { LiveAbSettings } from '../../engines/LiveHighFidAbPair'
 import type { HighFidCoefficients, TB303VoiceExtra } from '../../types'
-import type { AlignmentResult } from '../../engines/rubberband/PhonemeAligner'
 import type { AudioEngine, SynthParams, Bass2Params, SamplerParams, OscillatorType, TB303ModelId } from '../../types'
 import { waveformToOscillatorType, getDefaultWaveformForType, getOscillatorPanelClasses } from '../../components/oscillatorThemes'
 import { ChassisOnly } from '../../components/chassis/ChassisOnly'
@@ -38,10 +37,13 @@ import { useGpuFilterPrewarm } from '../useGpuFilterPrewarm'
  * element, and re-rendering everything that receives it, on any app-state change.
  */
 function useStableFlags(next: boolean[]): boolean[] {
-    const ref = useRef(next);
-    const prev = ref.current;
-    if (prev.length !== next.length || prev.some((v, i) => v !== next[i])) ref.current = next;
-    return ref.current;
+    const [stable, setStable] = useState(next);
+    if (stable.length !== next.length || stable.some((v, i) => v !== next[i])) {
+        // Adjusting state while rendering: React re-renders this component at once with `next`.
+        setStable(next);
+        return next;
+    }
+    return stable;
 }
 
 /**

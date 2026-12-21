@@ -7,7 +7,7 @@
  * undo step on the stack Song Mode shares. Moving the clip moves its lanes;
  * a head trim shifts their origin (`updateClip`).
  */
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import type { Arrangement, AutomationLanePoint, PatternClip, UnifiedAutomationLane } from '../types';
 import { setClipLanes } from '../arrangement/model';
 import { CLIP_LANE_TARGET } from '../arrangement/clipLanes';

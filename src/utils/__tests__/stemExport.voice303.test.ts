@@ -588,7 +588,7 @@ describe.each([44100, 48000])('with the real Open303-family engine at %i Hz', (s
         const expected = renderOffline303Pattern('stock-open303', {
             tempo: 120, stepDurationSec: 0.125, exactStepTiming: true,
             params: { waveform: 0, cutoff: 0.35, resonance: 0.4, decay: 0.4, accent: 0.78, envMod: 0, volume: 0.9 },
-            steps: grid().steps.map((s, i) => ({ note: [36, 36, 39, 43][i % 4], velocity: 114 })),
+            steps: grid().steps.map((_s, i) => ({ note: [36, 36, 39, 43][i % 4], velocity: 114 })),
         }, { sampleRate });
         expect(expected.length).toBe(Math.round(STEPS * 0.125 * sampleRate));
         expect(Math.max(...expected.map(Math.abs))).toBeGreaterThan(0.01);

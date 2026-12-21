@@ -10,7 +10,7 @@
  *     main-thread reaction to a worklet-side step-down.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import {
   LIVE_HIGHFID_MODEL_ID,
   LiveHighFid303Voice,
@@ -179,6 +179,9 @@ function fakeExports(overrides: Partial<LiveHighFidExports> = {}): LiveHighFidEx
   };
 }
 
+/** The fake's exports seen as the `vi.fn()`s they are: asserting on a method reference of the interface would be an unbound method. */
+const mocked = (exports: LiveHighFidExports) => exports as unknown as Record<keyof LiveHighFidExports, Mock>;
+
 describe('LiveHighFid303Voice', () => {
   const identity = (h: number | bigint) => h;
 
@@ -197,21 +200,21 @@ describe('LiveHighFid303Voice', () => {
     expect(voice.init(48000, 128, 1)).toBe(true);
     expect(voice.isReady).toBe(true);
     expect(voice.voiceHandle).toBe(7);
-    expect(exports.highfid303_init).toHaveBeenCalledWith(7, 48000, 128);
-    expect(exports.highfid303_set_oversample).toHaveBeenCalledWith(7, 1);
+    expect(mocked(exports).highfid303_init).toHaveBeenCalledWith(7, 48000, 128);
+    expect(mocked(exports).highfid303_set_oversample).toHaveBeenCalledWith(7, 1);
 
     voice.noteOn(45, 120);
     voice.setParam(2, 0.4);
     voice.noteOff(45);
     voice.allNotesOff();
 
-    expect(exports.highfid303_note_on).toHaveBeenCalledWith(7, 45, 120);
-    expect(exports.highfid303_set_param).toHaveBeenCalledWith(7, 2, 0.4);
-    expect(exports.highfid303_note_off).toHaveBeenCalledWith(7, 45);
-    expect(exports.highfid303_all_notes_off).toHaveBeenCalledWith(7);
+    expect(mocked(exports).highfid303_note_on).toHaveBeenCalledWith(7, 45, 120);
+    expect(mocked(exports).highfid303_set_param).toHaveBeenCalledWith(7, 2, 0.4);
+    expect(mocked(exports).highfid303_note_off).toHaveBeenCalledWith(7, 45);
+    expect(mocked(exports).highfid303_all_notes_off).toHaveBeenCalledWith(7);
 
     voice.destroy();
-    expect(exports.highfid303_destroy).toHaveBeenCalledWith(7);
+    expect(mocked(exports).highfid303_destroy).toHaveBeenCalledWith(7);
     expect(voice.isReady).toBe(false);
   });
 
@@ -222,15 +225,15 @@ describe('LiveHighFid303Voice', () => {
     expect(voice.isReady).toBe(false);
     voice.noteOn(45, 120);
     expect(voice.voiceHandle).toBe(0);
-    expect(exports.highfid303_note_on).not.toHaveBeenCalled();
-    expect(exports.highfid303_destroy).toHaveBeenCalledWith(7);
+    expect(mocked(exports).highfid303_note_on).not.toHaveBeenCalled();
+    expect(mocked(exports).highfid303_destroy).toHaveBeenCalledWith(7);
   });
 
   it('rejects a null handle from the WASM allocator', () => {
     const exports = fakeExports({ highfid303_create: vi.fn(() => 0) });
     const voice = new LiveHighFid303Voice(exports, identity);
     expect(voice.init(48000, 128)).toBe(false);
-    expect(exports.highfid303_init).not.toHaveBeenCalled();
+    expect(mocked(exports).highfid303_init).not.toHaveBeenCalled();
   });
 
   it('clamps the oversample factor to the factors the wrapper accepts', () => {
@@ -244,6 +247,13 @@ describe('LiveHighFid303Voice', () => {
 // ---------------------------------------------------------------------------
 // Main-thread plumbing
 // ---------------------------------------------------------------------------
+
+// Private members of Open303Oscillator the tests reach into.
+interface Open303Internals {
+  workletNode: AudioWorkletNode;
+  isReady: boolean;
+  attachStatusListener(node: AudioWorkletNode): void;
+}
 
 describe('Open303Oscillator live high-fid routing', () => {
   let oscillator: Open303Oscillator;
@@ -260,9 +270,10 @@ describe('Open303Oscillator live high-fid routing', () => {
       addEventListener: (_type: string, fn: (e: MessageEvent) => void) => listeners.push(fn),
       removeEventListener: vi.fn(),
     } as unknown as MessagePort;
-    (oscillator as any).workletNode = { port } as unknown as AudioWorkletNode;
-    (oscillator as any).isReady = true;
-    (oscillator as any).attachStatusListener((oscillator as any).workletNode);
+    const internals = oscillator as unknown as Open303Internals;
+    internals.workletNode = { port } as unknown as AudioWorkletNode;
+    internals.isReady = true;
+    internals.attachStatusListener(internals.workletNode);
   });
 
   const emit = (message: unknown) => {

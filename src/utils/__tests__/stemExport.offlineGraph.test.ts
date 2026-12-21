@@ -133,7 +133,7 @@ function stubOfflineAudioContext(): void {
     // expression: Vitest >= 4 invokes it via Reflect.construct.
     globalThis.OfflineAudioContext = vi.fn().mockImplementation(
         function (channels: number, length: number, sampleRate: number) { return {
-            createBuffer: (ch: number, len: number, rate: number) => fakeBuffer(len, rate),
+            createBuffer: (_ch: number, len: number, rate: number) => fakeBuffer(len, rate),
             length,
             sampleRate,
             numberOfChannels: channels,

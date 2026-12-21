@@ -1,4 +1,3 @@
-import type { TrackKey } from '../constants/appDefaults';
 import { TRACK_KEYS } from '../constants';
 import { MAX_TRACK_PATTERN_SLOT_INDEX } from './trackStorageUtils';
 import type { SongCellCoord, SongMeasure, SongSegmentClipboard, SongStructure, SongModeTrackKey } from '../types/songMode';

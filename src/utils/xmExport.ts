@@ -21,20 +21,17 @@ import type { Stem303PartReport } from './stemExportTypes';
 import { resolveExportSampleRate, type SampleRatePref } from './audioContextPolicy';
 import type { TrackLengths } from './songMeter';
 import {
-    XM_CHANNEL_COUNT, XM_TRACK_MAP, XM_SAMPLER_BANK_COUNT,
+    XM_CHANNEL_COUNT, XM_SAMPLER_BANK_COUNT,
     buildXmSongPatterns, formatTruncationMessage,
     type XmTruncationReport
 } from './xmPatternFill';
 
 // WASM module import
 import initXmExport from '../wasm/xmExport.wasm?init';
+import type { XmExportWasmExports as XmExportWasmExportsBase } from '../shared/rt/assemblyScriptExports';
 
 // --- WASM Module State ---
-interface XmExportWasmExports {
-    findPeak(bufferPtr: number, length: number): number;
-    findZeroCrossing(bufferPtr: number, position: number, direction: number, maxSearch: number): number;
-    normalizeAndConvert(bufferPtr: number, outputPtr: number, length: number, peak: number, targetPeak: number): void;
-    convertToInt16(bufferPtr: number, outputPtr: number, length: number): void;
+interface XmExportWasmExports extends XmExportWasmExportsBase {
     memory: WebAssembly.Memory;
     __new(size: number, id: number): number;
     __pin(ptr: number): number;

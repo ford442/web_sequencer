@@ -57,7 +57,6 @@ export const SessionLauncher = memo(function SessionLauncher({
   canUndo,
   canRedo,
   onLoadPack,
-  onUpdateDocument,
   packFiles,
 }: SessionLauncherProps) {
   const [focus, setFocus] = useState<SessionGridFocus>({ kind: 'scene', row: 0 });

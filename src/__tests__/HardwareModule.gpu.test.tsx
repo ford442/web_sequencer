@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Mock } from 'vitest';
 import { render, act, waitFor } from '@testing-library/react';
+import type { RenderResult } from '@testing-library/react';
 import { HardwareModule } from '../components/HardwareModule';
 import type { KnobConfig } from '../components/HardwareModule';
 import { KnobGPUContext } from '../components/KnobGPUContext';
@@ -11,11 +13,11 @@ describe('HardwareModule - WebGPU Optimization', () => {
     ];
     const mockColorHex: [number, number, number] = [0.0, 0.7, 1.0];
 
-    let mockWriteBuffer: ReturnType<typeof vi.fn>;
-    let mockDevice: any;
-    let mockContext: any;
-    let requestAnimationFrameMock: any;
-    let cancelAnimationFrameMock: any;
+    let mockWriteBuffer: Mock<(...args: unknown[]) => void>;
+    let mockDevice: Record<string, unknown>;
+    let mockContext: Record<string, unknown>;
+    let requestAnimationFrameMock: Mock<(cb: FrameRequestCallback) => number>;
+    let cancelAnimationFrameMock: Mock<(handle: number) => void>;
     let frameCallbacks: FrameRequestCallback[] = [];
 
     beforeEach(() => {
@@ -24,11 +26,11 @@ describe('HardwareModule - WebGPU Optimization', () => {
         (KnobGPUContext as unknown as { __resetForTests: () => void }).__resetForTests();
         // Mock RequestAnimationFrame
         frameCallbacks = [];
-        requestAnimationFrameMock = vi.fn((cb: FrameRequestCallback) => {
+        requestAnimationFrameMock = vi.fn<(cb: FrameRequestCallback) => number>((cb) => {
             frameCallbacks.push(cb);
             return frameCallbacks.length - 1;
         });
-        cancelAnimationFrameMock = vi.fn();
+        cancelAnimationFrameMock = vi.fn<(handle: number) => void>();
         vi.stubGlobal('requestAnimationFrame', requestAnimationFrameMock);
         vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrameMock);
         vi.stubGlobal('performance', { now: () => 1000 });
@@ -40,7 +42,7 @@ describe('HardwareModule - WebGPU Optimization', () => {
         });
 
         // Mock WebGPU
-        mockWriteBuffer = vi.fn();
+        mockWriteBuffer = vi.fn<(...args: unknown[]) => void>();
         mockDevice = {
             lost: new Promise<GPUDeviceLostInfo>(() => {}),
             createShaderModule: vi.fn(),
@@ -84,10 +86,10 @@ describe('HardwareModule - WebGPU Optimization', () => {
         });
 
         // Mock canvas context
-        HTMLCanvasElement.prototype.getContext = vi.fn((type) => {
+        HTMLCanvasElement.prototype.getContext = vi.fn((type: string) => {
             if (type === 'webgpu') return mockContext;
             return null;
-        }) as any;
+        }) as unknown as HTMLCanvasElement['getContext'];
     });
 
     afterEach(() => {
@@ -97,8 +99,7 @@ describe('HardwareModule - WebGPU Optimization', () => {
 
     it.skip('optimizes buffer writes: full write initially, partial write on animation frame', async () => {
         const onParamChange = vi.fn();
-        let unmount: any = () => {};
-        let rerender: any;
+        let rerender!: RenderResult['rerender'];
 
         act(() => {
             const result = render(
@@ -111,7 +112,6 @@ describe('HardwareModule - WebGPU Optimization', () => {
                 />
             );
             rerender = result.rerender;
-            unmount = result.unmount;
         });
 
         // Trigger next frame
@@ -126,7 +126,7 @@ describe('HardwareModule - WebGPU Optimization', () => {
         });
 
         // Initial render: writeBuffer(buffer, 0, buf)
-        const firstCall = mockWriteBuffer.mock.calls[0] as any[];
+        const firstCall = mockWriteBuffer.mock.calls[0];
         const writtenData = firstCall[2] as Float32Array;
         expect(writtenData).toBeInstanceOf(Float32Array);
         expect(writtenData.length).toBe(4); // 4 floats: time, value, width, height
@@ -138,7 +138,7 @@ describe('HardwareModule - WebGPU Optimization', () => {
 
         // Subsequent frame: Also a full write of 4 elements (the refactored code writes everything each frame)
         expect(mockWriteBuffer).toHaveBeenCalledTimes(2);
-        const secondCall = mockWriteBuffer.mock.calls[1] as any[];
+        const secondCall = mockWriteBuffer.mock.calls[1];
         expect(secondCall[3]).toBeUndefined(); // offset
         expect(secondCall[4]).toBeUndefined(); // size
 

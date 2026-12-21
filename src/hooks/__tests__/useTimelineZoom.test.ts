@@ -10,14 +10,14 @@ function makeContainer() {
 }
 
 /** Intercept a named event listener registered via addEventListener and return a fire helper. */
-function captureListener(el: HTMLElement, eventType: string): (e: any) => void {
-    const captured: Array<(e: any) => void> = [];
+function captureListener(el: HTMLElement, eventType: string): (e: object) => void {
+    const captured: EventListener[] = [];
     const original = el.addEventListener.bind(el);
-    vi.spyOn(el, 'addEventListener').mockImplementation((type: string, handler: any, ...rest: any[]) => {
-        if (type === eventType) captured.push(handler);
-        original(type, handler, ...rest);
+    vi.spyOn(el, 'addEventListener').mockImplementation((type: string, handler: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+        if (type === eventType && typeof handler === 'function') captured.push(handler);
+        original(type, handler, options);
     });
-    return (e: any) => captured.forEach(h => h(e));
+    return (e: object) => captured.forEach(h => h(e as Event));
 }
 
 describe('useTimelineZoom', () => {

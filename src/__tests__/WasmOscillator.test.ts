@@ -6,6 +6,15 @@ import { WasmOscillator } from '../engines/WasmOscillator';
 // In a real scenario, you might use a valid minimal WASM buffer here.
 // For now, we will test the Class Logic and API structure.
 
+/** The private fields the tests inject a fake kernel into. */
+interface OscillatorInternals {
+    instance: { exports: Record<string, unknown> } | null;
+    memory: WebAssembly.Memory | null;
+}
+function internals(osc: WasmOscillator): OscillatorInternals {
+    return osc as unknown as OscillatorInternals;
+}
+
 describe('WasmOscillator', () => {
     let oscillator: WasmOscillator;
 
@@ -21,15 +30,17 @@ describe('WasmOscillator', () => {
         };
 
         const wasmResult = {
-            instance: { exports: mockExports } as any,
-            module: {} as any
+            instance: { exports: mockExports },
+            module: {}
         };
 
         // Spy on WebAssembly.instantiate and instantiateStreaming
         // We mock both to ensure whichever path vite-plugin-wasm takes is covered
         // and to avoid Node.js strict Response checks in instantiateStreaming.
-        vi.spyOn(WebAssembly, 'instantiate').mockResolvedValue(wasmResult as any);
-        vi.spyOn(WebAssembly, 'instantiateStreaming').mockResolvedValue(wasmResult as any);
+        vi.spyOn(WebAssembly, 'instantiate').mockResolvedValue(wasmResult as unknown as WebAssembly.Instance);
+        vi.spyOn(WebAssembly, 'instantiateStreaming').mockResolvedValue(
+            wasmResult as unknown as WebAssembly.WebAssemblyInstantiatedSource,
+        );
 
         vi.mocked(global.fetch).mockResolvedValue({
             ok: true,
@@ -47,13 +58,13 @@ describe('WasmOscillator', () => {
         const mockMemory = new WebAssembly.Memory({ initial: 1 });
 
         // Manually inject state (since we are testing the generate logic specifically)
-        (oscillator as any).instance = {
+        internals(oscillator).instance = {
             exports: {
                 memory: mockMemory,
                 generate: mockGenerate
             }
         };
-        (oscillator as any).memory = mockMemory;
+        internals(oscillator).memory = mockMemory;
         oscillator.isReady = true;
 
         const result = oscillator.generate(440, 1.0, 44100, 'sin', 2000, 1);
@@ -67,8 +78,8 @@ describe('WasmOscillator', () => {
         function withKernel(exports: Record<string, unknown>, pages = 1) {
             const memory = new WebAssembly.Memory({ initial: pages });
             const instance = { exports: { memory, ...exports } };
-            (oscillator as any).instance = instance;
-            (oscillator as any).memory = memory;
+            internals(oscillator).instance = instance;
+            internals(oscillator).memory = memory;
             oscillator.isReady = true;
             return memory;
         }
@@ -128,8 +139,8 @@ describe('WasmOscillator', () => {
                 pagesAtCall = memory.buffer.byteLength / 65536;
                 return 100;
             });
-            (oscillator as any).instance = { exports: { memory, generate } };
-            (oscillator as any).memory = memory;
+            internals(oscillator).instance = { exports: { memory, generate } };
+            internals(oscillator).memory = memory;
             oscillator.isReady = true;
 
             // 10 s at 48 kHz = 480k frames = 1.92 MB, against one 64 KiB page.
@@ -141,8 +152,8 @@ describe('WasmOscillator', () => {
 
         it('does not grow for a table that already fits', () => {
             const memory = new WebAssembly.Memory({ initial: 8 });
-            (oscillator as any).instance = { exports: { memory, generate: vi.fn(() => 10) } };
-            (oscillator as any).memory = memory;
+            internals(oscillator).instance = { exports: { memory, generate: vi.fn(() => 10) } };
+            internals(oscillator).memory = memory;
             oscillator.isReady = true;
             const before = memory.buffer.byteLength;
             oscillator.generate(440, 0.5, 48000, 'sin', 2000, 1);
@@ -151,8 +162,8 @@ describe('WasmOscillator', () => {
 
         it('survives a degenerate duration without sizing memory from NaN', () => {
             const memory = new WebAssembly.Memory({ initial: 1 });
-            (oscillator as any).instance = { exports: { memory, generate: vi.fn(() => 0) } };
-            (oscillator as any).memory = memory;
+            internals(oscillator).instance = { exports: { memory, generate: vi.fn(() => 0) } };
+            internals(oscillator).memory = memory;
             oscillator.isReady = true;
             const before = memory.buffer.byteLength;
             expect(oscillator.generate(440, NaN, 48000, 'saw', 2000, 1)?.length).toBe(0);

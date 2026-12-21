@@ -221,8 +221,8 @@ describe('FormantShifter', () => {
             const shift = { f1Shift: 2, f2Shift: 3, f3Shift: 4 };
             shifter.createFilterChain(shift);
 
-            // @ts-ignore - access private sidechainGain to verify calls
-            const gainParam = shifter.sidechainGain.gain;
+            // Access the private sidechainGain (a MockGainNode here) to verify calls
+            const gainParam = (shifter as unknown as { sidechainGain: MockGainNode }).sidechainGain.gain;
 
             shifter.triggerSidechainDuck(5, 0.25, 1);
 

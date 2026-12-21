@@ -320,7 +320,7 @@ describe('voice processors on the event API', () => {
       expect(ready.events?.byteOffset).toBe(ringAt(h));
 
       // The main thread's side: a sink on the offered ring.
-      const sink = new RingEventSink(ready.events!);
+      const sink = new RingEventSink(ready.events);
       sink.push(44100, VoiceEvent.Trigger, 0, 1, 50, 0.6, 0.6, 1);
       calls = [];
       render(voice, 44032);

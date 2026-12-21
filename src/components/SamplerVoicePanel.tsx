@@ -1,5 +1,5 @@
 import { type HarmonizerConfig, type HarmonyType, HARMONIZE_PRESETS } from '../engines/Harmonizer';
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { HardwareModule, type KnobConfig } from './HardwareModule';
 import { LadderButton } from './sampler/LadderButton';
 import { VerticalKnob } from './sampler/VerticalKnob';
@@ -375,7 +375,6 @@ export const SamplerVoicePanel: React.FC<SamplerVoicePanelProps> = React.memo(({
     consonantClarity = 0,
     consonantSaturation = 0,
     vocoderMix = 0,
-    quality = 'good',
     vocoderFormantShift = 0,
     vocoderPreservation = 1.0,
     vocoderAttack = 0.01,

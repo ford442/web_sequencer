@@ -486,7 +486,7 @@ export class AISongImporter {
    * Convert AI track data to PartSequence
    */
   private convertAITrack(trackData: AITrackData, numSteps: number, trackName: string, path: string): PartSequence {
-    const steps: (Note | null)[] = Array(numSteps).fill(null);
+    const steps: (Note | null)[] = Array<Note | null>(numSteps).fill(null);
 
     for (const [i, event] of trackData.notes.entries()) {
       if (event.step < 0 || event.step >= numSteps) {
@@ -515,7 +515,7 @@ export class AISongImporter {
    * Convert boolean drum pattern to PartSequence
    */
   private convertDrumPattern(pattern: boolean[] | undefined, numSteps: number, defaultNote: string): PartSequence {
-    const steps: (Note | null)[] = Array(numSteps).fill(null);
+    const steps: (Note | null)[] = Array<Note | null>(numSteps).fill(null);
 
     if (!pattern) {
       return { steps };
@@ -560,7 +560,7 @@ export class AISongImporter {
       }
 
       // Convert steps
-      const steps: (Note | null)[] = Array(numSteps).fill(null);
+      const steps: (Note | null)[] = Array<Note | null>(numSteps).fill(null);
       for (const event of bank.steps) {
         if (event.step >= 0 && event.step < numSteps) {
           steps[event.step] = {
@@ -1080,7 +1080,7 @@ export function parseAISongJSON(jsonString: string): {
   error: string 
 } {
   try {
-    const parsed = JSON.parse(jsonString);
+    const parsed = JSON.parse(jsonString) as AISongData;
     return { success: true, data: parsed };
   } catch (error) {
     return { 

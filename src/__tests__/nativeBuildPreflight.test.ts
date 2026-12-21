@@ -3,7 +3,33 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- scripts/*.mjs has no project-referenced types
-import { defaultRepoRoot, defineWorlds, evaluateWorld, formatPreflightReport, hashInputs, unclaimedNativeSources } from '../../scripts/native-worlds.mjs';
+import * as worldsScript from '../../scripts/native-worlds.mjs';
+
+type WorldInput = { kind: 'file'; name: string } | { kind: 'text'; name: string; text: string };
+interface World {
+  id: string;
+  rebuildCommand: string;
+  inputs: WorldInput[];
+  outputs: string[];
+}
+interface PreflightResult {
+  id: string;
+  status: 'ok' | 'missing' | 'stale';
+  rebuildCommand: string;
+  inputHash: string;
+  missingOutputs: string[];
+  reason: string | null;
+}
+// Audited boundary: scripts/native-worlds.mjs is untyped JS; these are the shapes its JSDoc/code defines.
+const { defaultRepoRoot, defineWorlds, evaluateWorld, formatPreflightReport, hashInputs, unclaimedNativeSources } =
+  worldsScript as unknown as {
+    defaultRepoRoot: () => string;
+    defineWorlds: (repoRoot: string) => World[];
+    evaluateWorld: (repoRoot: string, world: World, stamp?: { inputHash: string } | null) => PreflightResult;
+    formatPreflightReport: (results: PreflightResult[]) => string;
+    hashInputs: (repoRoot: string, inputs: WorldInput[]) => string;
+    unclaimedNativeSources: (repoRoot: string, worlds?: World[]) => string[];
+  };
 
 function fixtureRoot(): string {
   const root = mkdtempSync(join(tmpdir(), 'hyphon-native-'));
@@ -79,7 +105,7 @@ describe('native preflight', () => {
   it('maps C++ / AS worlds to targeted commands', () => {
     const worlds = defineWorlds(defaultRepoRoot());
     const byId = Object.fromEntries(
-      worlds.map((w: { id: string; rebuildCommand: string }) => [w.id, w.rebuildCommand]),
+      worlds.map((w) => [w.id, w.rebuildCommand]),
     );
     expect(byId.emcc).toBe('pnpm run build:emcc');
     // The standalone public/jc303* world is retired: JC303 runs inside hyphon_native.
@@ -98,16 +124,14 @@ describe('native preflight', () => {
     expect(byId['dwgs-osc']).toBe('pnpm run build:wasm:dwgs');
   });
 
-  type World = { id: string; outputs: string[]; inputs: { name: string }[] };
-
   it('expects no *.worker.js: the pinned emcc inlines pthread workers', () => {
-    const worlds = defineWorlds(defaultRepoRoot()) as World[];
+    const worlds = defineWorlds(defaultRepoRoot());
     const outputs = worlds.flatMap((w) => w.outputs);
     expect(outputs.filter((o) => o.endsWith('.worker.js'))).toEqual([]);
   });
 
   it('rebuilds every em++ world when the Emscripten pin moves', () => {
-    const worlds = defineWorlds(defaultRepoRoot()) as World[];
+    const worlds = defineWorlds(defaultRepoRoot());
     for (const id of ['emcc', 'rubberband', 'mixbus', 'cpp-osc']) {
       const world = worlds.find((w) => w.id === id);
       expect(world, id).toBeDefined();

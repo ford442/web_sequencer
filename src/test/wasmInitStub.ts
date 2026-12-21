@@ -9,7 +9,7 @@ export default async function initWasmStub(): Promise<WebAssembly.Instance> {
   try {
     const result = await WebAssembly.instantiate(dummyBuffer);
     return result.instance;
-  } catch (e) {
+  } catch {
     return {
       exports: {
         memory: new WebAssembly.Memory({ initial: 1 })

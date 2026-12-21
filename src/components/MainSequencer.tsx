@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback, useImperativeHandle, forwardRef, memo, useRef, useLayoutEffect, useEffect, useState } from 'react';
+import React, { useMemo, useCallback, useImperativeHandle, forwardRef, memo, useRef, useLayoutEffect, useState } from 'react';
 import { MelodicSequencerRow, type MelodicSequencerRowHandle } from './MelodicSequencerRow';
 import { PhonemePainter } from './PhonemePainter';
 import type { Note, Pattern, PartSequence, TrackKey, PhonemeData } from '@/types';
@@ -6,7 +6,7 @@ import type { AlignmentResult } from '@/engines/rubberband/PhonemeAligner';
 import { useTimelineZoom } from '@/hooks/useTimelineZoom';
 import { DEFAULT_ZOOM, ROWS, SEQUENCER_STYLES } from './sequencer/constants';
 import { AutomationStep } from './sequencer/AutomationStep';
-import { SequencerRow, type SequencerRowHandle } from './sequencer/SequencerRow';
+import type { SequencerRowHandle } from './sequencer/SequencerRow';
 import { SequencerRowWrapper } from './sequencer/SequencerRowWrapper';
 import { noop } from '@/utils/noop';
 import {
@@ -45,7 +45,7 @@ export interface MainSequencerProps {
     trackStorage: Record<TrackKey, (PartSequence | PartSequence[] | null)[]>;
     selection: { trackKey: TrackKey; startStep: number; endStep: number; } | null;
     // Handlers
-    onToggle: (rowKey: TrackKey, index: number, e: any) => void;
+    onToggle: (rowKey: TrackKey, index: number, e: StepToggleEvent) => void;
     onRightMouseDown: (rowKey: TrackKey, index: number, e: React.MouseEvent) => void;
     onEditLength: (rowKey: TrackKey, index: number, len: number) => void;
     onSelectRow: (rowKey: TrackKey) => void;

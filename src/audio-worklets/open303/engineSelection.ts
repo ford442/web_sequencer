@@ -27,7 +27,7 @@ import {
     type Openrb338Exports,
 } from '../openrb338';
 import { Openrb338LiveVoice, instantiateOpenrb338 } from './openrb338LiveVoice';
-import type { Open303EngineSession } from './engineSession';
+import type { Open303EngineSession, Open303Port } from './engineSession';
 import type { EngineFamily, RequestedEngineFamily } from './shared';
 
 /** Blocks between `live-ab-cpu` reports (~250 ms at 128 frames / 48 kHz). */
@@ -66,7 +66,7 @@ export class Open303EngineSelection {
     private coefficientTable: HighFidCoefficientTable | null = null;
 
     private readonly session: Open303EngineSession;
-    private readonly port: MessagePort;
+    private readonly port: Open303Port;
 
     private readonly engineChangedMessage = { type: 'engine-changed' as const, data: { engine: 'open303' as EngineFamily } };
     private readonly modelChangedMessage = { type: 'model-changed' as const, data: { model: 'stock-open303', engine: 'open303' as EngineFamily } };
@@ -79,7 +79,7 @@ export class Open303EngineSelection {
 
     constructor(
         session: Open303EngineSession,
-        port: MessagePort,
+        port: Open303Port,
         clearAllNotes: () => void,
     ) {
         this.session = session;

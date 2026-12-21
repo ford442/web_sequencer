@@ -21,7 +21,6 @@ import {
 export class SlaveClockAdapter implements TransportClock {
   private context: AudioContext;
   private tempo = 120;
-  private swing = 0;
   private steps = NUM_STEPS;
   private inputDeviceId: string | null;
   private timeMap: AudioTimeMap;
@@ -45,13 +44,12 @@ export class SlaveClockAdapter implements TransportClock {
   constructor(
     context: AudioContext,
     tempo: number,
-    swing: number,
+    _swing: number,
     steps: number,
     inputDeviceId: string | null,
   ) {
     this.context = context;
     this.tempo = tempo;
-    this.swing = swing;
     this.steps = steps;
     this.inputDeviceId = inputDeviceId;
     this.timeMap = new AudioTimeMap(context);
@@ -90,8 +88,8 @@ export class SlaveClockAdapter implements TransportClock {
     /* Slave tempo comes from external clock. */
   }
 
-  setSwing(swing: number): void {
-    this.swing = swing;
+  setSwing(_swing: number): void {
+    /* Swing is not applied while following an external clock. */
   }
 
   setSteps(steps: number): void {

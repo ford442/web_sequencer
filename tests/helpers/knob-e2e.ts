@@ -1,4 +1,4 @@
-import { expect, type Page, type Locator } from '@playwright/test';
+import { type Page, type Locator } from '@playwright/test';
 import { initializeHyphonAudio } from './boot';
 
 export { initializeHyphonAudio, rackModule } from './boot';

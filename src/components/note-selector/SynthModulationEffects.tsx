@@ -2,28 +2,13 @@ import React from "react";
 import { PropertySlider } from "./PropertySlider";
 import { ProphecyProperties } from "./ProphecyProperties";
 import type { SynthEffectPropertiesProps } from "./synthEffectTypes";
+import type { PropertyChangeKey } from "./types";
 
 export const SynthModulationEffects: React.FC<SynthEffectPropertiesProps> = React.memo((props) => {
   const {
     trackType,
     onPropertyChange,
     isProphecy = false,
-    currentFreeze = 0,
-    currentFreezeLfoSync = false,
-    currentFreezeLfoRate = 0,
-    currentFreezeLfoDepth = 0,
-    currentFreezeEnvDepth = 0,
-    currentGrainEnvDepth = 0,
-    currentGrainPitchEnvDepth = 0,
-    currentGrainJitter = 0,
-    currentGrainPitchQuantize = 0,
-    currentGranularPitchShift = 0,
-    currentVocoderMix,
-    currentVocoderFormantShift,
-    currentVocoderPreservation,
-    currentBitcrush = 0,
-    currentDownsample = 1,
-    currentTranceGate = 0,
     currentFormantShift = 0,
     currentSlideFormant = false,
     currentFormantLfoSync,
@@ -49,10 +34,6 @@ export const SynthModulationEffects: React.FC<SynthEffectPropertiesProps> = Reac
     currentFilterResonance,
     currentEnvMod,
     currentRetrigger = 1,
-    currentTimeStretchEnvDepth = 0,
-    currentSpectralPanRate = 0,
-    currentSpectralPanDepth = 0,
-    currentReverse = false,
   } = props;
 
   return (
@@ -278,7 +259,7 @@ export const SynthModulationEffects: React.FC<SynthEffectPropertiesProps> = Reac
               data-property="pitchAmount"
               onChange={(e) =>
                 onPropertyChange?.(
-                  e.target.dataset.property as any,
+                  e.target.dataset.property as PropertyChangeKey,
                   parseFloat(e.target.value),
                 )
               }
@@ -304,7 +285,7 @@ export const SynthModulationEffects: React.FC<SynthEffectPropertiesProps> = Reac
               data-property="pitchAttack"
               onChange={(e) =>
                 onPropertyChange?.(
-                  e.target.dataset.property as any,
+                  e.target.dataset.property as PropertyChangeKey,
                   parseFloat(e.target.value),
                 )
               }
@@ -326,7 +307,7 @@ export const SynthModulationEffects: React.FC<SynthEffectPropertiesProps> = Reac
               data-property="pitchDecay"
               onChange={(e) =>
                 onPropertyChange?.(
-                  e.target.dataset.property as any,
+                  e.target.dataset.property as PropertyChangeKey,
                   parseFloat(e.target.value),
                 )
               }

@@ -49,10 +49,8 @@ export function useSessionState() {
     return empty;
   });
   const [isCapturing, setIsCapturing] = useState(false);
-  const engineRef = useRef<SessionLaunchEngine | null>(null);
-  if (!engineRef.current) {
-    engineRef.current = new SessionLaunchEngine(sessionDocument);
-  }
+  const [initialEngine] = useState(() => new SessionLaunchEngine(sessionDocument));
+  const engineRef = useRef<SessionLaunchEngine | null>(initialEngine);
   const clockRef = useRef({ step: 0, audioTime: 0, tempo: 120 });
   const sessionDocumentRef = sessionDocumentStore.ref as MutableRefObject<SessionDocument>;
 

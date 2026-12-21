@@ -19,7 +19,7 @@ export const SongInfoPanel: React.FC<SongInfoPanelProps> = React.memo(({ parsedD
         </div>
         <div>
           <span className="text-gray-500 block">Time Signature</span>
-          <span className="text-white">{String((parsedData.globals.timeSignature as any[]).join('/'))}</span>
+          <span className="text-white">{String((parsedData.globals.timeSignature as [number, number]).join('/'))}</span>
         </div>
         <div>
           <span className="text-gray-500 block">Swing</span>

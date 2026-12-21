@@ -378,7 +378,7 @@ describe('no new decorative oscillator families', () => {
     });
 
     it('keeps the Safari feature intersection on both AssemblyScript filter builds: simd + bulk-memory, no GC (#1663)', () => {
-        const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts as Record<string, string>;
+        const scripts = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
         for (const name of ['build:wasm:oscillators', 'build:wasm:wamfilter']) {
             expect(scripts[name], name).toContain('--enable simd');
             expect(scripts[name], name).toContain('--enable bulk-memory');

@@ -67,7 +67,7 @@ export function resolveTrakDeltas(
   events: Array<{ deltaTick: number; trackIndex: number; ctrlId: number; value: number; eventKind?: ResolvedTrakEvent['eventKind'] }>
 ): ResolvedTrakEvent[] {
   let tick = 0;
-  const result: ResolvedTrakEvent[] = new Array(events.length);
+  const result: ResolvedTrakEvent[] = new Array<ResolvedTrakEvent>(events.length);
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     tick += ev.deltaTick;
@@ -98,8 +98,6 @@ export function normaliseTrakValue(
 // AutomationScheduler
 // ---------------------------------------------------------------------------
 
-/** How far ahead (seconds) to schedule events when no config is given. */
-const DEFAULT_LOOKAHEAD_S = 0.1;
 /** Default ramp duration for smooth param changes (seconds). */
 const DEFAULT_RAMP_S = 0.05;
 /** Default pulses per quarter note (ReBirth native). */
@@ -144,7 +142,6 @@ export class AutomationScheduler {
   private pcfEffect: PcfEffect | null = null;
   private wamHost: WamHost | null = null;
 
-  private readonly lookaheadSeconds: number;
   private readonly rampDuration: number;
   private readonly ppq: number;
 
@@ -158,7 +155,6 @@ export class AutomationScheduler {
   ) {
     this.ctx = audioContext;
     this.open303Manager = open303Manager;
-    this.lookaheadSeconds = config.lookaheadSeconds ?? DEFAULT_LOOKAHEAD_S;
     this.rampDuration = config.rampDuration ?? DEFAULT_RAMP_S;
     this.ppq = config.ppq ?? DEFAULT_PPQ;
   }

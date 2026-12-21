@@ -19,35 +19,11 @@
  */
 
 import type {
-  RawRbsData,
   HyphonSong,
-  RbsImportOptions,
-  Tb303Step,
-  PcfSettings,
-  AutomationLane,
-  HyphonAutomationLane,
   StepConversionStats,
   DetailedParameterMapping,
-  RbsSongData,
-  Tb303PatternA,
   RbsDeviceId,
 } from './types';
-
-import { DEFAULT_RBS_IMPORT_OPTIONS, TICKS_PER_BAR, TRAK_TRACK_INDEX } from './types';
-
-import type {
-  Pattern,
-  PartSequence,
-  Note,
-  SynthParams,
-  KickParams,
-  SnareParams,
-  HatParams,
-  Bass2Params,
-  Waveform
-} from '../../types';
-
-import { noteToMidi, midiToNote } from '../../utils/musicTheory';
 
 /**
  * Default slide-time raw value for authentic TB-303 hardware (0-127 range).

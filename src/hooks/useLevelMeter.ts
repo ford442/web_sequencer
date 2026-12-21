@@ -10,7 +10,7 @@
 //
 // Peak hold: peak decays at `peakDecayPerFrame` per frame (~0.001 @ 60fps = 6%/s).
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface LevelReading {
     /** RMS level, 0–1. */
@@ -33,7 +33,7 @@ export function useLevelMeter(
     const { peakDecayPerFrame = 0.003, onFrame } = options;
 
     // Stable reading object — mutated in-place each frame.
-    const reading = useRef<LevelReading>({ level: 0, peak: 0 }).current;
+    const [reading] = useState<LevelReading>(() => ({ level: 0, peak: 0 }));
 
     const rafRef = useRef<number | null>(null);
     const dataRef = useRef<Float32Array | null>(null);

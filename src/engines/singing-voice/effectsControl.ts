@@ -1,4 +1,6 @@
 import type { SingingVoiceHost } from "./host";
+import { typedPort } from "../../shared/rt/workletPort";
+import type { RubberBandInMessage } from "../../shared/rt/rubberbandProtocol";
 
 function setWorkletParam(
   host: SingingVoiceHost,
@@ -336,7 +338,7 @@ export const EffectsControlMixin = {
    */
   noteOff(this: SingingVoiceHost, time?: number): void {
     if (this.workletNode) {
-      this.workletNode.port.postMessage({
+      typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({
         type: "noteOff",
         data: {
           time: time || this.audioContext.currentTime,
@@ -446,10 +448,10 @@ export const EffectsControlMixin = {
   setCustomWindowShape(
     this: SingingVoiceHost,
     shape: number[] | undefined,
-    time?: number,
+    _time?: number,
   ): void {
     if (this.workletNode) {
-      this.workletNode.port.postMessage({
+      typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({
         type: "setCustomWindowShape",
         data: { shape },
       });
@@ -480,7 +482,7 @@ export const EffectsControlMixin = {
    */
   setCustomGrainEnvelope(this: SingingVoiceHost, shape: number[] | undefined): void {
     if (this.workletNode && this.workletNode.port) {
-      this.workletNode.port.postMessage({
+      typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({
         type: 'setCustomGrainEnvelope',
         data: { shape },
       });

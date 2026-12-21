@@ -9,6 +9,8 @@
  * functions only.
  */
 
+import type { WamFilterWasmExports } from '../shared/rt/assemblyScriptExports';
+
 export const WAM_FILTER_PROCESSOR = 'wam-filter-processor';
 
 /** Must equal `ABI_VERSION` in assembly/wamFilter.ts. */
@@ -20,16 +22,13 @@ export type WamFilterType = 'lp' | 'bp' | 'hp';
 /** Kernel response ids (`FILTER_*` in assembly/biquad.ts). */
 export const WAM_FILTER_TYPE_ID: Record<WamFilterType, number> = { lp: 0, bp: 1, hp: 2 };
 
-/** The exports of assembly/wamFilter.ts. */
-export interface WamFilterExports {
+/**
+ * The filter half of assembly/wamFilter.ts (the distortion half is wamDistortion.ts),
+ * with signatures generated from the source (`pnpm run gen:native-types`).
+ */
+export interface WamFilterExports
+    extends Pick<WamFilterWasmExports, 'abiVersion' | 'maxFrames' | 'inPtr' | 'outPtr' | 'configure' | 'reset' | 'process'> {
     memory: WebAssembly.Memory;
-    abiVersion(): number;
-    maxFrames(): number;
-    inPtr(): number;
-    outPtr(): number;
-    configure(sampleRate: number, cutoff: number, resonance: number, type: number): number;
-    reset(): void;
-    process(frames: number): number;
 }
 
 export const WAM_FILTER_REQUIRED_EXPORTS = [

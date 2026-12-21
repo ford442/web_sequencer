@@ -4,7 +4,7 @@ import type { StorageErrorInfo } from './types';
 
 /** True when any track sequence in the pattern holds at least one note. */
 function hasAnyNote(pattern: Pattern): boolean {
-  const sequences: (PartSequence | PartSequence[] | undefined)[] = Object.values(pattern);
+  const sequences: (PartSequence | PartSequence[] | undefined)[] = Object.values(pattern as unknown as Record<string, PartSequence | PartSequence[] | undefined>);
   return sequences.some((entry) => {
     const parts = Array.isArray(entry) ? entry : entry ? [entry] : [];
     return parts.some((part) => part?.steps?.some((step) => step !== null));

@@ -10,7 +10,7 @@
  *
  * `WaveformPainter` (`waveformPainter.ts`) holds what is drawn outside React.
  */
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { AudioClip, AudioTrack, MediaRef } from '@/types/song';
 import type { StepClock } from '@/audio/audioTracks/clipTiming';
 import { peakCache } from '@/audio/media/peakCache';

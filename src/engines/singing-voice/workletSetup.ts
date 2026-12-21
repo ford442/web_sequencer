@@ -4,6 +4,8 @@ import type { SingingVoiceHost } from "./host";
 import { attachWorkletPerf, registerRubberbandNode } from "../../utils/workletPerfBridge";
 import { readVocalFxOverride, recordVocalFxBackend } from "./vocalFxTelemetry";
 import { loadWorkletModule } from "../../audio/runtime/workletRegistry";
+import { typedPort } from "../../shared/rt/workletPort";
+import type { RubberBandInMessage } from "../../shared/rt/rubberbandProtocol";
 
 export const WorkletSetupMixin = {
   /**
@@ -66,7 +68,7 @@ export const WorkletSetupMixin = {
       const fxOverride = readVocalFxOverride();
 
       // Initialize the worklet with the fetched binary and buffers (flat structure)
-      this.workletNode.port.postMessage({
+      typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({
         type: "INIT_WASM",
         inputBuffer,
         outputBuffer,

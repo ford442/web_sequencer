@@ -8,7 +8,6 @@ import {
   type DownloadProvider,
 } from './report';
 import type {
-  GlitchEvent,
   HyphonNativeHeapTelemetry,
   Resolution,
   RuntimeSnapshot,
@@ -22,7 +21,6 @@ import type {
 import type { TransportSyncTelemetry } from '../../midi/clock/types';
 import type { Wam2RuntimeConstraints, Wam2SlotTelemetry } from '../../audio/wam/types';
 import type { WebGpuProbeSnapshot } from '../../engines/backends/webgpuProbe';
-import type { HyphonNativeThreading } from '../../audio-worklets/hyphonNativeImports';
 
 function emptyWebGpuDeviceTelemetry(): WebGpuDeviceTelemetry {
   return { losses: 0, recoveries: 0, lastLoss: null, uncapturedErrors: 0, lastError: null };

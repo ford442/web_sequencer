@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import type {
-    SamplerBankParams, AudioEngine, TrackAnalysers, SynthParams, PartSequence
+    SamplerBankParams, AudioEngine, TrackAnalysers
 } from '../types';
 import { WebGpuOscillator } from '../engines/WebGpuOscillator';
 import { WasmOscillator } from '../engines/WasmOscillator';
@@ -11,22 +11,12 @@ import { MultisampleGenerator } from '../engines/MultisampleGenerator';
 import { DrumKitEngine } from '../engines/DrumKitEngine';
 import { ProphecyManager } from '../engines/ProphecyManager';
 import type { MacroManager } from '../engines/MacroManager';
-import { Harmonizer, type HarmonizerConfig } from '../engines/Harmonizer';
+import { Harmonizer } from '../engines/Harmonizer';
 import { PhonemeBufferPool } from '../services/PhonemeBufferPool';
 import { loadingProgressStore } from '../stores/loadingProgressStore';
 import type { AlignmentResult } from '../engines/rubberband/PhonemeAligner';
 import type { MultisampleBank } from '../types';
-import {
-    createAmbianceControls,
-    createNoteOnSynth,
-    createStopAllNotes,
-    noteOffSynth,
-    setGlobalPan as setMasterPan,
-    setHarmonizerConfig as applyHarmonizerConfig,
-    setMasterVolume as setMasterGainVolume,
-    setMasterSaturation as setMasterGainSaturation,
-    type PlaybackRefs,
-} from './audioEngine/audioPlayback';
+import type { PlaybackRefs } from './audioEngine/audioPlayback';
 import {
     applySamplerVoiceParamUpdate,
     applyVoiceParamUpdate,
@@ -337,55 +327,6 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
             const playSampler = createPlaySampler(playSamplerVoice, samplerPlaybackRefs);
             const noteOnSampler = createNoteOnSampler(context, samplerPlaybackRefs);
             const noteOffSampler = createNoteOffSampler(context, samplerPlaybackRefs);
-
-            const noteOnSynth = createNoteOnSynth(context, playbackRefs);
-            const noteOffSynthById = (id: number) => noteOffSynth(activeSynthNotes.current, id);
-            const stopAllNotes = createStopAllNotes(playbackRefs);
-
-            const renderSynthPartToBuffer = (_params: SynthParams, _sequence: PartSequence, _tempo: number): Promise<AudioBuffer> => {
-                 return Promise.resolve(context.createBuffer(2, context.sampleRate * 2, context.sampleRate));
-            };
-
-            const playBufferedPart = (buffer: AudioBuffer, time: number) => {
-                const src = context.createBufferSource();
-                src.buffer = buffer;
-                src.connect(masterSaturationRef.current!);
-                src.start(time);
-            };
-            const { playAmbiance, stopAmbiance, setAmbianceVolume } = createAmbianceControls(context, playbackRefs);
-            const setMasterVolume = (value: number) => setMasterGainVolume(masterGainRef, value);
-            const setMasterSaturation = (amount: number) => setMasterGainSaturation(masterSaturationRef, amount);
-            const setGlobalPan = (value: number) => setMasterPan(masterPannerRef, value);
-
-            const setReverbType = (type: 'room' | 'plate' | 'hall') => {
-                reverbTypeRef.current = type;
-            };
-
-            const triggerTapeStop = (duration: number = 2.0) => {
-                if (!masterGainRef.current) return;
-                const now = context.currentTime;
-                const gain = masterGainRef.current.gain;
-                const currentVol = gain.value;
-                gain.cancelScheduledValues(now);
-                gain.setValueAtTime(currentVol, now);
-                gain.exponentialRampToValueAtTime(0.0001, now + duration);
-            };
-
-            const resetTapeStop = () => {
-                if (!masterGainRef.current) return;
-                const now = context.currentTime;
-                const gain = masterGainRef.current.gain;
-                gain.cancelScheduledValues(now);
-                gain.setValueAtTime(1.0, now);
-            };
-
-            const detectSamplePitch = async (_b: AudioBuffer) => null;
-            const processSinging = async (_sampleName: string, _note: string, _steps: number, _tempo: number) => null;
-            const processSpoon = async (_sampleName: string, _note: string) => null;
-            const setSustainMode = (_mode: 'loop' | 'stretch' | 'wavetable') => {};
-            const setSustainGrainSize = (_size: number) => {};
-            const setHarmonizerConfig = (config: HarmonizerConfig, isActive: boolean) => applyHarmonizerConfig(harmonizerRef, config, isActive);
-            const updateSamplerVoiceParams = (_bankIdx: number, _key: string, _value: number | string | boolean) => {};
 
             setAudioEngine(buildAudioEngine(context, {
                 ...playbackRefs,

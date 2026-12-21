@@ -23,7 +23,7 @@ describe('PatternSelector', () => {
     it('focuses the dialog on mount', async () => {
         // Need fake timers for requestAnimationFrame to fire in JSDOM easily sometimes,
         // but simple setTimeout might be enough if we just wait. Let's mock requestAnimationFrame.
-        vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+        const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
             cb(0);
             return 0;
         });
@@ -39,7 +39,7 @@ describe('PatternSelector', () => {
         vi.useRealTimers();
 
         expect(document.activeElement).not.toBeNull(); // Basic check
-        (window.requestAnimationFrame as any).mockRestore();
+        rafSpy.mockRestore();
     });
 
     it('closes on Escape key press', () => {

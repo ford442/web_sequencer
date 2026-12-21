@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import bezelImg from './assets/knob-bezel.webp';
 import { KnobGPUContext } from './KnobGPUContext';
 import type { KnobMaterial } from './knobMaterial';
@@ -200,7 +200,9 @@ export const HardwareKnob: React.FC<HardwareKnobProps> = memo(({
         isAutomated,
         automatedValue,
     });
-    renderValueRef.current = canvasRenderValue;
+    useLayoutEffect(() => {
+        renderValueRef.current = canvasRenderValue;
+    });
 
     // Register once per holographic mount; value flows via renderValueRef + markDirty.
     useEffect(() => {
@@ -615,7 +617,6 @@ const NumericKnob: React.FC<NumericKnobProps> = memo(({
     min,
     max,
     step,
-    defaultValue,
     className,
     showSteppers,
     interactionProps,
@@ -623,7 +624,9 @@ const NumericKnob: React.FC<NumericKnobProps> = memo(({
     const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const valueRef = useRef(value);
-    valueRef.current = value;
+    useLayoutEffect(() => {
+        valueRef.current = value;
+    });
 
     const stopRepeat = () => {
         if (intervalRef.current) clearInterval(intervalRef.current);

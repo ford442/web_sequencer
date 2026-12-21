@@ -60,7 +60,7 @@ export function analyzeLoudness(
     });
 
     const frames = channels[0]?.length ?? 0;
-    const views: Float32Array[] = new Array(channels.length);
+    const views: Float32Array[] = new Array<Float32Array>(channels.length);
     let maxMomentary = SILENCE_LUFS;
     let maxShortTerm = SILENCE_LUFS;
 
@@ -135,7 +135,7 @@ export function normalizeToTarget(
 
     const frames = channels[0]?.length ?? 0;
     const scratch: Float32Array[] = channels.map(() => new Float32Array(ANALYSIS_BLOCK));
-    const outViews: Float32Array[] = new Array(channels.length);
+    const outViews: Float32Array[] = new Array<Float32Array>(channels.length);
 
     for (let offset = 0; offset < frames; offset += ANALYSIS_BLOCK) {
         const size = Math.min(ANALYSIS_BLOCK, frames - offset);
@@ -201,7 +201,7 @@ export function applyMasterLoudnessOffline(
     const limiter = new TruePeakLimiter(sampleRate, Math.max(1, channels.length), settings);
     const frames = channels[0]?.length ?? 0;
     const scratch: Float32Array[] = channels.map(() => new Float32Array(ANALYSIS_BLOCK));
-    const outViews: Float32Array[] = new Array(channels.length);
+    const outViews: Float32Array[] = new Array<Float32Array>(channels.length);
 
     for (let offset = 0; offset < frames; offset += ANALYSIS_BLOCK) {
         const size = Math.min(ANALYSIS_BLOCK, frames - offset);

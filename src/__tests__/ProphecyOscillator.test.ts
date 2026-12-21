@@ -20,6 +20,22 @@ import { ProphecyParam, DEFAULT_PROPHECY_PARAMS } from '../engines/ProphecyParam
 import type { ProphecyParams } from '../engines/ProphecyParams';
 import { EventType } from '../shared/rt/eventLayout';
 import { postedRecords, postedTypes } from '../test/helpers/controlPlaneRecords';
+import type { VoiceEventRoute } from '../audio/controlPlane/VoiceEventRoute';
+import type { ProphecyManager } from '../engines/ProphecyManager';
+
+// Private members the tests inject fakes into / read back.
+interface ProphecyOscillatorInternals {
+    workletNode: AudioWorkletNode | null;
+    isReady: boolean;
+    events: VoiceEventRoute;
+    params: ProphecyParams;
+}
+interface ProphecyManagerInternals {
+    partA: ProphecyOscillator | null;
+    audioContext: AudioContext | null;
+}
+const oscInternals = (o: ProphecyOscillator) => o as unknown as ProphecyOscillatorInternals;
+const mgrInternals = (m: ProphecyManager) => m as unknown as ProphecyManagerInternals;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Test helpers
@@ -42,9 +58,9 @@ function makeReadyOscillator(): {
     const fakeNode        = { port: fakePort, disconnect: fakeDisconnect } as unknown as AudioWorkletNode;
 
     const osc = new ProphecyOscillator();
-    (osc as any).workletNode = fakeNode;
-    (osc as any).isReady     = true;
-    (osc as any).events.open(fakePort, { sampleRate: 48000, sharedMemory: false, voiceRing: true });
+    oscInternals(osc).workletNode = fakeNode;
+    oscInternals(osc).isReady     = true;
+    oscInternals(osc).events.open(fakePort, { sampleRate: 48000, sharedMemory: false, voiceRing: true });
 
     return { osc, mockPostMessage, mockClose };
 }
@@ -97,20 +113,20 @@ describe('ProphecyOscillator MIDI messages', () => {
     });
 
     it('noteOn is a no-op when workletNode is null', () => {
-        (osc as any).workletNode = null;
+        oscInternals(osc).workletNode = null;
         osc.noteOn(60, 100);
         expect(sent()).toEqual([]);
         expect(mockPostMessage).not.toHaveBeenCalled();
     });
 
     it('noteOff is a no-op when workletNode is null', () => {
-        (osc as any).workletNode = null;
+        oscInternals(osc).workletNode = null;
         osc.noteOff(60);
         expect(sent()).toEqual([]);
     });
 
     it('noteOn is a no-op when isReady is false', () => {
-        (osc as any).isReady = false;
+        oscInternals(osc).isReady = false;
         osc.noteOn(60, 80);
         expect(sent()).toEqual([]);
     });
@@ -187,7 +203,7 @@ describe('ProphecyOscillator.setParam()', () => {
     });
 
     it('setParam is a no-op when workletNode is null', () => {
-        (osc as any).workletNode = null;
+        oscInternals(osc).workletNode = null;
         osc.setParam(ProphecyParam.VOLUME, 0.5);
         expect(params()).toEqual([]);
     });
@@ -201,25 +217,25 @@ describe('ProphecyOscillator internal param snapshot', () => {
     it('convenience setters update the internal params snapshot', () => {
         const { osc } = makeReadyOscillator();
         osc.setWaveform(2);
-        expect((osc as any).params.waveform).toBe(2);
+        expect(oscInternals(osc).params.waveform).toBe(2);
 
         osc.setVowel(3);
-        expect((osc as any).params.vowel).toBe(3);
+        expect(oscInternals(osc).params.vowel).toBe(3);
 
         osc.setVolume(0.9);
-        expect((osc as any).params.volume).toBe(0.9);
+        expect(oscInternals(osc).params.volume).toBe(0.9);
 
         osc.setAttack(0.1);
-        expect((osc as any).params.attack).toBe(0.1);
+        expect(oscInternals(osc).params.attack).toBe(0.1);
 
         osc.setRelease(0.8);
-        expect((osc as any).params.release).toBe(0.8);
+        expect(oscInternals(osc).params.release).toBe(0.8);
 
         osc.setFormantShift(0.5);
-        expect((osc as any).params.formantShift).toBe(0.5);
+        expect(oscInternals(osc).params.formantShift).toBe(0.5);
 
         osc.setResonance(0.3);
-        expect((osc as any).params.resonance).toBe(0.3);
+        expect(oscInternals(osc).params.resonance).toBe(0.3);
     });
 });
 
@@ -237,7 +253,7 @@ describe('ProphecyOscillator.cleanup()', () => {
     it('nulls workletNode after cleanup', () => {
         const { osc } = makeReadyOscillator();
         osc.cleanup();
-        expect((osc as any).workletNode).toBeNull();
+        expect(oscInternals(osc).workletNode).toBeNull();
     });
 
     it('does not throw when workletNode is already null', () => {
@@ -314,8 +330,8 @@ describe('ProphecyManager.scheduleParamAtTime', () => {
         const { ProphecyManager } = await import('../engines/ProphecyManager');
         const { osc, mockPostMessage } = makeReadyOscillator();
         const manager = new ProphecyManager();
-        (manager as any).partA = osc;
-        (manager as any).audioContext = { currentTime: 1.0, sampleRate: 48000 };
+        mgrInternals(manager).partA = osc;
+        mgrInternals(manager).audioContext = { currentTime: 1.0, sampleRate: 48000 } as unknown as AudioContext;
 
         // A vowel change and the note it belongs to, both 50 ms ahead.
         manager.scheduleParamAtTime('partA', 'vowel', 0.5, 1.05);
@@ -329,6 +345,6 @@ describe('ProphecyManager.scheduleParamAtTime', () => {
             [52800, EventType.Param, ProphecyParam.FORMANT_SHIFT, 0.25],
         ]);
         // The snapshot follows what was scheduled.
-        expect((osc as any).params.vowel).toBe(2);
+        expect(oscInternals(osc).params.vowel).toBe(2);
     });
 });

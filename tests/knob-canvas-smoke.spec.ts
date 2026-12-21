@@ -15,7 +15,8 @@ async function sampleKnobCanvasPixels(
     }
 ): Promise<number> {
     return knobCanvas.evaluate(
-        (canvas, { backgroundRgb, deltaTolerance, gridDivisor }) => {
+        (el, { backgroundRgb, deltaTolerance, gridDivisor }) => {
+            const canvas = el as HTMLCanvasElement;
             const ctx = canvas.getContext('2d');
             if (!ctx) return 0;
             let nonBgCount = 0;

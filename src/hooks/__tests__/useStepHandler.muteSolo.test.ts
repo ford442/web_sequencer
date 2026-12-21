@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { useStepHandler } from '../useStepHandler';
 import { trackMuteSoloStore } from '../../stores/trackMuteSoloStore';
 import { TRACK_KEYS } from '../../constants';
-import type { Note, Pattern, PartSequence } from '../../types';
+import type { AudioEngine, Note, Pattern, PartSequence } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
 import { createArrangement } from '@/arrangement/model';
 import { transportClockController } from '@/midi/clock/TransportClockController';
@@ -45,10 +45,10 @@ const ref = <T,>(current: T) => ({ current });
 function makeEngine() {
   return {
     context: { currentTime: 0, sampleRate: 48000 },
-    playSynth: vi.fn(),
-    playDrum: vi.fn(),
+    playSynth: vi.fn<AudioEngine['playSynth']>(),
+    playDrum: vi.fn<AudioEngine['playDrum']>(),
     playSampler: vi.fn(),
-    stopTrackNotes: vi.fn(),
+    stopTrackNotes: vi.fn<NonNullable<AudioEngine['stopTrackNotes']>>(),
     open303Engine: null,
     updateSamplerVoiceParams: vi.fn(),
   };

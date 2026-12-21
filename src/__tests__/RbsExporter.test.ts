@@ -8,6 +8,7 @@ import { RbsExporter, hyphonSongFromSavedData, shouldExportRbsSongMode } from '.
 import { parseTb303DeviceChunk, parseTr808DeviceChunk } from '../importers/rbs/devlLayout';
 import { buildSyntheticIffFile } from './rbs/fixtures';
 import type { Tb303Step } from '../importers/rbs/types';
+import type { SynthParams, KickParams, SnareParams, HatParams, SavedSongData } from '../types';
 import { TRAK_TRACK_INDEX } from '../importers/rbs/types';
 import { rbsShuffleToSwingPercent, swingPercentToRbsShuffle } from '../importers/rbs/shuffle';
 
@@ -377,22 +378,22 @@ describe('RbsExporter', () => {
       timeSignature: [4, 4] as [number, number],
       swing: 64,
       pattern: {
-        partA: { steps: Array(16).fill(null) },
-        partB: { steps: Array(16).fill(null) },
-        bass2: { steps: Array(16).fill(null) },
-        kick: { steps: Array(16).fill(null) },
-        snare: { steps: Array(16).fill(null) },
-        closedHat: { steps: Array(16).fill(null) },
-        openHat: { steps: Array(16).fill(null) },
-        sampler: Array.from({ length: 8 }, () => ({ steps: Array(16).fill(null) })),
+        partA: { steps: Array<null>(16).fill(null) },
+        partB: { steps: Array<null>(16).fill(null) },
+        bass2: { steps: Array<null>(16).fill(null) },
+        kick: { steps: Array<null>(16).fill(null) },
+        snare: { steps: Array<null>(16).fill(null) },
+        closedHat: { steps: Array<null>(16).fill(null) },
+        openHat: { steps: Array<null>(16).fill(null) },
+        sampler: Array.from({ length: 8 }, () => ({ steps: Array<null>(16).fill(null) })),
       },
       params: {
-        synthA: { waveform: '303-saw', filterCutoff: 800, filterResonance: 0.5, decay: 0.3, volume: 0.8, pan: 0, filterMode: 0 } as any,
-        synthB: { waveform: '303-saw', filterCutoff: 800, filterResonance: 0.5, decay: 0.3, volume: 0.8, pan: 0, filterMode: 0 } as any,
-        kick: { pitch: 60, tone: 0.5, decay: 0.5, volume: 0.8 } as any,
-        snare: { pitch: 200, tone: 0.5, decay: 0.3, volume: 0.8 } as any,
-        closedHat: { pitch: 8000, tone: 0.5, decay: 0.1, volume: 0.6 } as any,
-        openHat: { pitch: 7000, tone: 0.5, decay: 0.2, volume: 0.6 } as any,
+        synthA: { waveform: '303-saw', filterCutoff: 800, filterResonance: 0.5, decay: 0.3, volume: 0.8, pan: 0, filterMode: 0 } as unknown as SynthParams,
+        synthB: { waveform: '303-saw', filterCutoff: 800, filterResonance: 0.5, decay: 0.3, volume: 0.8, pan: 0, filterMode: 0 } as unknown as SynthParams,
+        kick: { pitch: 60, tone: 0.5, decay: 0.5, volume: 0.8 } as unknown as KickParams,
+        snare: { pitch: 200, tone: 0.5, decay: 0.3, volume: 0.8 } as unknown as SnareParams,
+        closedHat: { pitch: 8000, tone: 0.5, decay: 0.1, volume: 0.6 } as unknown as HatParams,
+        openHat: { pitch: 7000, tone: 0.5, decay: 0.2, volume: 0.6 } as unknown as HatParams,
       },
     };
 
@@ -428,9 +429,9 @@ describe('RbsExporter', () => {
       rbsLoopEnd: 4,
     };
 
-    const reconstructed = hyphonSongFromSavedData(saved as any, { isSongModeActive: true });
+    const reconstructed = hyphonSongFromSavedData(saved as unknown as SavedSongData, { isSongModeActive: true });
     expect(reconstructed.songArrangement?.mode).toBe('song');
-    expect(shouldExportRbsSongMode(saved as any, true)).toBe(true);
+    expect(shouldExportRbsSongMode(saved as unknown as SavedSongData, true)).toBe(true);
 
     const { bytes, warnings } = new RbsExporter({ mode: 'song', tb303BSource: 'partB' })
       .exportToBytes(reconstructed);
@@ -461,7 +462,7 @@ describe('RbsExporter', () => {
       swing: 66,
       stepCount: 16,
     };
-    const song = hyphonSongFromSavedData(saved as any);
+    const song = hyphonSongFromSavedData(saved as unknown as SavedSongData);
     expect(song.timeSignature).toEqual([3, 4]);
     expect(song.swing).toBe(66);
     expect(song.stepCount).toBe(16);
@@ -506,9 +507,9 @@ describe('RbsExporter', () => {
     if (!source.success) return;
 
     const song = importer.convertToHyphonSong(source.data).song;
-    const empty = { steps: Array(16).fill(null) };
+    const empty = { steps: Array<null>(16).fill(null) };
     const noteAt = (note: string) => ({
-      steps: [{ note, velocity: 1, length: 1 }, ...Array(15).fill(null)],
+      steps: [{ note, velocity: 1, length: 1 }, ...Array<null>(15).fill(null)],
     });
 
     song.songArrangement = {

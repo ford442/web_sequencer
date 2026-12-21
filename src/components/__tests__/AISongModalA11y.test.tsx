@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AISongModal } from '../AISongModal';
 import { vi } from 'vitest';
@@ -22,7 +21,7 @@ describe('AISongModal A11y', () => {
     const tablist = screen.getByRole('tablist', { name: /Import method/i });
     const pasteTab = screen.getByRole('tab', { name: /Paste JSON/i });
     const templateTab = screen.getByRole('tab', { name: /Template/i });
-    const previewTab = screen.getByRole('tab', { name: /Preview/i });
+    screen.getByRole('tab', { name: /Preview/i });
 
     // Initially, paste is active (tabIndex 0)
     expect(pasteTab).toHaveAttribute('tabIndex', '0');

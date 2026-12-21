@@ -67,7 +67,7 @@ export const getInitialTrackStorage = (initialPattern: Pattern): Record<TrackKey
     const storage = createEmptyTrackStorage(MAX_TRACK_PATTERN_SLOTS);
 
     (Object.keys(storage) as TrackKey[]).forEach(key => {
-        storage[key][0] = JSON.parse(JSON.stringify(initialPattern[key]));
+        storage[key][0] = JSON.parse(JSON.stringify(initialPattern[key])) as PartSequence | PartSequence[] | null;
     });
 
     return storage;

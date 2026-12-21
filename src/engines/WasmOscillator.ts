@@ -8,27 +8,17 @@
 import initOscillatorsBaseline from '../wasm/oscillators.wasm?init';
 import { engineTelemetry, logEngineFallback } from '@/utils/engineTelemetry';
 import { FILTER_TYPE_ID } from './backends/filterSource';
+import type { OscillatorsWasmExports } from '../shared/rt/assemblyScriptExports';
 import type { FilterType } from '../types/synth';
 
-interface OscillatorWasmExports {
+interface OscillatorWasmExports extends Pick<OscillatorsWasmExports, 'generate'> {
     memory: WebAssembly.Memory;
-    generate: (
-        offset: number,
-        rate: number,
-        freq: number,
-        dur: number,
-        type: number,
-        cutoff: number,
-        resonance: number,
-        /** 0 low pass, 1 band pass, 2 high pass. A build that predates it reads an absent argument as 0. */
-        filterType: number,
-    ) => number;
     /**
      * Same arguments as `generate`; renders a table with a whole number of
      * cycles and a settled filter so a looped `AudioBufferSourceNode` does not
      * click on every wrap. Absent on a build that predates it.
      */
-    generateLoop?: OscillatorWasmExports['generate'];
+    generateLoop?: OscillatorsWasmExports['generateLoop'];
 }
 
 /** Which of the two shipped builds an instance ended up running. */

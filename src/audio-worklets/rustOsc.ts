@@ -6,6 +6,8 @@
  * pure functions — nothing that touches `window` or the worklet global scope.
  */
 
+import { RUST_OSC_KERNEL_EXPORTS, type RustOscKernelExports } from '../shared/rt/rustOscExports';
+
 /**
  * The basic wave shapes, spelled as `WaveShape` (src/utils/waveformParser.ts)
  * spells them. Restated rather than imported: that module pulls the app's
@@ -18,31 +20,15 @@ export const RUST_OSC_PROCESSOR = 'rust-osc-processor';
 /** Must equal `ABI_VERSION` in rust-audio/src/lib.rs (tools/check_rust_osc_module.mjs). */
 export const RUST_OSC_ABI_VERSION = 4;
 
-/** The `rustOsc.required` exports of emscripten/wasm_export_manifest.json. */
-export interface RustOscExports {
+/**
+ * The `rustOsc.required` exports of emscripten/wasm_export_manifest.json: the
+ * signatures are generated from rust-audio/src/lib.rs (`pnpm run gen:native-types`).
+ */
+export interface RustOscExports extends RustOscKernelExports {
     memory: WebAssembly.Memory;
-    rosc_abi_version(): number;
-    rosc_max_frames(): number;
-    rosc_simd(): number;
-    rosc_freq_ptr(): number;
-    rosc_out_ptr(): number;
-    rosc_init(sampleRate: number): number;
-    rosc_reset(phase: number): void;
-    rosc_render(shape: number, frames: number, perSampleFreq: number): number;
-    rosc_render_scalar(shape: number, frames: number, perSampleFreq: number): number;
 }
 
-export const RUST_OSC_REQUIRED_EXPORTS = [
-    'rosc_abi_version',
-    'rosc_max_frames',
-    'rosc_simd',
-    'rosc_freq_ptr',
-    'rosc_out_ptr',
-    'rosc_init',
-    'rosc_reset',
-    'rosc_render',
-    'rosc_render_scalar',
-] as const satisfies readonly (keyof RustOscExports)[];
+export const RUST_OSC_REQUIRED_EXPORTS = RUST_OSC_KERNEL_EXPORTS;
 
 /** Kernel shape ids (`SHAPE_*` in lib.rs) — same numbering as the AS kernel. */
 export const RUST_OSC_SHAPE_ID: Record<RustOscShape, number> = { saw: 0, sqr: 1, tri: 2, sin: 3 };

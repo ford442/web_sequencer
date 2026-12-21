@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ArrangementView, type ArrangementViewProps } from '../ArrangementView';

@@ -1,4 +1,4 @@
-import React, { memo, useId } from 'react';
+import { memo, useId } from 'react';
 import { mixRgb, normalizedLightDir, resolveKnobCap, resolveKnobLighting, rgbToHex } from './knobMaterial';
 import type { KnobMaterial, Rgb } from './knobMaterial';
 

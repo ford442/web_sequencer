@@ -21,8 +21,10 @@ const GRID_KEYS = [
   'handleTrackSlotClick', 'handleSelectionStart', 'handleSelectionEnter', 'viewMode',
   'automationParam', 'handleAutomationChange', 'activeAlignment', 'melodicMode',
   'handlePitchChange', 'handlePhonemeUpdate', 'sampleBuffers', 'zoomLevel', 'setZoomLevel',
-  'sequencerRef',
 ] as const
+
+/** Subscribed separately so the grid's other props are not read off an object that carries a ref. */
+const GRID_REF_KEYS = ['sequencerRef'] as const
 
 /** Applies the compact layout's default zoom once. Renders nothing, so a zoom
  * change re-renders only this, not the sequencer subtree. */
@@ -77,9 +79,10 @@ const SongModePanel3D = React.memo(() => {
  * pattern edit; nothing else it needs changes as often. */
 export const SequencerGrid = React.memo(() => {
   const g = useAppStateSlice(GRID_KEYS)
+  const { sequencerRef } = useAppStateSlice(GRID_REF_KEYS)
   return (
     <MainSequencer
-      ref={g.sequencerRef}
+      ref={sequencerRef}
       pattern={g.pattern}
       activeSamplerBank={g.activeSamplerBank}
       selectedTrack={g.selectedTrack}

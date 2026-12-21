@@ -267,8 +267,8 @@ export const useWebGPUCurveEditor = (
   points: AutomationLanePoint[],
   interpolation: string,
   totalSteps: number,
-  width: number,
-  height: number
+  _width: number,
+  _height: number
 ) => {
   const inputsRef = useRef<CurveInputs>({ points, interpolation, totalSteps });
 

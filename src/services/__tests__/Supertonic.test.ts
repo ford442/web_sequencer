@@ -4,12 +4,20 @@ import { SupertonicService } from '../Supertonic';
 // Mock generate method internally for the test
 const service = SupertonicService.getInstance();
 
+// View of the private state this test pokes at.
+const internals = service as unknown as {
+    isReady: boolean;
+    isPreloading: boolean;
+    models: Record<string, unknown>;
+    preloadManifest: boolean[];
+};
+
 describe('SupertonicService Preload & Purge', () => {
     beforeEach(() => {
         service.purgeCache();
         // Since we cannot easily bypass initialization which requires ONNX
         // we will manually force isReady for preload tests using private access
-        (service as any).isReady = true;
+        internals.isReady = true;
         vi.restoreAllMocks();
     });
 
@@ -19,9 +27,9 @@ describe('SupertonicService Preload & Purge', () => {
         await service.preload();
 
         expect(generateSpy).toHaveBeenCalledWith("a", 1, 1.0);
-        expect(service.getPreloadManifest()).toEqual(Array(8).fill(true));
+        expect(service.getPreloadManifest()).toEqual(Array<boolean>(8).fill(true));
         // Should not preload if already preloading or not ready
-        (service as any).isReady = false;
+        internals.isReady = false;
     });
 
     it('should handle preload errors gracefully and reset isPreloading state', async () => {
@@ -31,23 +39,23 @@ describe('SupertonicService Preload & Purge', () => {
 
         expect(generateSpy).toHaveBeenCalledWith("a", 1, 1.0);
         // It failed, so manifest is not updated
-        expect(service.getPreloadManifest()).toEqual(Array(8).fill(false));
-        expect((service as any).isPreloading).toBe(false);
+        expect(service.getPreloadManifest()).toEqual(Array<boolean>(8).fill(false));
+        expect(internals.isPreloading).toBe(false);
     });
 
     it('should successfully purge cache and reset readiness and manifest', () => {
         // Pretend we have a populated models object
-        (service as any).models = {
+        internals.models = {
             'voice_partA': { release: vi.fn() },
             'voice_partB': { release: vi.fn() },
         };
-        (service as any).preloadManifest = Array(8).fill(true);
-        (service as any).isReady = true;
+        internals.preloadManifest = Array<boolean>(8).fill(true);
+        internals.isReady = true;
 
         service.purgeCache();
 
-        expect((service as any).models).toEqual({});
-        expect((service as any).isReady).toBe(false);
-        expect(service.getPreloadManifest()).toEqual(Array(8).fill(false));
+        expect(internals.models).toEqual({});
+        expect(internals.isReady).toBe(false);
+        expect(service.getPreloadManifest()).toEqual(Array<boolean>(8).fill(false));
     });
 });

@@ -5,7 +5,7 @@
  */
 
 import type { HyphonAutomationLane, HyphonSong, RbsTrakEvent } from './types';
-import type { PartSequence, ResolvedTrakEvent, SavedSongData, UnifiedAutomationLane } from '../../types';
+import type { Note, PartSequence, ResolvedTrakEvent, SavedSongData, UnifiedAutomationLane } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
 import { isTrakPatternSelectEvent, resolveTrakEventKind } from './trakControllers';
 import { bakeArrangementForRbs } from './arrangementBake';
@@ -34,6 +34,11 @@ import {
   type RbsExportResult,
 } from './exporter-types';
 import type { Tb303Step, DrumPattern } from './types';
+
+/** `Array.isArray` narrows a single sequence to `PartSequence & any[]`; this keeps the element type. */
+function isPartSequenceBank(value: unknown): value is PartSequence[] {
+  return Array.isArray(value);
+}
 
 export class RbsExporter {
   private options: RbsExportOptions;
@@ -71,7 +76,7 @@ export class RbsExporter {
       );
     }
     const fit = (seq: PartSequence | null | undefined): PartSequence => {
-      const s = seq ?? { steps: Array(16).fill(null) };
+      const s = seq ?? { steps: Array<Note | null>(16).fill(null) };
       return stepCount === undefined ? s : { ...s, steps: s.steps.slice(0, stepCount) };
     };
     const arrangement = song.songArrangement;
@@ -247,16 +252,17 @@ export class RbsExporter {
     }
   }
 
-  private resolvePartSequence(song: HyphonSong, track: TrackKey) {
+  private resolvePartSequence(song: HyphonSong, track: TrackKey): PartSequence {
     const pattern = song.pattern;
     if (track === 'sampler') {
-      return { steps: Array(16).fill(null) };
+      return { steps: Array<Note | null>(16).fill(null) };
     }
-    const seq = pattern[track];
-    if (Array.isArray(seq)) {
-      return seq[0] ?? { steps: Array(16).fill(null) };
+    // Legacy songs may carry a bank array here even though Pattern types it as one sequence.
+    const seq: PartSequence | PartSequence[] | null | undefined = pattern[track];
+    if (isPartSequenceBank(seq)) {
+      return seq[0] ?? { steps: Array<Note | null>(16).fill(null) };
     }
-    return seq ?? { steps: Array(16).fill(null) };
+    return seq ?? { steps: Array<Note | null>(16).fill(null) };
   }
 }
 

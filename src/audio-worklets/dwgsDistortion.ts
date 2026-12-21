@@ -24,6 +24,11 @@ import {
     distortionSettingsChanged,
     type WamDistortionSettings,
 } from './wamDistortion';
+import {
+    DWGS_OSC_DISTORTION_EXPORTS,
+    type DwgsOscDistortionExports,
+    type DwgsOscKernelExports,
+} from '../shared/rt/dwgsOscExports';
 
 export { distortionSettingsChanged };
 
@@ -32,25 +37,19 @@ export const DWGS_DISTORTION_PROCESSOR = 'dwgs-distortion-processor';
 /** The module's ABI version: the distortion shares `dwgs_osc.wasm` with the oscillator (tools/check_dwgs_osc_module.mjs). */
 export const DWGS_DISTORTION_ABI_VERSION = DWGS_OSC_ABI_VERSION;
 
-/** The `dwgsOsc.requiredDistortion` exports of emscripten/wasm_export_manifest.json, plus what the worklet needs of the oscillator half. */
-export interface DwgsDistortionExports {
+/**
+ * The `dwgsOsc.requiredDistortion` exports of emscripten/wasm_export_manifest.json, plus what
+ * the worklet needs of the oscillator half (module identity + capacity). Signatures are
+ * generated from dwgs-audio/src/lib.rs.
+ */
+export interface DwgsDistortionExports
+    extends DwgsOscDistortionExports,
+        Pick<DwgsOscKernelExports, 'dwgs_abi_version' | 'dwgs_max_frames'> {
     memory: WebAssembly.Memory;
-    dwgs_abi_version(): number;
-    dwgs_max_frames(): number;
-    ddst_buf_ptr(): number;
-    /** 1 on success; 0 (keeping the last settings) for a non-finite value or a rate outside 8-768 kHz. Drive / mix are clamped to 0-1. */
-    ddst_configure(sampleRate: number, drive: number, mix: number): number;
-    ddst_reset(): void;
-    ddst_process(frames: number): number;
 }
 
 /** `dwgsOsc.requiredDistortion` in emscripten/wasm_export_manifest.json. */
-export const DWGS_DISTORTION_REQUIRED_EXPORTS = [
-    'ddst_buf_ptr',
-    'ddst_configure',
-    'ddst_reset',
-    'ddst_process',
-] as const satisfies readonly (keyof DwgsDistortionExports)[];
+export const DWGS_DISTORTION_REQUIRED_EXPORTS = DWGS_OSC_DISTORTION_EXPORTS;
 
 /** Exports the worklet calls besides the distortion's own (module identity + capacity). */
 const DWGS_DISTORTION_SHARED_EXPORTS = ['dwgs_abi_version', 'dwgs_max_frames'] as const;

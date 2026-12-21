@@ -22,15 +22,12 @@ export interface PhonemeBlockProps {
 
 export const PhonemeBlock = memo(({
   phoneme,
-  _index,
   isSelected,
-  _pixelsPerUnit,
   timelineWidth,
   onDrag,
   onResizeStart,
   onSelect,
   onDelete,
-  _onPitchBendChange,
   onElasticityChange,
   tabIndex = -1,
   onKeyDown,

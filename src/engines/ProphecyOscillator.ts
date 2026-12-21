@@ -44,7 +44,6 @@ export class ProphecyOscillator {
     private workletNode:  AudioWorkletNode | null = null;
     private gainNode:     GainNode         | null = null;
     private outputNode:   GainNode         | null = null;
-    private audioContext: AudioContext     | null = null;
 
     /** Snapshot of the current parameter state — applied once the worklet is ready. */
     private params: ProphecyParams = { ...DEFAULT_PROPHECY_PARAMS };
@@ -67,8 +66,6 @@ export class ProphecyOscillator {
      * voices, so it loads whichever profile (pthread / st) the context is bound to.
      */
     async init(audioContext: AudioContext, workletUrl: string): Promise<boolean> {
-        this.audioContext = audioContext;
-
         this.outputNode = audioContext.createGain();
         this.gainNode   = audioContext.createGain();
         this.gainNode.gain.value = 1.0;
@@ -184,7 +181,9 @@ export class ProphecyOscillator {
             const initSuccess = await new Promise<boolean>((resolve) => {
                 let readyReceived = false;
 
-                this.workletNode!.port.onmessage = (e) => {
+                this.workletNode!.port.onmessage = (
+                    e: MessageEvent<{ type?: string; error?: unknown; events?: unknown; heap?: unknown; data?: unknown }>,
+                ) => {
                     if (e.data.type === 'ready') {
                         readyReceived = true;
                         this.events.adopt(e.data.events);

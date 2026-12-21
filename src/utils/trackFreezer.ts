@@ -9,7 +9,6 @@
 
 import { log } from '@/utils/log';
 import type { PartSequence, SynthParams } from '@/types';
-// @ts-ignore
 const initTrackFreezer = async () => {
     const m = await import('../wasm/trackFreezer.wasm?init');
     return m.default;
@@ -24,11 +23,10 @@ import {
     type OfflineGraphRenderResult,
 } from '@/audio/offline/compileOfflineGraph';
 
+import type { TrackFreezerWasmExports } from '../shared/rt/assemblyScriptExports';
 // WASM Module Loader
-interface WasmExports {
+interface WasmExports extends TrackFreezerWasmExports {
     memory: WebAssembly.Memory;
-    findLoopPoints: (bufferPtr: number, length: number, minLoopLength: number) => bigint;
-    mixToMono: (leftPtr: number, rightPtr: number, outputPtr: number, length: number) => void;
     __new: (size: number, classId: number) => number;
     __pin: (ptr: number) => number;
     __unpin: (ptr: number) => void;
@@ -52,9 +50,9 @@ const loadWasm = async () => {
             }
         });
         wasmInstance = instance.exports as unknown as WasmExports;
-        try { engineTelemetry.registerResolution('trackFreezer','wasm','loaded'); } catch (e) { /* noop */ }
+        try { engineTelemetry.registerResolution('trackFreezer','wasm','loaded'); } catch { /* noop */ }
     } catch (e) {
-        try { engineTelemetry.registerResolution('trackFreezer','js','failed to load wasm: ' + String(e)); } catch (err) { /* noop */ }
+        try { engineTelemetry.registerResolution('trackFreezer','js','failed to load wasm: ' + String(e)); } catch { /* noop */ }
         console.warn("Failed to load trackFreezer.wasm, using JS fallback", e);
     }
 };

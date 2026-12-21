@@ -1,18 +1,16 @@
-import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render } from '@testing-library/react';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { CurveEditor } from '../CurveEditor';
 import type { UnifiedAutomationLane } from '../../../types';
 
 // Mock WebGPU since it is not available in JSDOM
 beforeEach(() => {
-  // @ts-ignore
-  if (!global.navigator) {
-    global.navigator = {} as Navigator;
+  const g = globalThis as { navigator?: Navigator };
+  if (!g.navigator) {
+    g.navigator = {} as Navigator;
   }
   // Ensure navigator.gpu is explicitly undefined
-  // @ts-ignore
-  delete global.navigator.gpu;
+  delete (g.navigator as { gpu?: unknown }).gpu;
 });
 
 describe('CurveEditor', () => {
