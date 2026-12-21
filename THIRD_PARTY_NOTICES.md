@@ -6,13 +6,26 @@ root of every release bundle (`dist/THIRD_PARTY_NOTICES.md`;
 `scripts/check-release-dist.mjs` fails a bundle without it).
 
 Other vendored components keep their own licence files in their directories
-(for example `rubberband/`, `jc303_wasm/`). `openrb338/` (openrb-338,
+(for example `rubberband/`, `third_party/open303/LICENSE`). `openrb338/` (openrb-338,
 GPL-3.0-only) is bundled by default: the build appends
 `openrb338/THIRD_PARTY_NOTICE.md` to this file in `dist/` and ships the GPL-3.0
 text (docs/audio-engine/openrb338-licensing.md). A `HYPHON_OPENRB338=0` stub
 build leaves all three out.
 
 ---
+
+## rosic Open303
+
+- **Used by:** the 303 voice family (`open303`, `jc303`, …), compiled into
+  `hyphon_native.wasm` by `emscripten/build.sh` (`emscripten/jc303_wrapper.cpp`
+  adapts it) and into the host-side `test:native` / compare-303 harnesses.
+- **Source:** vendored in `third_party/open303/`, copied verbatim from
+  `src/dsp/open303/` of <https://github.com/ford442/jc303_wasm> at commit
+  `a17bc312bd944ff211bae01f6699901514668dcf` (previously the `jc303_wasm`
+  submodule; the sources are unmodified, so builds are byte-identical). The
+  full licence text is `third_party/open303/LICENSE`.
+- **Licence:** MIT.
+- **Copyright:** Copyright (c) 2009 Robin Schmidt (www.rs-met.com).
 
 ## Mutable Instruments eurorack — Plaits DSP
 

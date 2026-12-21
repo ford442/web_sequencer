@@ -58,7 +58,9 @@ HYPHON_BUILD_PROFILE=debug bash emscripten/build.sh
 | `build:native` | Rebuild AssemblyScript, `hyphon_native`, Rubber Band and the mix bus. |
 | `build:native:changed` | Content-hash incremental; only stale/missing worlds. |
 | `check:native` | Preflight only. |
-| `build:release` | Native + `check:exports --glue` + web + `dist/native-artifacts.json`. |
+| `build:release` | `node scripts/release.mjs`: native + `check:exports --glue` + web + `dist/native-artifacts.json`. |
+| `build:release:changed` | The same chain (`scripts/release.mjs --changed`), with `build:native:changed` as its first step. |
+| `build:wasm:{oscillators,wamfilter,freezer,fft,audioexport,xmexport}` | `asc <entry> --config asconfig.json --target <name>`: shared options in `asconfig.json` `options`, one `targets` entry per module (memory, runtime, outFile). |
 | `dev` | Full native then Vite (first run). |
 | `dev:fast` | `check:native` then Vite. |
 
@@ -2203,7 +2205,7 @@ sample is zeroed below 1e-30 before it narrows to float (`flushForNarrowing`):
 that is the one value whose *float* goes subnormal first. Per block is enough:
 nothing decays from the threshold to the subnormal range inside one.
 
-rosic is the pinned `jc303_wasm` submodule and is never patched. Its state is
+rosic is vendored verbatim in `third_party/open303/` and is never patched. Its state is
 `protected`, so the wrapper reaches it with member pointers formed inside derived
 classes (`rosic_state` in `jc303_wrapper.cpp`), and no rosic header changes.
 
@@ -2757,12 +2759,12 @@ world (plus the legacy `public/jc303.{js,wasm}` / `jc303_worklet.js` copies) was
 built by `tools/build_jc303_omp.sh` + `tools/jc303_cmake/CMakeLists.txt` on every
 `build:native`, but nothing in `src/` loaded it — JC303 runs inside
 `hyphon_native` (`emscripten/jc303_wrapper.cpp`, compiled from
-`jc303_wasm/src/dsp/open303/*.cpp`). It had also drifted to `-O2 -flto` links
+`third_party/open303/*.cpp`). It had also drifted to `-O2 -flto` links
 against `hyphon_native`'s `-O3 -flto`. The script, the CMake overlay, the
 `standaloneJc303` budget entry, its native world and CI cache paths are deleted.
 
-The `jc303_wasm` submodule stays: `hyphon_native` compiles its rosic DSP, and the
-emcc world hashes `jc303_wasm/src/dsp/open303`. `scripts/check-release-dist.mjs`
+The rosic DSP `hyphon_native` compiles is vendored in `third_party/open303/` (the
+`jc303_wasm` submodule is gone), and the emcc world hashes that directory. `scripts/check-release-dist.mjs`
 fails a `dist/` that still carries any `jc303*.js` / `jc303*.wasm` (a stale copy
 left in `public/` would otherwise ship unreferenced); `public/osc/jc303.webp` is
 UI art and is unaffected.

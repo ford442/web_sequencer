@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { releaseSteps } from '../../scripts/release.mjs';
 import {
     OPENRB338_DIST_LICENSE,
     OPENRB338_NOTICE_HEADING,
@@ -135,11 +136,14 @@ describe('HYPHON_OPENRB338 flavour', () => {
     it('builds the module before every bundle the scripts make, and nothing opts out', () => {
         const scripts = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
         expect(Object.entries(scripts).filter(([, cmd]) => /HYPHON_OPENRB338=/.test(cmd)).map(([name]) => name)).toEqual([]);
-        for (const name of ['build:release', 'build:release:changed', 'dev']) {
-            const cmd = scripts[name];
-            const built = cmd.indexOf('build:wasm:openrb338');
-            expect(built, name).toBeGreaterThanOrEqual(0);
-            expect(built, name).toBeLessThan(Math.max(cmd.indexOf('build:web'), cmd.indexOf('vite')));
+        for (const changed of [false, true]) {
+            const steps = releaseSteps({ changed }).map((step) => step.join(' '));
+            const built = steps.findIndex((c) => c.includes('build:wasm:openrb338'));
+            expect(built, String(changed)).toBeGreaterThanOrEqual(0);
+            expect(built, String(changed)).toBeLessThan(steps.findIndex((c) => c.includes('build:web')));
         }
+        const dev = scripts.dev;
+        expect(dev.indexOf('build:wasm:openrb338'), 'dev').toBeGreaterThanOrEqual(0);
+        expect(dev.indexOf('build:wasm:openrb338'), 'dev').toBeLessThan(Math.max(dev.indexOf('build:web'), dev.indexOf('vite')));
     });
 });

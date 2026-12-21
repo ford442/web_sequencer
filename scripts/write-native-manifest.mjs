@@ -205,7 +205,6 @@ export function buildNativeManifest({ repoRoot = defaultRepoRoot(), profile = 'r
     },
     sources: {
       gitHead: gitRev(repoRoot, '.'),
-      jc303Submodule: gitRev(repoRoot, 'jc303_wasm'),
     },
     exportContract: {
       mapPath: exportMapRel,

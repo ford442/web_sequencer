@@ -17,14 +17,14 @@ Hyphon is a sophisticated **web-based audio workstation** featuring:
 ## Tech Stack
 
 - **Frontend:** React 19 + TypeScript 5.9
-- **Build:** Vite 8 + npm
+- **Build:** Vite 8 + pnpm
 - **Styling:** Tailwind CSS
 - **3D Graphics:** Three.js + React Three Fiber
 - **Audio Engines:**
   - Web Audio API native elements
   - AssemblyScript WASM (oscillators, track freezer)
   - Rust WASM (via wasm-pack)
-  - Emscripten C++ (JC303 synth, RubberBand time-stretcher)
+  - Emscripten C++ (`hyphon_native` voice module incl. the vendored Open303 DSP, RubberBand time-stretcher)
 - **AI/ML:** ONNX Runtime Web (v1.23.2) for TTS
 - **Testing:** Vitest + Playwright + React Testing Library
 - **Linting:** ESLint with React plugins
@@ -53,7 +53,7 @@ src/
 ## Development Workflow
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 18+ and pnpm
 - For TTS models: Run `bash download_models.sh` (~235 MB)
 - Emscripten/C++ tooling (for audio engine compilation)
 
@@ -90,7 +90,7 @@ The project has multiple WASM builds with specific purposes:
 - `build:wasm:rust` - `rust-*` oscillator voices (`rust-audio/` → `public/rust_osc.wasm`, no_std SIMD, AudioWorklet); part of `build:native`, needs `rustup target add wasm32-unknown-unknown` (#1664)
 - `build:wasm:cpp` - `cpp-*` oscillator voices (`emscripten/cpp_osc.cpp` → `public/cpp_osc.wasm`, standalone em++ module, windowed-sinc BLEP + SVF filter in `wasm_simd128.h`, plus a bit-identical scalar twin `public/cpp_osc_scalar.wasm` for engines without WASM SIMD, AudioWorklet); part of `build:native` (#1665, #1667)
 - `build:wasm:dwgs` - `dwgs-*` oscillator voices (`dwgs-audio/` → `public/dwgs_osc.wasm`, Korg-style DWGS: additive harmonic-recipe waves, scalar no_std Rust, AudioWorklet); part of `build:native`, same wasm32 target as `build:wasm:rust` (#1666)
-- `build:emcc` - Voice module `hyphon_native` (Emscripten 6.0.13, pinned in `emscripten/toolchain.json`; `-O3 -flto`)
+- `build:emcc` - Voice module `hyphon_native` (Emscripten version pinned in `emscripten/toolchain.json`; `-O3 -flto`)
 
 ⚠️ **Important:** Individual WASM rebuilds may be needed after changes. The main `dev` and `build` commands handle this, but specific engine changes may require targeted rebuilds.
 
@@ -132,9 +132,9 @@ The project has multiple WASM builds with specific purposes:
 
 **Before committing:**
 ```bash
-npm test          # Run all Vitest tests
-npm lint          # Check code style
-npm run build     # Ensure production build succeeds
+pnpm test         # Run all Vitest tests
+pnpm lint         # Check code style
+pnpm run build    # Ensure production build succeeds
 ```
 
 **Test files:** Located alongside source files with `.test.ts(x)` suffix
@@ -153,14 +153,13 @@ npm run build     # Ensure production build succeeds
 
 ## Git Workflow
 
-**Designated branch:** `claude/create-claude-docs-cHGb2`
+**Branch:** use the branch the session assigns (the session's instructions name it; usually `claude/<topic>-<id>`).
 
 **Important Git Rules:**
-1. Develop on the assigned branch (starts with `claude/` and ends with session ID)
+1. Develop and push only on the branch the session assigns
 2. Use `git push -u origin <branch-name>` for first push
-3. Branch validation: Must match pattern `claude/.*-cHGb2`
-4. Commit with clear, descriptive messages
-5. Never push to main/master without explicit permission
+3. Commit with clear, descriptive messages
+4. Never push to main/master without explicit permission
 
 ## Common Tasks & Gotchas
 
@@ -171,7 +170,7 @@ npm run build     # Ensure production build succeeds
 - WASM modules must be properly imported async
 
 ### Modifying Synth Parameters
-- JC303 runs inside `hyphon_native`: changes require `pnpm run build:emcc`
+- 303 voices (`open303`, `jc303`, …) run inside `hyphon_native`; the rosic Open303 DSP is vendored in `third_party/open303/`. DSP or wrapper changes require `pnpm run build:emcc`
 - Parameter changes propagate through audio engine hooks
 - Test with both pre-allocated and real-time synthesis
 

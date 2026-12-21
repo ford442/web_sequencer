@@ -56,11 +56,8 @@ async function buildNative(root: string, cacheDir: string, engine: 'open303' | '
   const em = join(root, 'emscripten');
   const harness = join(em, 'tests/port_baseline/event_render.cpp');
   const wrapper = join(em, engine === 'jc303' ? 'jc303_wrapper.cpp' : 'open303_wrapper.cpp');
-  const dsp = join(root, 'jc303_wasm/src/dsp');
-  const rosic = engine === 'jc303' ? sourcesIn(join(dsp, 'open303'), '.cpp') : [];
-  if (engine === 'jc303' && rosic.length === 0) {
-    throw new Error('jc303_wasm submodule is not checked out (git submodule update --init jc303_wasm)');
-  }
+  const dsp = join(root, 'third_party/open303');
+  const rosic = engine === 'jc303' ? sourcesIn(dsp, '.cpp') : [];
   const headers = sourcesIn(join(em, 'core'), '.h');
   const key = fileHash([harness, wrapper, ...headers, ...rosic]);
   const out = join(cacheDir, `event_render_${engine}_${key}`);

@@ -1003,7 +1003,6 @@ export function generateAssemblyScriptExports() {
  */
 const NOT_EXPORTS = new Set([
   'jc303_canonical', // a metrics key in the 303 authenticity baselines
-  'jc303_wasm', // the submodule directory
 ]);
 
 /** Where TS / tool code calls the native modules. Generated files are skipped. */

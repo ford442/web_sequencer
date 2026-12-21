@@ -16,4 +16,4 @@ fn('open303_render');
 x.rosc_render(0, 128, 0);
 x.dwgs_render(0, 128, 0);
 const prefix = 'rb_fx_';
-const dir = 'jc303_wasm';
+const dir = 'jc303_canonical';

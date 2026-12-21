@@ -379,11 +379,18 @@ describe('no new decorative oscillator families', () => {
 
     it('keeps the Safari feature intersection on both AssemblyScript filter builds: simd + bulk-memory, no GC (#1663)', () => {
         const scripts = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
+        const asconfig = JSON.parse(readFileSync(join(ROOT, 'asconfig.json'), 'utf8')) as {
+            options: { enable?: string[]; target?: string };
+            targets: Record<string, { enable?: string[]; target?: string }>;
+        };
         for (const name of ['build:wasm:oscillators', 'build:wasm:wamfilter']) {
-            expect(scripts[name], name).toContain('--enable simd');
-            expect(scripts[name], name).toContain('--enable bulk-memory');
-            expect(scripts[name], name).not.toMatch(/--enable (gc|relaxed-simd|threads)\b/);
-            expect(scripts[name], name).not.toContain('wasm-gc');
+            const target = /--config asconfig\.json --target (\w+)/.exec(scripts[name])?.[1];
+            expect(target, `${name} must use asconfig.json`).toBeTruthy();
+            const opts = { ...asconfig.options, ...asconfig.targets[target!] };
+            expect(opts.enable, name).toContain('simd');
+            expect(opts.enable, name).toContain('bulk-memory');
+            for (const banned of ['gc', 'relaxed-simd', 'threads']) expect(opts.enable, name).not.toContain(banned);
+            expect(opts.target, name).not.toBe('wasm-gc');
         }
     });
 

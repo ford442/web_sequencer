@@ -1,0 +1,43 @@
+{
+  "options": {
+    "optimize": true,
+    "converge": true,
+    "optimizeLevel": 3,
+    "enable": ["simd", "bulk-memory"],
+    "bindings": ["esm"]
+  },
+  "targets": {
+    "oscillators": {
+      "outFile": "src/wasm/oscillators.wasm",
+      "initialMemory": 384,
+      "exportRuntime": true
+    },
+    "wamfilter": {
+      "outFile": "src/wasm/wamFilter.wasm",
+      "initialMemory": 1,
+      "maximumMemory": 1,
+      "runtime": "stub",
+      "use": ["abort="]
+    },
+    "freezer": {
+      "outFile": "src/wasm/trackFreezer.wasm",
+      "initialMemory": 128,
+      "exportRuntime": true
+    },
+    "fft": {
+      "outFile": "src/wasm/fft.wasm",
+      "initialMemory": 256,
+      "exportRuntime": true
+    },
+    "audioexport": {
+      "outFile": "src/wasm/audioExport.wasm",
+      "initialMemory": 128,
+      "exportRuntime": true
+    },
+    "xmexport": {
+      "outFile": "src/wasm/xmExport.wasm",
+      "initialMemory": 128,
+      "exportRuntime": true
+    }
+  }
+}

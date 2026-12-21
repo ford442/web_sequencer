@@ -102,6 +102,8 @@ const ALLOWED_ROOT_FILES = new Set([
   'metadata.json',
   // Deploy / release budget
   'deploy.py',
+  // asc options shared by the six build:wasm:* AssemblyScript targets (one `targets` entry per module)
+  'asconfig.json',
   'dist-budget.json',
   // Documented one-off setup/rebuild helpers — referenced by name from
   // README.md / docs/tts/TTS_DEPLOYMENT.md.
@@ -132,7 +134,6 @@ const ALLOWED_ROOT_DIRS = new Set([
   // openrb-338 TB-303 (GPL-3.0-only, opt-in build, never bundled; docs/audio-engine/openrb338-voice.md)
   'openrb338',
   'emscripten',
-  'jc303_wasm',
   'rubberband',
   // Pinned third-party DSP submodules (eurorack + stmlib for the macro-* voices);
   // licences in THIRD_PARTY_NOTICES.md.

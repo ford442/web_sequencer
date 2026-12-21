@@ -486,7 +486,7 @@ gone (`jc303_init` is now the generic handle init) — see
 `pnpm run test:native` (host g++, no emsdk) runs the core test plus each
 engine's event-API checks: `drumkit_offline_test`, `prophecy_offline_test`,
 `tb303_voices_offline_test` (open303), `tb303_highfid_offline_test` and
-`tb303_jc303_event_test` (needs the `jc303_wasm` submodule).
+`tb303_jc303_event_test` (uses the vendored `third_party/open303`).
 
 `emscripten/tests/voice_core_test.cpp` covers onsets at exact frames across block sizes 96, 128 and
 256; same-frame ordering; late events; a drum hit and a 303 note on one frame

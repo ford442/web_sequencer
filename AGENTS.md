@@ -172,7 +172,7 @@ The repository contains both `package-lock.json` and `pnpm-lock.yaml`. **CI/CD u
 │   ├── toolchain_env.sh          # Sourced by every em++ script; refuses any other emcc
 │   ├── rubberband_wrapper.cpp    # Rubberband C++ interface
 │   └── pre.js
-├── jc303_wasm/                   # TB-303 clone (git submodule) — only src/dsp/open303 is compiled, into hyphon_native
+├── third_party/open303/          # rosic Open303 DSP (vendored, MIT) — compiled into hyphon_native
 ├── rubberband/                   # Rubberband library source (in-repo, not submodule)
 ├── third_party/                  # Pinned DSP submodules: eurorack (Plaits) + stmlib — macro voices
 ├── Supertonic-Voice-Mixer/       # Python TTS tools
@@ -482,7 +482,7 @@ Their exports are declared once, in `emscripten/wasm_export_manifest.json`.
 - **Never** link it into `hyphon_native` or `rust-audio`. See `docs/audio-engine/openrb338-voice.md`.
 
 ### 4. JC-303 (no standalone world)
-- JC303 runs inside `hyphon_native` (`emscripten/jc303_wrapper.cpp`, rosic DSP from the `jc303_wasm` submodule). The standalone `public/jc303*` build is retired and `scripts/check-release-dist.mjs` fails a `dist/` that ships one. See `docs/wasm/BUILD_NOTES.md#standalone-jc-303-memory-budget`.
+- JC303 runs inside `hyphon_native` (`emscripten/jc303_wrapper.cpp`, rosic DSP vendored in `third_party/open303/`). The standalone `public/jc303*` build is retired and `scripts/check-release-dist.mjs` fails a `dist/` that ships one. See `docs/wasm/BUILD_NOTES.md#standalone-jc-303-memory-budget`.
 
 ---
 
@@ -570,7 +570,7 @@ Nine high-value safety rules live in `gradualTypeRules` and are **off globally**
 - Any new `eslint-disable` must include an explanatory comment **and** an issue link.
 - When touching files in a cleaned directory, migrate remaining `../` imports to the `@/` path alias.
 
-Global ignores include: `dist/`, `emsdk/`, `assembly/`, `emscripten/`, `jc303_wasm/`, `rubberband/`, `public/`.
+Global ignores include: `dist/`, `emsdk/`, `assembly/`, `emscripten/`, `third_party/open303/`, `rubberband/`, `public/`.
 
 ### React Patterns
 - Functional components with hooks
@@ -800,7 +800,7 @@ interface Note {
 
 6. **Pyodide initialization (on demand)**: the Python table engine is not on the playback path and nothing loads it at boot. `src/pyodide/pythonEngineStore.ts` starts it when something asks — a `pyodide-*` waveform (`useRequestPythonForWaveforms`), `requestPythonEngine()` for an explicit Python render, or the start overlay's LOAD control — by dynamically importing `src/pyodide/bootstrap.ts`, which loads the vendored runtime from `public/pyodide/` (`pnpm run vendor:pyodide`; no CDN) and sets `globalThis.hyphonPyodide` / fires `hyphon-pyodide-ready`. A timeout or missing `public/pyodide/` is a degradation report (`python-table-engine`, retryable), not a disabled transport; `pyodide-*` waveforms then fall back through `BackendRegistry`. `renderDrumToBuffer` renders the live drum kit (offline `drumkit_*` voice); `generate_kick/snare/hat` run only for an explicit `options.python` render.
 
-7. **JC-303 submodule not found**: Run `git submodule update --init jc303_wasm`
+7. **Open303 sources missing**: `third_party/open303/` is vendored in the repo (no submodule); restore it with `git checkout -- third_party/open303`
 
 8. **Stale `src/wasm/` directory**: This folder is generated during AssemblyScript builds. If it is missing, AssemblyScript modules will fail to load in dev. It is not committed to git.
 
@@ -819,7 +819,7 @@ WASM artifacts are gitignored; a fresh checkout needs a one-time native toolchai
 
 1. **Emscripten 6.0.13** (the pin in `emscripten/toolchain.json`, which CI reads): clone to `$HOME/emsdk`, run `./emsdk install 6.0.13 && ./emsdk activate 6.0.13`. On linux-x64 `pnpm run setup:emsdk` installs the same pinned build into `.cache/emsdk` with no git/emsdk checkout (found automatically by `emscripten/toolchain_env.sh`). The build scripts find `$HOME/emsdk` themselves (or set `HYPHON_EMSDK`) and refuse any other version.
 2. **Rust wasm32 target**: `rustup target add wasm32-unknown-unknown` — `build:native` builds `public/rust_osc.wasm` with plain `cargo` (no wasm-pack, no wasm-bindgen); `pnpm run build:wasm:rust` tells you if cargo or the target is missing.
-3. **Git submodules**: `git submodule update --init --recursive` (required for `jc303_wasm`, and `third_party/eurorack` + `third_party/stmlib` for the macro voices).
+3. **Git submodules**: `git submodule update --init --recursive` (`third_party/eurorack` + `third_party/stmlib`, for the macro voices; the Open303 DSP is vendored and needs no submodule).
 
 ### First WASM build per workspace
 
@@ -829,7 +829,7 @@ After `pnpm install`, with Emscripten sourced:
 pnpm run build:native    # AssemblyScript + hyphon_native + Rubber Band + mix bus (~2 min)
 ```
 
-Re-run `pnpm run build:native:changed` after changing `assembly/`, `rust-audio/`, `dwgs-audio/`, `emscripten/`, or `jc303_wasm/` sources. `pnpm run check:native` / `dev:fast` fail closed and print the targeted command when stamps or outputs are stale.
+Re-run `pnpm run build:native:changed` after changing `assembly/`, `rust-audio/`, `dwgs-audio/`, `emscripten/`, or `third_party/open303/` sources. `pnpm run check:native` / `dev:fast` fail closed and print the targeted command when stamps or outputs are stale.
 
 ### Running the main DAW locally
 

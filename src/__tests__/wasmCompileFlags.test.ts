@@ -14,6 +14,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { releaseSteps } from '../../scripts/release.mjs';
 
 const REPO_ROOT = join(__dirname, '../..');
 const read = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
@@ -43,6 +44,19 @@ const toolchain = JSON.parse(read('emscripten/toolchain.json')) as {
     pyodide: { version: string; publicPath: string; files: string[]; packages: string[] };
 };
 const packageJson = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+const asconfig = JSON.parse(read('asconfig.json')) as {
+    options: Record<string, unknown>;
+    targets: Record<string, Record<string, unknown>>;
+};
+/** Effective asc options for a `build:wasm:*` script: asconfig.json `options` + its `--target`. */
+function ascOptions(script: string): Record<string, unknown> {
+    const cmd = packageJson.scripts[script];
+    expect(cmd, `${script} missing`).toBeTruthy();
+    const target = /--config asconfig\.json --target (\w+)/.exec(cmd)?.[1];
+    expect(target, `${script} must use asconfig.json`).toBeTruthy();
+    expect(asconfig.targets[target!], `asconfig.json has no target ${target}`).toBeTruthy();
+    return { ...asconfig.options, ...asconfig.targets[target!] };
+}
 
 describe('-ffast-math audit', () => {
     // -ffast-math implies -ffinite-math-only / -fno-signed-zeros. Applied to the
@@ -75,7 +89,7 @@ describe('-ffast-math audit', () => {
                 .not.toContain(`compile_cpp_fast "$SCRIPT_DIR/${src}"`);
         }
         // The rosic Open303 DSP is compiled by loop, also via compile_cpp.
-        expect(buildSh).toMatch(/for f in \$REPO_ROOT\/jc303_wasm\/src\/dsp\/open303\/\*\.cpp; do\s*\n\s*compile_cpp "\$f"/);
+        expect(buildSh).toMatch(/for f in \$REPO_ROOT\/third_party\/open303\/\*\.cpp; do\s*\n\s*compile_cpp "\$f"/);
     });
 
     it('is scoped to the release mix bus — one TU, no recursive state (#1341)', () => {
@@ -131,22 +145,21 @@ describe('AssemblyScript browser matrix', () => {
         // GC semantics — these are numeric kernels over linear memory. An unsupported
         // target is a CompileError for the whole module, not a degraded feature.
         for (const name of asScripts) {
-            const cmd = packageJson.scripts[name];
-            expect(cmd, `${name} missing`).toBeTruthy();
-            expect(cmd, `${name} must not target wasm-gc`).not.toContain('--target wasm-gc');
-            expect(cmd, `${name} must not enable gc`).not.toMatch(/--enable gc\b/);
+            const opts = ascOptions(name);
+            expect(opts.target, `${name} must not target wasm-gc`).not.toBe('wasm-gc');
+            expect(opts.enable, `${name} must not enable gc`).not.toContain('gc');
         }
     });
 
     it('keeps every module inside the Safari intersection', () => {
         for (const name of asScripts) {
-            const cmd = packageJson.scripts[name];
-            expect(cmd).toContain('--enable simd');
-            expect(cmd).toContain('--enable bulk-memory');
+            const opts = ascOptions(name);
+            expect(opts.enable).toContain('simd');
+            expect(opts.enable).toContain('bulk-memory');
             // Relaxed SIMD is the second-narrowest feature after WasmGC, and nothing in
             // assembly/ writes a relaxed instruction for it to apply to — enabling it
             // still produces a byte-identical module. See BUILD_NOTES#assemblyscript-browser-matrix.
-            expect(cmd, `${name} must not enable relaxed-simd`).not.toContain('--enable relaxed-simd');
+            expect(opts.enable, `${name} must not enable relaxed-simd`).not.toContain('relaxed-simd');
         }
     });
 
@@ -155,7 +168,7 @@ describe('AssemblyScript browser matrix', () => {
         // no atomics and WasmOscillator.ts uses the module's own non-shared memory
         // (the module built without it is byte-identical).
         for (const name of asScripts) {
-            expect(packageJson.scripts[name], name).not.toContain('--enable threads');
+            expect(ascOptions(name).enable, name).not.toContain('threads');
         }
         expect(read('assembly/oscillators.ts')).not.toMatch(/\batomic\.|Atomics/);
     });
@@ -282,15 +295,18 @@ describe('voice module link (hyphon_native)', () => {
     });
 
     it('release and emcc builds re-check the linked wasm, not only glue — both profiles', () => {
-        for (const script of ['build:release', 'build:release:changed']) {
-            const cmd = packageJson.scripts[script];
-            expect(cmd, script).toContain('--glue public/hyphon_native.js --wasm public/hyphon_native.wasm');
-            expect(cmd, script).toContain(
+        for (const changed of [false, true]) {
+            const cmd = releaseSteps({ changed }).map((step) => step.join(' ')).join(' && ');
+            expect(cmd, String(changed)).toContain('--glue public/hyphon_native.js --wasm public/hyphon_native.wasm');
+            expect(cmd, String(changed)).toContain(
                 '--map public/hyphon_wasm_export_map.st.json --glue public/hyphon_native.st.js --wasm public/hyphon_native.st.wasm',
             );
             // A just-built artifact that is missing fails; it does not warn and exit 0.
-            expect(cmd.match(/check_wasm_export_map\.mjs --require-artifacts/g), script).toHaveLength(2);
+            expect(cmd.match(/check_wasm_export_map\.mjs --require-artifacts/g), String(changed)).toHaveLength(2);
         }
+        // One chain, two package.json aliases: --changed is the only difference.
+        expect(packageJson.scripts['build:release']).toBe('node scripts/release.mjs');
+        expect(packageJson.scripts['build:release:changed']).toBe('node scripts/release.mjs --changed');
         expect(code).toContain('--wasm');
         const ci = read('.github/workflows/ci.yml');
         expect(ci).toContain('check:exports --require-artifacts --glue public/hyphon_native.js --wasm public/hyphon_native.wasm');
@@ -401,11 +417,13 @@ describe('repo hygiene (#1596 follow-up P5)', () => {
 
     it('the docs name the real toolchain pin', () => {
         const pin = toolchain.emscripten.version;
-        for (const f of ['CLAUDE.md', 'AGENTS.md']) {
-            const doc = read(f);
-            expect(doc, f).toContain(`Emscripten ${pin}`);
-            expect(doc, f).not.toMatch(/Emscripten \*{0,2}6\.0\.(?!13\b)\d+/);
-        }
+        // CLAUDE.md points at the pin file instead of repeating a number that can go stale.
+        const claude = read('CLAUDE.md');
+        expect(claude).toContain('emscripten/toolchain.json');
+        expect(claude).not.toMatch(/Emscripten \*{0,2}\d+\.\d+\.\d+/);
+        const agents = read('AGENTS.md');
+        expect(agents).toContain(`Emscripten ${pin}`);
+        expect(agents).not.toMatch(/Emscripten \*{0,2}6\.0\.(?!13\b)\d+/);
         expect(read('AGENTS.md')).toContain('No worklet-loaded wasm may grow memory or throw');
     });
 });

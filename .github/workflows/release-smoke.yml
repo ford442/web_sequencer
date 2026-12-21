@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # third_party/eurorack + stmlib + jc303_wasm: the native build fails without them.
+          # third_party/eurorack + stmlib: the native build fails without them.
           submodules: true
           persist-credentials: false
       - uses: pnpm/action-setup@v4
@@ -72,7 +72,7 @@ jobs:
             public/hyphon_native.st.wasm
             public/hyphon_wasm_export_map.st.json
             .cache/native/
-          key: native-${{ runner.os }}-emcc${{ steps.emsdk-pin.outputs.version }}-${{ hashFiles('assembly/**', 'emscripten/**', 'rubberband/src/**', 'jc303_wasm/src/**', 'third_party/eurorack/plaits/**', 'third_party/stmlib/**', 'tools/plaits_*.mjs', 'rust-audio/**', 'dwgs-audio/**', 'package.json') }}
+          key: native-${{ runner.os }}-emcc${{ steps.emsdk-pin.outputs.version }}-${{ hashFiles('assembly/**', 'emscripten/**', 'rubberband/src/**', 'third_party/open303/**', 'third_party/eurorack/plaits/**', 'third_party/stmlib/**', 'tools/plaits_*.mjs', 'rust-audio/**', 'dwgs-audio/**', 'package.json') }}
 
       # Same release build the staging deploy ships (build + check-release-dist + native manifest).
       - name: Build release bundle
