@@ -225,7 +225,7 @@ function countAllocations(fn: () => void): number {
         const proxy = new Proxy(original as unknown as object, {
             construct(target, args, newTarget) {
                 count += 1;
-                return Reflect.construct(target as never, args, newTarget);
+                return Reflect.construct(target as never, args, newTarget) as object;
             },
         });
         (globalThis as Record<string, unknown>)[name as string] = proxy;

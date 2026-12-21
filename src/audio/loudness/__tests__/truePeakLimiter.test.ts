@@ -62,8 +62,8 @@ function runLimiter(
 ): Float32Array[] {
     const frames = channels[0].length;
     const output = channels.map(() => new Float32Array(frames));
-    const inViews: Float32Array[] = new Array(channels.length);
-    const outViews: Float32Array[] = new Array(channels.length);
+    const inViews: Float32Array[] = new Array<Float32Array>(channels.length);
+    const outViews: Float32Array[] = new Array<Float32Array>(channels.length);
     for (let offset = 0; offset < frames; offset += 128) {
         const size = Math.min(128, frames - offset);
         for (let ch = 0; ch < channels.length; ch += 1) {
@@ -282,7 +282,7 @@ describe('TruePeakLimiter', () => {
             (globalThis as Record<string, unknown>)[name] = new Proxy(original as object, {
                 construct(target, args, newTarget) {
                     allocations += 1;
-                    return Reflect.construct(target as never, args, newTarget);
+                    return Reflect.construct(target as never, args, newTarget) as object;
                 },
             });
         }

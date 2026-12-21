@@ -41,7 +41,7 @@ describe('serialization', () => {
             gain: 0.42,
         }).config;
 
-        const stored = JSON.parse(JSON.stringify(serializeAudioGraph(edited, true)));
+        const stored = JSON.parse(JSON.stringify(serializeAudioGraph(edited, true))) as unknown;
         const { graph, presetId } = deserializeAudioGraph(stored, 'classic-electribe');
 
         expect(presetId).toBe('classic-electribe');
@@ -53,7 +53,7 @@ describe('serialization', () => {
     });
 
     it('round-trips the classic graph unchanged', () => {
-        const stored = JSON.parse(JSON.stringify(serializeAudioGraph(CLASSIC_ELECTRIBE_GRAPH, true)));
+        const stored = JSON.parse(JSON.stringify(serializeAudioGraph(CLASSIC_ELECTRIBE_GRAPH, true))) as unknown;
         const { graph } = deserializeAudioGraph(stored, 'classic-electribe');
         expect(graphsEqual(graph!, CLASSIC_ELECTRIBE_GRAPH)).toBe(true);
         // Compiled routing must be identical too, not just structurally equal.

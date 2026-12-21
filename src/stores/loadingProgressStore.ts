@@ -7,6 +7,9 @@
 import { log } from '@/utils/log';
 import React from 'react';
 
+/** `window` as the debug flag sees it (set from the console or `enableDebug`). */
+type AudioLoaderDebugWindow = Window & { __AUDIO_LOADER_DEBUG__?: boolean };
+
 export type LoadingStep =
   | 'audioContext'
   | 'masterChain'
@@ -283,7 +286,7 @@ class LoadingProgressStore {
     const prefix = `[${timestamp}] [AudioLoader]`;
 
     // Structured log for debugging
-    if (typeof window !== 'undefined' && (window as any).__AUDIO_LOADER_DEBUG__) {
+    if (typeof window !== 'undefined' && (window as AudioLoaderDebugWindow).__AUDIO_LOADER_DEBUG__) {
       log.info(`${prefix} ${message}`);
     }
   }
@@ -291,7 +294,7 @@ class LoadingProgressStore {
   // Enable debug logging
   enableDebug(): void {
     if (typeof window !== 'undefined') {
-      (window as any).__AUDIO_LOADER_DEBUG__ = true;
+      (window as AudioLoaderDebugWindow).__AUDIO_LOADER_DEBUG__ = true;
     }
   }
 

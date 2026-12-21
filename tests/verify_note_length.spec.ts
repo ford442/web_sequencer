@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { clickControl, initializeHyphonAudio } from './helpers/boot';
+import { initializeHyphonAudio } from './helpers/boot';
 
 /**
  * Note length / auto-delete on overlapping steps.

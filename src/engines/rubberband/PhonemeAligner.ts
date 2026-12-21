@@ -16,7 +16,6 @@ import { CtcForcedAligner } from './alignment/ctcForcedAligner';
 import { clampElasticity, elasticityScales } from './phonemeElasticity';
 import {
     categorizePhoneme as categorizeArpabet,
-    estimatePhonemesForWord as g2pWordFallback,
     g2pText,
     isArpabetVowel,
 } from './alignment/g2p';
@@ -243,10 +242,6 @@ export class PhonemeAligner {
             duration,
             text
         });
-    }
-    
-    private estimatePhonemesForWord(word: string): string[] {
-        return g2pWordFallback(word);
     }
     
     /**

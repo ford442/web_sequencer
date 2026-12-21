@@ -28,6 +28,8 @@ import { loadWorkletModule } from '../audio/runtime/workletRegistry';
 import { VoiceEventRoute } from '../audio/controlPlane/VoiceEventRoute';
 import { EventField } from '@/shared/rt/eventLayout';
 import { PCF_CANCEL_SCHEDULED, PCF_PARAM_CLEAR, PcfParam } from '@/shared/rt/pcfEvents';
+import type { PcfControlData, PcfControlMessageOf, PcfInMessage, PcfTransportData } from '@/shared/rt/pcfProtocol';
+import { typedPort } from '@/shared/rt/workletPort';
 import { detectHyphonNativeEnvironment, selectHyphonNativeThreading } from './hyphonNativeVariant';
 
 /** Filter type numeric constants matching the processor */
@@ -272,7 +274,7 @@ export class PcfEffect {
      * Update transport state for pattern synchronization.
      */
     setTransport(playing: boolean, bpm: number, stepIndex?: number): void {
-        const data: Record<string, unknown> = { playing, bpm };
+        const data: PcfTransportData = { playing, bpm };
         if (stepIndex !== undefined) data.stepIndex = stepIndex;
         this.sendMessage('set-transport', data);
     }
@@ -411,9 +413,11 @@ export class PcfEffect {
         };
     }
 
-    private sendMessage(type: string, data: unknown): void {
+    private sendMessage<K extends keyof PcfControlData>(type: K, data: PcfControlData[K]): void {
         if (this.workletNode) {
-            this.workletNode.port.postMessage({ type, data });
+            // TS cannot correlate `type` with `data` through the generic K; the signature enforces the pairing.
+            const message = { type, data } as PcfControlMessageOf[K];
+            typedPort<never, PcfInMessage>(this.workletNode.port).postMessage(message);
         }
     }
 }

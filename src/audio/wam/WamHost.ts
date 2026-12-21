@@ -314,7 +314,7 @@ export class WamHost {
 
   async restore(payload: Wam2SongPayload | undefined, portsById?: Map<GraphNodeId, WamSlotPorts>): Promise<void> {
     const plan = await planWam2Restore(payload, { fetchImpl: this.installOptions.fetchImpl });
-    const ports = portsById ?? (this.graph ? collectSlotPorts(this.graph) : new Map());
+    const ports = portsById ?? (this.graph ? collectSlotPorts(this.graph) : new Map<GraphNodeId, WamSlotPorts>());
 
     for (const entry of plan.missingDetail) {
       const missing = entry.instance;

@@ -147,14 +147,14 @@ export abstract class VoicePool<TVoice extends PoolableVoice> {
     /**
      * Optional: Return the current affinity key (e.g. loaded bank ID) for a slot.
      */
-    protected getAffinityKey(index: number): string | undefined {
+    protected getAffinityKey(_index: number): string | undefined {
         return undefined;
     }
 
     /**
      * Hook called when a voice is stolen.
      */
-    protected onStolen(voice: TVoice, index: number, time?: number): void {
+    protected onStolen(voice: TVoice, _index: number, time?: number): void {
         this.stopVoice(voice, time);
     }
 

@@ -72,24 +72,20 @@ describe('WebGpuOscillator', () => {
     };
 
     // Mock global navigator.gpu
-    // @ts-ignore
-    global.navigator.gpu = {
+    (global.navigator as { gpu?: unknown }).gpu = {
       requestAdapter: vi.fn().mockResolvedValue(mockAdapter),
     };
 
     // Mock global GPU constants
-    // @ts-ignore
-    global.GPUShaderStage = { COMPUTE: 1 };
-    // @ts-ignore
-    global.GPUBufferUsage = {
+    vi.stubGlobal('GPUShaderStage', { COMPUTE: 1 });
+    vi.stubGlobal('GPUBufferUsage', {
         STORAGE: 1,
         COPY_SRC: 2,
         MAP_READ: 4,
         COPY_DST: 8,
         UNIFORM: 16
-    };
-    // @ts-ignore
-    global.GPUMapMode = { READ: 1 };
+    });
+    vi.stubGlobal('GPUMapMode', { READ: 1 });
   });
 
   it('should initialize correctly when WebGPU is supported', async () => {
@@ -103,8 +99,7 @@ describe('WebGpuOscillator', () => {
   });
 
   it('should handle lack of WebGPU support gracefully', async () => {
-    // @ts-ignore
-    global.navigator.gpu = undefined;
+    (global.navigator as { gpu?: unknown }).gpu = undefined;
 
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

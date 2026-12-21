@@ -17,6 +17,8 @@ import {
     normalizeHighFidCoefficients,
     type HighFidCoefficients,
 } from '../audio-worklets/liveHighFidCoefficients';
+import { typedPort } from '../shared/rt/workletPort';
+import type { Open303InMessage } from '../shared/rt/open303Protocol';
 
 /** Persisted A/B request for one 303 part (see `TB303VoiceExtra.ab`). */
 export interface LiveAbSettings {
@@ -99,7 +101,7 @@ export class LiveHighFidAbPair {
         this.worklet.connect(this.gainA, 0);
         this.worklet.connect(this.gainB, 1);
         this.engaged = true;
-        this.worklet.port.postMessage({ type: 'set-live-ab', data: { armed: true } });
+        typedPort<never, Open303InMessage>(this.worklet.port).postMessage({ type: 'set-live-ab', data: { armed: true } });
     }
 
     /** Back to the L1 graph: output 0 straight into the destination. */
@@ -108,7 +110,7 @@ export class LiveHighFidAbPair {
         this.engaged = false;
         this.worklet.disconnect();
         this.worklet.connect(this.destination);
-        this.worklet.port.postMessage({ type: 'set-live-ab', data: { armed: false } });
+        typedPort<never, Open303InMessage>(this.worklet.port).postMessage({ type: 'set-live-ab', data: { armed: false } });
     }
 
     /**
@@ -149,7 +151,7 @@ export class LiveHighFidCoefficientLink {
         this.port = port;
         this.table = table;
         if (table) {
-            port.postMessage({ type: 'attach-highfid-coeff-table', data: { buffer: table.buffer } });
+            typedPort<never, Open303InMessage>(port).postMessage({ type: 'attach-highfid-coeff-table', data: { buffer: table.buffer } });
         }
     }
 
@@ -161,7 +163,7 @@ export class LiveHighFidCoefficientLink {
         if (this.table) {
             this.table.write(coefficients);
         } else {
-            this.port.postMessage({ type: 'set-highfid-coeffs', data: { coefficients: { ...coefficients } } });
+            typedPort<never, Open303InMessage>(this.port).postMessage({ type: 'set-highfid-coeffs', data: { coefficients: { ...coefficients } } });
         }
     }
 }

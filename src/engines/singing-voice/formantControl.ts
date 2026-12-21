@@ -84,7 +84,7 @@ export const FormantControlMixin = {
   setFormantShift(
     this: SingingVoiceHost,
     semitones: number,
-    time?: number,
+    _time?: number,
     rampTime: number = 0.05,
   ): void {
     if (this.formantShifter && this.config.enableFormantShifting) {
@@ -163,7 +163,7 @@ export const FormantControlMixin = {
    * Set formant sidechain depth on the voice.
    */
   setFormantSidechainDepth(this: SingingVoiceHost, depth: number): void {
-    (this as any).formantSidechainDepth = depth;
+    this.formantSidechainDepth = depth;
   },
 
   /**

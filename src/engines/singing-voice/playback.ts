@@ -6,6 +6,8 @@ import { clampStretchRatio, PITCH_RATIO_LIMITS } from "./constants";
 import { matchUserPhonemes } from "../rubberband/phonemeElasticity";
 import type { PhonemeData } from '../../types';
 import type { SingingVoiceHost } from "./host";
+import { typedPort } from "../../shared/rt/workletPort";
+import type { RubberBandInMessage } from "../../shared/rt/rubberbandProtocol";
 
 
 export interface SingingVoiceTriggerOptions {
@@ -108,7 +110,7 @@ export const PlaybackMixin = {
       );
     }
 
-    this.workletNode.port.postMessage({
+    typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({
       type: "loadBuffer",
       data: { buffer: audio.buffer }, // Let structured clone handle it natively
     });
@@ -122,7 +124,7 @@ export const PlaybackMixin = {
    */
   setReverse(this: SingingVoiceHost, reverse: boolean): void {
     if (this.workletNode) {
-      this.workletNode.port.postMessage({
+      typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({
         type: "setReverse",
         data: { reverse },
       });
@@ -151,7 +153,7 @@ export const PlaybackMixin = {
       );
     }
 
-    this.workletNode.port.postMessage({
+    typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({
       type: "noteOn",
       data: {
         pitch,
@@ -535,7 +537,7 @@ export const PlaybackMixin = {
     );
 
     // Send to worklet
-    this.workletNode.port.postMessage({
+    typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({
       type: "setPhonemeData",
       data: {
         sharedBuffer,
@@ -550,7 +552,7 @@ export const PlaybackMixin = {
    */
   clearPhonemeData(this: SingingVoiceHost): void {
     this.lastAlignment = null;
-    this.workletNode?.port.postMessage({ type: "setPhonemeData", data: { sharedBuffer: null, ratios: null } });
+    if (this.workletNode) typedPort<never, RubberBandInMessage>(this.workletNode.port).postMessage({ type: "setPhonemeData", data: { sharedBuffer: null, ratios: null } });
   },
 
   /**

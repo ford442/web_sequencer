@@ -1,5 +1,4 @@
 export class VoiceFXStrip {
-    private context: BaseAudioContext;
     public input: GainNode;
     public output: GainNode;
 
@@ -32,7 +31,6 @@ export class VoiceFXStrip {
     private delayGain: GainNode;
 
     constructor(context: BaseAudioContext) {
-        this.context = context;
         this.input = context.createGain();
         this.output = context.createGain();
 

@@ -54,12 +54,10 @@ describe('SingingVoiceManager', () => {
         await manager.init();
 
         const v1 = manager.acquireVoice(0);
-        // @ts-ignore
         v1.voice.isActive = true;
         expect(v1.index).toBe(0);
 
         const v2 = manager.acquireVoice(0);
-        // @ts-ignore
         v2.voice.isActive = true;
         expect(v2.index).toBe(1);
     });
@@ -70,13 +68,11 @@ describe('SingingVoiceManager', () => {
         // Fill all 4 voices
         for (let i = 0; i < 4; i++) {
             const v = manager.acquireVoice(i * 10);
-            // @ts-ignore
             v.voice.isActive = true;
         }
 
         // Try to acquire 5th voice
         const stolen = manager.acquireVoice();
-        // @ts-ignore
         stolen.voice.isActive = true;
 
         // Should steal index 0 (start time 0)
@@ -87,7 +83,6 @@ describe('SingingVoiceManager', () => {
         await manager.init();
 
         const v1 = manager.acquireVoice(0);
-        // @ts-ignore
         v1.voice.isActive = true;
 
         manager.releaseVoice(v1.index);

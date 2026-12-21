@@ -290,7 +290,7 @@ describe('SessionLaunchEngine', () => {
 describe('migrateSavedSongSession', () => {
   it('builds a default session from v2 songs without a session field', () => {
     const storage = createEmptyTrackStorage();
-    storage.kick[0] = { steps: Array(NUM_STEPS).fill({ note: 'C2', velocity: 1 }) };
+    storage.kick[0] = { steps: Array<{ note: string; velocity: number }>(NUM_STEPS).fill({ note: 'C2', velocity: 1 }) };
     const doc = migrateSavedSongSession(2, undefined, storage);
     expect(doc.schemaVersion).toBe(1);
     expect(doc.columns.kick.clips[0].empty).toBe(false);

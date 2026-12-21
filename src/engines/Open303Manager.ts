@@ -39,7 +39,6 @@ export class Open303Manager {
     private bass2: Open303Oscillator | null = null;
     private lead303: Open303Oscillator | null = null;
     private audioContext: AudioContext | null = null;
-    private workletUrl: string | undefined;
 
     /** Strip handles resolved from the compiled patch by `attachToGraph`. */
     private strips: Partial<Record<Open303VoiceId, Open303Strip>> = {};
@@ -60,7 +59,6 @@ export class Open303Manager {
         config?: Open303Config
     ): Promise<boolean> {
         this.audioContext = audioContext;
-        this.workletUrl = workletUrl;
 
         try {
             // Initialize bass1, bass2 and lead303 in parallel — the browser dedupes

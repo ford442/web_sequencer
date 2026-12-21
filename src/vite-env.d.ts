@@ -8,7 +8,7 @@ declare module '*.wasm?init' {
 }
 
 declare module '*.wasm' {
-  const value: any;
+  const value: unknown;
   export default value;
 }
 

@@ -17,6 +17,8 @@
 
 import { OPENRB338_REQUIRED_EXPORTS } from '../audio-worklets/openrb338';
 import { loadOpenrb338Module, missingOpenrbExports, type OpenrbModuleResult } from '../audio/openrb/openrbModule';
+import { typedPort } from '../shared/rt/workletPort';
+import type { Open303InMessage } from '../shared/rt/open303Protocol';
 
 /** `init-openrb338` payload. */
 export interface Openrb338InitData {
@@ -69,7 +71,7 @@ export class Openrb338ModuleLink {
         void this.loading.then((data) => {
             if (current() !== port) return;
             if (this.postedTo !== port) {
-                port.postMessage({ type: 'init-openrb338', data });
+                typedPort<never, Open303InMessage>(port).postMessage({ type: 'init-openrb338', data });
                 this.postedTo = port;
             }
             const run = this.next;

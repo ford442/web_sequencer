@@ -98,7 +98,7 @@ export class InternalClockAdapter implements TransportClock {
         outputChannelCount: [1],
       });
 
-      node.port.onmessage = (e: MessageEvent) => {
+      node.port.onmessage = (e: MessageEvent<{ type?: unknown } | null>) => {
         // A node we fell back from may still have a step in flight; the main-thread timer owns the clock now.
         if (this.clockNode !== node) return;
         if (e.data?.type === 'step') {

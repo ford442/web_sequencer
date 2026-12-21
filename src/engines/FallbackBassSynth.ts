@@ -217,7 +217,7 @@ export class FallbackBassSynth {
         const stopTime = time + 0.1;
         try {
             osc.stop(stopTime);
-        } catch (e) {
+        } catch {
             // Ignore if already stopped
         }
         
@@ -226,7 +226,7 @@ export class FallbackBassSynth {
             try {
                 osc.disconnect();
                 envGain?.disconnect();
-            } catch (e) {
+            } catch {
                 // Ignore cleanup errors
             }
         }, 200);

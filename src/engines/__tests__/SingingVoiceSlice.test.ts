@@ -3,8 +3,8 @@ import { SingingVoice } from '../SingingVoice';
 
 describe('SingingVoice - Slice & Granular Features', () => {
     let voice: SingingVoice;
-    let mockContext: any;
-    let mockWorkletNode: any;
+    let mockContext: Record<string, unknown>;
+    let mockWorkletNode: { parameters: Map<string, { setValueAtTime: ReturnType<typeof vi.fn> }>; connect: ReturnType<typeof vi.fn> };
 
     beforeEach(() => {
         mockContext = {
@@ -46,11 +46,11 @@ describe('SingingVoice - Slice & Granular Features', () => {
 
     it('sets grainPitchQuantize correctly', () => {
         voice.setGrainPitchQuantize(7.0);
-        expect(mockWorkletNode.parameters.get('grainPitchQuantize').setValueAtTime).toHaveBeenCalledWith(7.0, 0);
+        expect(mockWorkletNode.parameters.get('grainPitchQuantize')!.setValueAtTime).toHaveBeenCalledWith(7.0, 0);
     });
 
     it('sets granularPitchShift correctly', () => {
         voice.setGranularPitchShift(-12.0);
-        expect(mockWorkletNode.parameters.get('granularPitchShift').setValueAtTime).toHaveBeenCalledWith(-12.0, 0);
+        expect(mockWorkletNode.parameters.get('granularPitchShift')!.setValueAtTime).toHaveBeenCalledWith(-12.0, 0);
     });
 });
