@@ -24,11 +24,10 @@ import {
     type OfflineGraphRenderResult,
 } from '@/audio/offline/compileOfflineGraph';
 
+import type { TrackFreezerWasmExports } from '../shared/rt/assemblyScriptExports';
 // WASM Module Loader
-interface WasmExports {
+interface WasmExports extends TrackFreezerWasmExports {
     memory: WebAssembly.Memory;
-    findLoopPoints: (bufferPtr: number, length: number, minLoopLength: number) => bigint;
-    mixToMono: (leftPtr: number, rightPtr: number, outputPtr: number, length: number) => void;
     __new: (size: number, classId: number) => number;
     __pin: (ptr: number) => number;
     __unpin: (ptr: number) => void;

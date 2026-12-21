@@ -16,6 +16,11 @@ import {
     filterSettingsChanged,
     type WamFilterSettings,
 } from './wamFilter';
+import {
+    RUST_OSC_FILTER_EXPORTS,
+    type RustOscFilterExports,
+    type RustOscKernelExports,
+} from '../shared/rt/rustOscExports';
 
 export { clampFilterTypeId, filterSettingsChanged };
 
@@ -30,31 +35,20 @@ export type RustFilterType = 'lp' | 'bp' | 'hp';
 /** Kernel response ids (`FILTER_*` in rust-audio/src/lib.rs) — the same numbering as the AS kernel. */
 export const RUST_FILTER_TYPE_ID: Record<RustFilterType, number> = { lp: 0, bp: 1, hp: 2 };
 
-/** The `rustOsc.requiredFilter` exports of emscripten/wasm_export_manifest.json, plus what the worklet needs of the oscillator half. */
-export interface RustFilterExports {
+/**
+ * The `rustOsc.requiredFilter` exports of emscripten/wasm_export_manifest.json, plus what
+ * the worklet needs of the oscillator half (module identity, capacity, the SIMD flag
+ * reported in `ready`). Signatures are generated from rust-audio/src/lib.rs, where
+ * `rflt_process` is the shipped f64x2 path and `rflt_process_scalar` its parity reference.
+ */
+export interface RustFilterExports
+    extends RustOscFilterExports,
+        Pick<RustOscKernelExports, 'rosc_abi_version' | 'rosc_max_frames' | 'rosc_init' | 'rosc_simd'> {
     memory: WebAssembly.Memory;
-    rosc_abi_version(): number;
-    rosc_max_frames(): number;
-    rosc_init(sampleRate: number): number;
-    /** 1 when the module's filter (and oscillator) run the v128 path: reported in `ready`. */
-    rosc_simd(): number;
-    rflt_buf_ptr(): number;
-    rflt_configure(sampleRate: number, cutoff: number, resonance: number, type: number): number;
-    rflt_reset(): void;
-    /** The shipped path: four samples at a time in f64x2 lanes, then a scalar tail. */
-    rflt_process(frames: number): number;
-    /** Same contract and result bits as `rflt_process`, scalar code: the parity reference (tests only). */
-    rflt_process_scalar(frames: number): number;
 }
 
 /** `rustOsc.requiredFilter` in emscripten/wasm_export_manifest.json. */
-export const RUST_FILTER_REQUIRED_EXPORTS = [
-    'rflt_buf_ptr',
-    'rflt_configure',
-    'rflt_reset',
-    'rflt_process',
-    'rflt_process_scalar',
-] as const satisfies readonly (keyof RustFilterExports)[];
+export const RUST_FILTER_REQUIRED_EXPORTS = RUST_OSC_FILTER_EXPORTS;
 
 /** Exports the worklet calls besides the filter's own (module identity + capacity). */
 const RUST_FILTER_SHARED_EXPORTS = ['rosc_abi_version', 'rosc_max_frames', 'rosc_init', 'rosc_simd'] as const;

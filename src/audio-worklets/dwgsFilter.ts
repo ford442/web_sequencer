@@ -23,6 +23,11 @@ import {
     filterSettingsChanged,
     type WamFilterSettings,
 } from './wamFilter';
+import {
+    DWGS_OSC_FILTER_EXPORTS,
+    type DwgsOscFilterExports,
+    type DwgsOscKernelExports,
+} from '../shared/rt/dwgsOscExports';
 
 export { clampFilterTypeId, filterSettingsChanged };
 
@@ -37,24 +42,19 @@ export type DwgsFilterType = 'lp' | 'bp' | 'hp';
 /** Kernel response ids (`FILTER_*` in dwgs-audio/src/lib.rs) — the same numbering as the other kernels. */
 export const DWGS_FILTER_TYPE_ID: Record<DwgsFilterType, number> = { lp: 0, bp: 1, hp: 2 };
 
-/** The `dwgsOsc.requiredFilter` exports of emscripten/wasm_export_manifest.json, plus what the worklet needs of the oscillator half. */
-export interface DwgsFilterExports {
+/**
+ * The `dwgsOsc.requiredFilter` exports of emscripten/wasm_export_manifest.json, plus what
+ * the worklet needs of the oscillator half (module identity + capacity). Signatures are
+ * generated from dwgs-audio/src/lib.rs.
+ */
+export interface DwgsFilterExports
+    extends DwgsOscFilterExports,
+        Pick<DwgsOscKernelExports, 'dwgs_abi_version' | 'dwgs_max_frames'> {
     memory: WebAssembly.Memory;
-    dwgs_abi_version(): number;
-    dwgs_max_frames(): number;
-    dflt_buf_ptr(): number;
-    dflt_configure(sampleRate: number, cutoff: number, resonance: number, type: number): number;
-    dflt_reset(): void;
-    dflt_process(frames: number): number;
 }
 
 /** `dwgsOsc.requiredFilter` in emscripten/wasm_export_manifest.json. */
-export const DWGS_FILTER_REQUIRED_EXPORTS = [
-    'dflt_buf_ptr',
-    'dflt_configure',
-    'dflt_reset',
-    'dflt_process',
-] as const satisfies readonly (keyof DwgsFilterExports)[];
+export const DWGS_FILTER_REQUIRED_EXPORTS = DWGS_OSC_FILTER_EXPORTS;
 
 /** Exports the worklet calls besides the filter's own (module identity + capacity). */
 const DWGS_FILTER_SHARED_EXPORTS = ['dwgs_abi_version', 'dwgs_max_frames'] as const;

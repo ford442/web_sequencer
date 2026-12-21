@@ -20,6 +20,11 @@ import {
     distortionSettingsChanged,
     type WamDistortionSettings,
 } from './wamDistortion';
+import {
+    RUST_OSC_DISTORTION_EXPORTS,
+    type RustOscDistortionExports,
+    type RustOscKernelExports,
+} from '../shared/rt/rustOscExports';
 
 export { distortionSettingsChanged };
 
@@ -28,31 +33,20 @@ export const RUST_DISTORTION_PROCESSOR = 'rust-distortion-processor';
 /** The module's ABI version: the distortion shares `rust_osc.wasm` with the oscillator (tools/check_rust_osc_module.mjs). */
 export const RUST_DISTORTION_ABI_VERSION = 4;
 
-/** The `rustOsc.requiredDistortion` exports of emscripten/wasm_export_manifest.json, plus what the worklet needs of the oscillator half. */
-export interface RustDistortionExports {
+/**
+ * The `rustOsc.requiredDistortion` exports of emscripten/wasm_export_manifest.json, plus what
+ * the worklet needs of the oscillator half (module identity, capacity, the SIMD flag
+ * reported in `ready`). Signatures are generated from rust-audio/src/lib.rs, where
+ * `rdst_process` is the shipped f32x4 path and `rdst_process_scalar` its parity reference.
+ */
+export interface RustDistortionExports
+    extends RustOscDistortionExports,
+        Pick<RustOscKernelExports, 'rosc_abi_version' | 'rosc_max_frames' | 'rosc_simd'> {
     memory: WebAssembly.Memory;
-    rosc_abi_version(): number;
-    rosc_max_frames(): number;
-    /** 1 when the module's distortion (and oscillator, filter) run the v128 path: reported in `ready`. */
-    rosc_simd(): number;
-    rdst_buf_ptr(): number;
-    /** 1 on success; 0 (keeping the last knobs) for a non-finite argument. Both are clamped to 0-1. */
-    rdst_configure(drive: number, mix: number): number;
-    rdst_reset(): void;
-    /** The shipped path: four samples at a time in f32x4 lanes, then a scalar tail. */
-    rdst_process(frames: number): number;
-    /** Same contract and result bits as `rdst_process`, scalar code: the parity reference (tests only). */
-    rdst_process_scalar(frames: number): number;
 }
 
 /** `rustOsc.requiredDistortion` in emscripten/wasm_export_manifest.json. */
-export const RUST_DISTORTION_REQUIRED_EXPORTS = [
-    'rdst_buf_ptr',
-    'rdst_configure',
-    'rdst_reset',
-    'rdst_process',
-    'rdst_process_scalar',
-] as const satisfies readonly (keyof RustDistortionExports)[];
+export const RUST_DISTORTION_REQUIRED_EXPORTS = RUST_OSC_DISTORTION_EXPORTS;
 
 /** Exports the worklet calls besides the distortion's own (module identity + capacity). */
 const RUST_DISTORTION_SHARED_EXPORTS = ['rosc_abi_version', 'rosc_max_frames', 'rosc_simd'] as const;

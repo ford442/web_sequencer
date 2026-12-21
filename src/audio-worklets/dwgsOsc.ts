@@ -9,6 +9,8 @@
  * main-thread data, `src/engines/dwgsWaves.ts`; the worklet only needs ids.
  */
 
+import { DWGS_OSC_KERNEL_EXPORTS, type DwgsOscKernelExports } from '../shared/rt/dwgsOscExports';
+
 export { gateOpenAt, gateRunEnd } from './rustOsc';
 
 export const DWGS_OSC_PROCESSOR = 'dwgs-osc-processor';
@@ -19,29 +21,15 @@ export const DWGS_OSC_ABI_VERSION = 3;
 /** Must equal `WAVE_COUNT` in dwgs-audio/src/lib.rs and `DWGS_WAVES.length`. */
 export const DWGS_OSC_WAVE_COUNT = 17;
 
-/** The `dwgsOsc.required` exports of emscripten/wasm_export_manifest.json. */
-export interface DwgsOscExports {
+/**
+ * The `dwgsOsc.required` exports of emscripten/wasm_export_manifest.json: the
+ * signatures are generated from dwgs-audio/src/lib.rs (`pnpm run gen:native-types`).
+ */
+export interface DwgsOscExports extends DwgsOscKernelExports {
     memory: WebAssembly.Memory;
-    dwgs_abi_version(): number;
-    dwgs_max_frames(): number;
-    dwgs_wave_count(): number;
-    dwgs_freq_ptr(): number;
-    dwgs_out_ptr(): number;
-    dwgs_init(sampleRate: number): number;
-    dwgs_reset(phase: number): void;
-    dwgs_render(wave: number, frames: number, perSampleFreq: number): number;
 }
 
-export const DWGS_OSC_REQUIRED_EXPORTS = [
-    'dwgs_abi_version',
-    'dwgs_max_frames',
-    'dwgs_wave_count',
-    'dwgs_freq_ptr',
-    'dwgs_out_ptr',
-    'dwgs_init',
-    'dwgs_reset',
-    'dwgs_render',
-] as const satisfies readonly (keyof DwgsOscExports)[];
+export const DWGS_OSC_REQUIRED_EXPORTS = DWGS_OSC_KERNEL_EXPORTS;
 
 /** AudioParams of the node (`parameterDescriptors`). */
 export const DWGS_OSC_PARAMS = {

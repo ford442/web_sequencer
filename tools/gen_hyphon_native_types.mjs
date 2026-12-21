@@ -15,6 +15,13 @@
  *   src/shared/rt/mixBusExports.ts         mix_bus.wasm's exports, listed and typed
  *   src/shared/rt/cppOscExports.ts         cpp_osc.wasm's cosc_* exports, listed and
  *                                          typed (the cpp-* oscillator, #1665)
+ *   src/shared/rt/rustOscExports.ts        rust_osc.wasm's rosc_* / rflt_* / rdst_* exports,
+ *                                          from the `extern "C"` fns of rust-audio/src/lib.rs
+ *   src/shared/rt/dwgsOscExports.ts        dwgs_osc.wasm's dwgs_* / dflt_* / ddst_* exports,
+ *                                          from dwgs-audio/src/lib.rs
+ *   src/shared/rt/assemblyScriptExports.ts the AssemblyScript modules' exports (oscillators,
+ *                                          wamFilter, trackFreezer, fft, audioExport, xmExport),
+ *                                          from the `export function`s of assembly/<name>.ts
  *
  * --check also fails when TypeScript / tool code calls a native export that no
  * section of the manifest declares (unknownExportCallers below).
@@ -23,12 +30,15 @@
  *   emscripten/core/event_schema.json      the record layout, its types and the
  *                                           ring header (#1497 P2)
  *   emscripten/wasm_export_manifest.json   which names exist, per module (required /
- *                                           optional; `rubberband`, `mixBus`, `cppOsc` sections)
+ *                                           optional; `rubberband`, `mixBus`, `cppOsc`,
+ *                                           `rustOsc`, `dwgsOsc` sections)
  *   emscripten/*_wrapper.cpp                their EMSCRIPTEN_KEEPALIVE prototypes,
  *                                           and the engine-private event enums
  *   emscripten/rubberband_fx.cpp,           the rubberband.wasm / mix_bus.wasm /
  *   emscripten/mix_bus.cpp,                 cpp_osc.wasm prototypes
  *   emscripten/cpp_osc.cpp
+ *   rust-audio/src/lib.rs,                  the `#[no_mangle] pub extern "C" fn` signatures of the
+ *   dwgs-audio/src/lib.rs                   two Rust cdylibs
  *   emscripten/core/voice_exports.h         the HYPHON_EXPORT_VOICE signatures,
  *                                           expanded for every engine that uses it
  *
@@ -48,6 +58,9 @@ export const EVENT_LAYOUT_H = 'emscripten/core/event_layout.h';
 export const RUBBERBAND_EXPORTS_OUTPUT = 'src/shared/rt/rubberbandExports.ts';
 export const MIX_BUS_EXPORTS_OUTPUT = 'src/shared/rt/mixBusExports.ts';
 export const CPP_OSC_EXPORTS_OUTPUT = 'src/shared/rt/cppOscExports.ts';
+export const RUST_OSC_EXPORTS_OUTPUT = 'src/shared/rt/rustOscExports.ts';
+export const DWGS_OSC_EXPORTS_OUTPUT = 'src/shared/rt/dwgsOscExports.ts';
+export const ASSEMBLYSCRIPT_EXPORTS_OUTPUT = 'src/shared/rt/assemblyScriptExports.ts';
 
 const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
@@ -802,6 +815,186 @@ export function generateCppOscExports() {
   ].join('\n');
 }
 
+// ── rustOscExports.ts / dwgsOscExports.ts ────────────────────────────────────
+
+const RUST_NUMERIC = new Set(['u8', 'i8', 'u16', 'i16', 'u32', 'i32', 'u64', 'i64', 'usize', 'isize', 'f32', 'f64', 'bool']);
+
+/** A Rust `extern "C"` type as the TS type the wasm export takes / returns. */
+function rustTsType(rustType, fnName, ptrAlias) {
+  const t = rustType.replace(/\s+/g, ' ').trim();
+  if (t === '') return 'void';
+  if (/^\*(?:mut|const) /.test(t)) return ptrAlias;
+  if (RUST_NUMERIC.has(t)) {
+    // wasm64 / i64 params would be BigInt at the JS boundary; the modules are wasm32 with 32-bit ints.
+    if (t === 'u64' || t === 'i64') throw new Error(`${fnName}: ${t} crosses the JS boundary as BigInt`);
+    return 'number';
+  }
+  throw new Error(`no TS type for Rust type "${t}" (${fnName})`);
+}
+
+/** `#[no_mangle] pub extern "C" fn name(a: T, ..) -> R {` → Map name → { params, ret }. */
+function parseRustExports(text) {
+  const out = new Map();
+  const re = /#\[no_mangle\]\s*pub\s+extern\s+"C"\s+fn\s+(\w+)\s*\(([^)]*)\)\s*(?:->\s*([^{]+?))?\s*\{/g;
+  for (const m of text.matchAll(re)) {
+    const params = m[2].trim() === ''
+      ? []
+      : m[2].split(',').map((p) => p.trim()).filter(Boolean).map((p) => {
+          const pm = p.match(/^(\w+)\s*:\s*(.+)$/s);
+          if (!pm) throw new Error(`cannot parse Rust parameter "${p}" of ${m[1]}`);
+          return { name: pm[1], type: pm[2] };
+        });
+    out.set(m[1], { params, ret: m[3] ?? '' });
+  }
+  return out;
+}
+
+const camel = (s) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
+
+function rustSignatureLines(names, protos, ptrAlias, source) {
+  return names.map((name) => {
+    const proto = protos.get(name);
+    if (!proto) throw new Error(`${name} is in the manifest but has no #[no_mangle] extern "C" fn in ${source}`);
+    const params = proto.params.map((p) => `${camel(p.name)}: ${rustTsType(p.type, name, ptrAlias)}`).join(', ');
+    return `  ${name}(${params}): ${rustTsType(proto.ret, name, ptrAlias)};`;
+  });
+}
+
+/**
+ * One Rust cdylib: the oscillator, filter and distortion halves each get an
+ * interface, so a worklet that binds only one half (src/audio-worklets/rustFilter.ts)
+ * extends just that and `memory`, and `required` lists stay one source: the manifest.
+ */
+function generateRustModuleExports({ section, source, wasm, Name, CONST, ptr, halves }) {
+  const manifest = JSON.parse(read('emscripten/wasm_export_manifest.json'))[section];
+  const protos = parseRustExports(read(source));
+  const all = halves.flatMap((h) => manifest[h.key]);
+  const listed = new Set(all);
+  const extra = [...protos.keys()].filter((n) => !listed.has(n));
+  if (extra.length) {
+    throw new Error(`${source} exports ${extra.join(', ')}, which the \`${section}\` section of emscripten/wasm_export_manifest.json does not list`);
+  }
+  return [
+    '// GENERATED by tools/gen_hyphon_native_types.mjs — do not edit.',
+    `// Source: the \`${section}\` section of emscripten/wasm_export_manifest.json and the`,
+    `// \`#[no_mangle] pub extern "C"\` fns in ${source}.`,
+    '// Regenerate: pnpm run gen:native-types',
+    '',
+    `/** Byte address in ${wasm} linear memory (wasm32). */`,
+    `export type ${ptr} = number;`,
+    '',
+    ...constList(`${CONST}_EXPORTS`, `Every ${wasm} export besides \`memory\` (the \`${section}\` manifest section).`, all),
+    ...halves.flatMap((h) => ['', ...constList(`${CONST}_${h.suffix}_EXPORTS`, h.doc, manifest[h.key])]),
+    ...halves.flatMap((h) => [
+      '',
+      `/** ${h.doc} */`,
+      `export interface ${Name}${h.iface}Exports {`,
+      ...rustSignatureLines(manifest[h.key], protos, ptr, source),
+      '}',
+    ]),
+    '',
+    `/** All of ${wasm}'s instance exports besides \`memory\`. */`,
+    `export interface ${Name}ModuleExports extends ${halves.map((h) => `${Name}${h.iface}Exports`).join(', ')} {}`,
+    '',
+  ].join('\n');
+}
+
+export function generateRustOscExports() {
+  return generateRustModuleExports({
+    section: 'rustOsc', source: 'rust-audio/src/lib.rs', wasm: 'rust_osc.wasm', Name: 'RustOsc', CONST: 'RUST_OSC', ptr: 'RustOscPtr',
+    halves: [
+      { key: 'required', suffix: 'KERNEL', iface: 'Kernel', doc: 'The oscillator (`rosc_*`).' },
+      { key: 'requiredFilter', suffix: 'FILTER', iface: 'Filter', doc: 'The streaming filter (`rflt_*`, #1672).' },
+      { key: 'requiredDistortion', suffix: 'DISTORTION', iface: 'Distortion', doc: 'The streaming distortion (`rdst_*`, #1663).' },
+    ],
+  });
+}
+
+export function generateDwgsOscExports() {
+  return generateRustModuleExports({
+    section: 'dwgsOsc', source: 'dwgs-audio/src/lib.rs', wasm: 'dwgs_osc.wasm', Name: 'DwgsOsc', CONST: 'DWGS_OSC', ptr: 'DwgsOscPtr',
+    halves: [
+      { key: 'required', suffix: 'KERNEL', iface: 'Kernel', doc: 'The oscillator (`dwgs_*`).' },
+      { key: 'requiredFilter', suffix: 'FILTER', iface: 'Filter', doc: 'The streaming filter (`dflt_*`, #1674).' },
+      { key: 'requiredDistortion', suffix: 'DISTORTION', iface: 'Distortion', doc: 'The streaming distortion (`ddst_*`, #1663).' },
+    ],
+  });
+}
+
+// ── assemblyScriptExports.ts ─────────────────────────────────────────────────
+
+/**
+ * The `asc` entry files (package.json `build:wasm:*`): file under assembly/, the
+ * interface it becomes, and the constant listing its names. Every `export function`
+ * of the entry file is a wasm export; the AS runtime exports (`__new`, `__pin`, ...)
+ * are added by `--exportRuntime` and stay with the consumer that uses them.
+ */
+const ASSEMBLYSCRIPT_MODULES = [
+  { file: 'oscillators', wasm: 'oscillators.wasm', iface: 'OscillatorsWasmExports', list: 'OSCILLATORS_WASM_EXPORTS' },
+  { file: 'wamFilter', wasm: 'wamFilter.wasm', iface: 'WamFilterWasmExports', list: 'WAM_FILTER_WASM_EXPORTS' },
+  { file: 'trackFreezer', wasm: 'trackFreezer.wasm', iface: 'TrackFreezerWasmExports', list: 'TRACK_FREEZER_WASM_EXPORTS' },
+  { file: 'fft', wasm: 'fft.wasm', iface: 'FftWasmExports', list: 'FFT_WASM_EXPORTS' },
+  { file: 'audioExport', wasm: 'audioExport.wasm', iface: 'AudioExportWasmExports', list: 'AUDIO_EXPORT_WASM_EXPORTS' },
+  { file: 'xmExport', wasm: 'xmExport.wasm', iface: 'XmExportWasmExports', list: 'XM_EXPORT_WASM_EXPORTS' },
+];
+
+/** An AssemblyScript type as the JS value the wasm export takes / returns. */
+function asTsType(asType, fnName) {
+  const t = asType.trim();
+  if (t === 'void') return 'void';
+  if (t === 'usize' || t === 'isize') return 'AsPtr';
+  if (t === 'u64' || t === 'i64') return 'bigint';
+  if (t === 'bool') return 'boolean';
+  if (/^(?:[iu](?:8|16|32)|f32|f64)$/.test(t)) return 'number';
+  throw new Error(`no TS type for AssemblyScript type "${t}" (${fnName})`);
+}
+
+/** `export function name(a: T, b: U = 0): R {` → [{ name, params: [{ name, type, optional }], ret }]. */
+function parseAssemblyScriptExports(text) {
+  const out = [];
+  const re = /^export function (\w+)\s*\(([^)]*)\)\s*:\s*(\w+)\s*\{/gm;
+  for (const m of text.matchAll(re)) {
+    const params = m[2].split(',').map((p) => p.trim()).filter(Boolean).map((p) => {
+      const pm = p.match(/^(\w+)\s*:\s*(\w+)\s*(=.*)?$/s);
+      if (!pm) throw new Error(`cannot parse AssemblyScript parameter "${p}" of ${m[1]}`);
+      return { name: pm[1], type: pm[2], optional: Boolean(pm[3]) };
+    });
+    out.push({ name: m[1], params, ret: m[3] });
+  }
+  return out;
+}
+
+export function generateAssemblyScriptExports() {
+  const blocks = ASSEMBLYSCRIPT_MODULES.flatMap((mod) => {
+    const source = `assembly/${mod.file}.ts`;
+    const fns = parseAssemblyScriptExports(read(source));
+    if (fns.length === 0) throw new Error(`${source} has no \`export function\``);
+    return [
+      '',
+      ...constList(mod.list, `${mod.wasm} exports besides \`memory\` and the AssemblyScript runtime (${source}).`, fns.map((f) => f.name)),
+      '',
+      `/** ${mod.wasm} instance exports besides \`memory\` and the AssemblyScript runtime (${source}). */`,
+      `export interface ${mod.iface} {`,
+      ...fns.map((f) => {
+        const params = f.params.map((p) => `${camel(p.name)}${p.optional ? '?' : ''}: ${asTsType(p.type, f.name)}`).join(', ');
+        return `  ${f.name}(${params}): ${asTsType(f.ret, f.name)};`;
+      }),
+      '}',
+    ];
+  });
+  return [
+    '// GENERATED by tools/gen_hyphon_native_types.mjs — do not edit.',
+    '// Source: the `export function`s of the `asc` entry files assembly/{oscillators,wamFilter,',
+    '// trackFreezer,fft,audioExport,xmExport}.ts (package.json `build:wasm:*`).',
+    '// Regenerate: pnpm run gen:native-types',
+    '',
+    '/** Byte address in the module\'s linear memory (AssemblyScript `usize`, wasm32). */',
+    'export type AsPtr = number;',
+    ...blocks,
+    '',
+  ].join('\n');
+}
+
 // ── callers of undeclared exports ─────────────────────────────────────────────
 
 /**
@@ -830,7 +1023,7 @@ function walkCallers(rel, out) {
 /**
  * Names a native export could have, per module: the voice prefixes and the
  * hyphon_stack_* debug probe for hyphon_native, rb_ for rubberband, mix_bus_ for mix_bus,
- * cosc_ for cpp_osc.
+ * cosc_ for cpp_osc, rosc_/rflt_/rdst_ for rust_osc, dwgs_/dflt_/ddst_ for dwgs_osc.
  */
 function exportNamespaces(manifest) {
   const voices = voicePrefixes(wrapperSources());
@@ -842,7 +1035,9 @@ function exportNamespaces(manifest) {
     { module: 'hyphon_native', prefix: new RegExp(`^(?:${voices.join('|')}|hyphon_stack)_`), known: hyphon },
     { module: 'rubberband', prefix: /^rb_/, known: new Set(manifest.rubberband.required) },
     { module: 'mix_bus', prefix: /^mix_bus_/, known: new Set(manifest.mixBus.required) },
-    { module: 'cpp_osc', prefix: /^cosc_/, known: new Set(manifest.cppOsc.required) },
+    { module: 'cpp-osc', prefix: /^cosc_/, known: new Set(manifest.cppOsc.required) },
+    { module: 'rust-osc', prefix: /^(?:rosc|rflt|rdst)_/, known: new Set(Object.entries(manifest.rustOsc).filter(([k]) => k.startsWith('required')).flatMap(([, v]) => v)) },
+    { module: 'dwgs-osc', prefix: /^(?:dwgs|dflt|ddst)_/, known: new Set(Object.entries(manifest.dwgsOsc).filter(([k]) => k.startsWith('required')).flatMap(([, v]) => v)) },
   ];
 }
 
@@ -855,7 +1050,7 @@ function exportNamespaces(manifest) {
 export function unknownExportCallers({ files = CALLER_ROOTS.flatMap((r) => walkCallers(r, [])) } = {}) {
   const manifest = JSON.parse(read('emscripten/wasm_export_manifest.json'));
   const spaces = exportNamespaces(manifest);
-  const generated = new Set([EXPORTS_OUTPUT, RUBBERBAND_EXPORTS_OUTPUT, MIX_BUS_EXPORTS_OUTPUT, CPP_OSC_EXPORTS_OUTPUT]);
+  const generated = new Set([EXPORTS_OUTPUT, RUBBERBAND_EXPORTS_OUTPUT, MIX_BUS_EXPORTS_OUTPUT, CPP_OSC_EXPORTS_OUTPUT, RUST_OSC_EXPORTS_OUTPUT, DWGS_OSC_EXPORTS_OUTPUT, ASSEMBLYSCRIPT_EXPORTS_OUTPUT]);
   // A name ends in a letter or digit: 'rb_fx_' is a prefix in a string, not a call.
   const re = /\._?([a-z][a-z0-9]*_[a-z0-9_]*[a-z0-9])\s*\(|['"]_?([a-z][a-z0-9]*_[a-z0-9_]*[a-z0-9])['"]/g;
   const found = [];
@@ -884,6 +1079,9 @@ export function generatedFiles() {
     { rel: RUBBERBAND_EXPORTS_OUTPUT, text: generateRubberbandExports() },
     { rel: MIX_BUS_EXPORTS_OUTPUT, text: generateMixBusExports() },
     { rel: CPP_OSC_EXPORTS_OUTPUT, text: generateCppOscExports() },
+    { rel: RUST_OSC_EXPORTS_OUTPUT, text: generateRustOscExports() },
+    { rel: DWGS_OSC_EXPORTS_OUTPUT, text: generateDwgsOscExports() },
+    { rel: ASSEMBLYSCRIPT_EXPORTS_OUTPUT, text: generateAssemblyScriptExports() },
   ];
 }
 

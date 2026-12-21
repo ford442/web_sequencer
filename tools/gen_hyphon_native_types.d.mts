@@ -5,6 +5,9 @@ export const EVENT_LAYOUT_H: string;
 export const RUBBERBAND_EXPORTS_OUTPUT: string;
 export const MIX_BUS_EXPORTS_OUTPUT: string;
 export const CPP_OSC_EXPORTS_OUTPUT: string;
+export const RUST_OSC_EXPORTS_OUTPUT: string;
+export const DWGS_OSC_EXPORTS_OUTPUT: string;
+export const ASSEMBLYSCRIPT_EXPORTS_OUTPUT: string;
 
 export interface EventSchemaField {
   name: string;
@@ -58,4 +61,7 @@ export function staleGeneratedFiles(): string[];
 export function generateRubberbandExports(): string;
 export function generateMixBusExports(): string;
 export function generateCppOscExports(): string;
+export function generateRustOscExports(): string;
+export function generateDwgsOscExports(): string;
+export function generateAssemblyScriptExports(): string;
 export function unknownExportCallers(options?: { files?: string[] }): Array<{ file: string; line: number; name: string; module: string }>;

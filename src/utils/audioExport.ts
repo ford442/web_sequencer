@@ -7,19 +7,13 @@
 import initAudioExport from '../wasm/audioExport.wasm?init';
 import { engineTelemetry } from '@/utils/engineTelemetry';
 import { resampleAudioBuffer } from './resampleAudioBuffer';
+import type { AudioExportWasmExports } from '../shared/rt/assemblyScriptExports';
 
 export { resampleAudioBuffer } from './resampleAudioBuffer';
 
 // WASM Module Loader
-interface WasmExports {
+interface WasmExports extends AudioExportWasmExports {
     memory: WebAssembly.Memory;
-    floatToInt16: (inputPtr: number, outputPtr: number, length: number) => void;
-    interleaveChannels: (
-        channelPtrsPtr: number,
-        numChannels: number,
-        outputPtr: number,
-        frameCount: number
-    ) => void;
     __new: (size: number, classId: number) => number;
     __pin: (ptr: number) => number;
     __unpin: (ptr: number) => void;
