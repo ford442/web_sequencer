@@ -7,11 +7,11 @@ describe('MelodicStep', () => {
     const onToggle = vi.fn();
     const onEditLength = vi.fn();
 
-    if (!(Element.prototype as any).setPointerCapture) {
-      (Element.prototype as any).setPointerCapture = vi.fn();
+    if (!Element.prototype.setPointerCapture) {
+      Element.prototype.setPointerCapture = vi.fn();
     }
-    if (!(Element.prototype as any).releasePointerCapture) {
-      (Element.prototype as any).releasePointerCapture = vi.fn();
+    if (!Element.prototype.releasePointerCapture) {
+      Element.prototype.releasePointerCapture = vi.fn();
     }
 
     render(

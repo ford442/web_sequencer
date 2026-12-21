@@ -8,6 +8,8 @@ import type { SamplerPanelProps } from './types';
 import { DEFAULT_BANK_PARAMS } from './types';
 import { MODES } from './SamplerModeSelector';
 import { noteBankStretchProfile } from '../../utils/workletPerfBridge';
+import { typedPort } from '../../shared/rt/workletPort';
+import type { RubberBandInMessage } from '../../shared/rt/rubberbandProtocol';
 
 type PanelProps = Pick<SamplerPanelProps,
   | 'params' | 'onChange' | 'onLoadSample' | 'audioEngine' | 'activeBankIdx'
@@ -107,9 +109,9 @@ export function useSamplerPanelState({
           const node = voice.getSourceNode();
           if (node && 'port' in node) {
             noteBankStretchProfile(node, String(value));
-            node.port.postMessage({
+            typedPort<never, RubberBandInMessage>(node.port).postMessage({
               type: 'setStretchProfile',
-              data: { profile: value },
+              data: { profile: value as string }, // stretchProfile is always a profile name (SamplerBankParams)
             });
           }
           break;
@@ -117,7 +119,7 @@ export function useSamplerPanelState({
         case 'lockToSequencer': {
           const node2 = voice.getSourceNode();
           if (node2 && 'port' in node2) {
-            node2.port.postMessage({
+            typedPort<never, RubberBandInMessage>(node2.port).postMessage({
               type: 'setAutoFollow',
               enabled: value as boolean,
             });

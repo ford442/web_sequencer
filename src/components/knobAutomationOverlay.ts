@@ -23,8 +23,6 @@ export function drawKnobAutomationOverlay(
   const cy = height / 2;
   const bodyRadius = Math.min(width, height) / 2;
   const arcRadius = bodyRadius * material.geometry.arcRadius;
-  const sweepStart = wgslAngleToCanvas(material.geometry.sweepStartAngle);
-  const sweepTotal = material.geometry.sweepTotal;
 
   if (overlay.showCurve && overlay.curveSamples && overlay.curveSamples.length >= 2) {
     ctx.save();

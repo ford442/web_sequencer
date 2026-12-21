@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Arrangement, AudioClip } from '@/types';

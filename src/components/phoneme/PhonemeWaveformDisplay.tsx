@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, memo } from 'react';
+import { useRef, useEffect, memo } from 'react';
 import type { PhonemeData } from '../../types';
 import { getPhonemeColor } from '../../constants/phonemes';
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback, memo } from "react";
+import React, { useMemo, useCallback } from "react";
 import { useAppStateSlice } from "../../contexts/AppStateContext";
 import { useUIModalsStore } from "@/stores/uiModalsStore";
 import { HardwareModule, type KnobConfig } from "../HardwareModule";

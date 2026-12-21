@@ -83,13 +83,11 @@ export const HardwareModule = memo(
         onRecordToggle,
         children,
         titleBadge,
-        is3D = false,
         onMidiTouch,
         onMidiLearnStart,
         isMidiMapped,
         isMidiActive,
         automationTarget,
-        patternIndex = 0,
         onAutomationNudge,
         onAutomationPunchIn,
         onAutomationLaneAction,
@@ -112,8 +110,7 @@ export const HardwareModule = memo(
         }, []);
 
         const {
-            containerRef, dragHudRef, sliderRefs, handleRegisterRef, setKnobCanvasRef,
-            getCanvasValueAt, getAutomationOverlayAt,
+            containerRef, dragHudRef, handleRegisterRef, setKnobCanvasRef,
         } = useHardwareModuleKnobRack({
             controls,
             onParamChange,

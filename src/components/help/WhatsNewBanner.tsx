@@ -1,4 +1,4 @@
-import React, { memo, useCallback } from 'react';
+import { memo, useCallback } from 'react';
 import { WHATS_NEW_ITEMS } from '../../content/helpTopics';
 import { helpDiscoveryStore, useHelpDiscoveryStore } from '../../stores/helpDiscoveryStore';
 import { HelpIconButton } from './HelpTip';

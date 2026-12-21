@@ -2,7 +2,6 @@
  * The generic editor is the fallback when a plugin ships no UI, so a plugin that
  * ships nothing must still be fully operable — including by keyboard.
  */
-import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

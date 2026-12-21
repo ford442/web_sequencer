@@ -1,4 +1,4 @@
-import React, { memo, useCallback } from 'react';
+import { memo, useCallback } from 'react';
 import { useEngineDegradation } from '../stores/engineDegradationStore';
 import { engineDegradationStore } from '../stores/engineDegradationStore';
 

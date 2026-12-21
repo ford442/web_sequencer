@@ -2,7 +2,7 @@
  * Dev-only visual token review panel.
  * Open the app with `?visual-review=1` to compare panels side-by-side.
  */
-import React, { memo } from 'react';
+import { memo } from 'react';
 import { LedIndicator } from './PanelChrome';
 import { RackPanelChrome } from './RackPanelChrome';
 import { PanelTitleBar } from './PanelChrome';

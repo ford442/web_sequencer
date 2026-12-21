@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import { memo } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { midiPortManager } from '../midi/MidiPortManager';
 import { midiMapStore, useMidiMapStore } from '../stores/midiMapStore';

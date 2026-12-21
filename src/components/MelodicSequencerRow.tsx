@@ -272,7 +272,7 @@ export const MelodicSequencerRow = memo(forwardRef<MelodicSequencerRowHandle, Me
       </g>
     );
   }
-), (prev: any, next: any) => {
+), (prev: Readonly<MelodicSequencerRowProps>, next: Readonly<MelodicSequencerRowProps>) => {
     return (
         prev.rowKey === next.rowKey &&
         prev.label === next.label &&

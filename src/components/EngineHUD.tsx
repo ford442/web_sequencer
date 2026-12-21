@@ -47,7 +47,7 @@ if (typeof window !== 'undefined' && !document.getElementById(CONTAINER_ID)) {
   container.setAttribute('data-nosnippet', 'true');
   // Inert is progressive enhancement (hides from a11y tree + input in supporting browsers)
   if ('inert' in container) {
-    (container as any).inert = true;
+    container.inert = true;
   }
 
   document.body.appendChild(container);

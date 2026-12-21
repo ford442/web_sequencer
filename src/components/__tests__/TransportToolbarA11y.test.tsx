@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TransportToolbar } from '../TransportToolbar';
 import { transportMixStore } from '../../stores/transportMixStore';
+import type { SongSnapshot } from '../../constants/appDefaults';
 
 const baseProps = {
     songStorage: [null, null, null, null],
@@ -49,7 +50,7 @@ describe('TransportToolbar Accessibility', () => {
             <TransportToolbar
                 {...baseProps}
                 loadSong={loadSong}
-                songStorage={[{ name: 'A' } as any, null, null, null]}
+                songStorage={[{ name: 'A' } as unknown as SongSnapshot, null, null, null]}
             />,
         );
         const slot1 = screen.getByLabelText('Song Slot 1');

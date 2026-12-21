@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import { memo } from 'react';
 import { isPcfNode } from '../../audio/graph';
 import { usePatchBay } from '../../hooks/usePatchBay';
 import { PatchBay } from '../PatchBay';

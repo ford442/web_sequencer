@@ -12,7 +12,7 @@
  * @see Issue #669 — Automation Curve Editor UI, Lane List, Per-Bank Sampler Targeting
  */
 
-import React, { memo, useCallback, useRef, useState, useMemo, useEffect } from 'react';
+import React, { memo, useCallback, useRef, useState, useMemo } from 'react';
 import type { UnifiedAutomationLane, AutomationLanePoint, AutomationInterpolation } from '../../types';
 import { automationStore } from '../../stores/automationStore';
 import { useTransportMixStore } from '../../stores/transportMixStore';

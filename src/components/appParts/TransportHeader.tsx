@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React from 'react';
 import { useAppStateSelector, useAppStateSlice, type AppState } from '../../contexts/AppStateContext'
 import { shallowEqual } from '@/stores/appStateStore'
 import { useUIModalsStore, uiModalsStore } from '@/stores/uiModalsStore'

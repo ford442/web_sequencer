@@ -3,7 +3,7 @@
  * step-pad states, the live SVG step grid, live pads and the key bed, each
  * rendered by the real component inside `data-chassis="white"`.
  */
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ChassisLedStrip } from '../chassis/ChassisLedStrip';
 import { SvgStep } from '../sequencer/SvgStep';
 import { setStepPlayhead } from '../sequencer/playhead';

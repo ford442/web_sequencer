@@ -4,7 +4,7 @@
  * next to its cap material: KNOB_MATERIAL_CAP_DARK on the dark surface and
  * KNOB_MATERIAL_CHASSIS on the white one.
  */
-import React, { memo, useState } from 'react';
+import { memo, useState } from 'react';
 import { HardwareKnob } from '../HardwareKnob';
 import { KNOB_MATERIAL, KNOB_MATERIAL_CAP_DARK, KNOB_MATERIAL_CHASSIS, type KnobMaterial } from '../knobMaterial';
 import { OscillatorPanelArt } from '../chassis/OscillatorPanelArt';

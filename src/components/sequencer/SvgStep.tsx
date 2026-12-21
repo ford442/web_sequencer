@@ -30,7 +30,7 @@ interface SvgStepProps {
 export const SvgStep = memo(({
     stepIndex, active, note, refsArray, rowLabel, rowKey, onToggle, onRightMouseDown, onEditLength, length = 1, isSlide,
     onSelectionStart, onSelectionEnter, isRangeSelected, phonemeLabel, restNote, retrigger, reverse,
-    stepTabIndex = -1, onStepRef, onGridKeyDown, beatSize = 4, outOfLoop = false,
+    onStepRef, onGridKeyDown, beatSize = 4, outOfLoop = false,
 }: SvgStepProps) => {
     const baseWidth = 18;
     const gap = 4;
