@@ -22,7 +22,8 @@
 
 /** A MessagePort whose incoming messages are `In` and whose outgoing messages are `Out`. */
 export interface TypedPort<In, Out = never> {
-  onmessage: ((event: { readonly data: In }) => void) | null;
+  /** Like MessagePort.onmessage, the return value is ignored: an async handler is fine. */
+  onmessage: ((event: { readonly data: In }) => unknown) | null;
   postMessage(message: Out, transfer?: readonly object[]): void;
 }
 

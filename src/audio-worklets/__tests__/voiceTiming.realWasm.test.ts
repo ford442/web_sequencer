@@ -6,7 +6,7 @@ import { NATIVE_VOICE_MAX_BLOCK_FRAMES } from '../hyphonNativeImports';
 import { frameAtTime } from '../../shared/rt/audioClock';
 import { EventRingWriter, isEventRing } from '../../shared/rt/eventRing';
 import { MessageEventSink, RingEventSink, type EngineEventSink } from '../../shared/rt/eventTransport';
-import { DrumkitEvent, VoiceEvent } from '../../shared/rt/hyphonNativeExports';
+import { DrumkitEvent, VoiceEvent, type HyphonNativeExports } from '../../shared/rt/hyphonNativeExports';
 
 /**
  * #1344 acceptance, end to end in Node: the real worklet bundles
@@ -119,16 +119,21 @@ async function nativeSession(): Promise<HyphonNativeSession> {
   });
 }
 
+/** The session's exports as the build under test provides them (all of the generated API). */
+function exportsOf(native: HyphonNativeSession): HyphonNativeExports {
+  return native.exports as HyphonNativeExports;
+}
+
 /** A drum kit voice on `native`, rendered block by block: its left lane from `start`. */
 function drumVoice(native: HyphonNativeSession) {
-  const x = native.exports;
-  const h = x.drumkit_create() as number;
+  const x = exportsOf(native);
+  const h = x.drumkit_create();
   expect(h).toBeGreaterThan(0);
   expect(x.drumkit_init(h, SAMPLE_RATE, NATIVE_VOICE_MAX_BLOCK_FRAMES)).toBe(1);
   const render = (start: number, blocks: number) => {
     const out = new Float32Array(blocks * BLOCK);
     for (let b = 0; b < blocks; b++) {
-      const ptr = x.drumkit_render(h, start + b * BLOCK, BLOCK) as number;
+      const ptr = x.drumkit_render(h, start + b * BLOCK, BLOCK);
       expect(ptr).toBeGreaterThan(0);
       out.set(new Float32Array(native.memory!.buffer, ptr, BLOCK), b * BLOCK);
     }
@@ -227,8 +232,8 @@ describe.skipIf(!haveWasm)('voice timing on the real hyphon_native.st.wasm (#134
 
     const viaPush = await nativeSession();
     const pushed = drumVoice(viaPush);
-    viaPush.exports.drumkit_push_event(pushed.h, frame, DrumkitEvent.SetPan, 0, 0, 0, 0, 0, 0);
-    viaPush.exports.drumkit_push_event(pushed.h, frame, VoiceEvent.Trigger, 0, 1, 50, 0.6, 0.6, 1);
+    exportsOf(viaPush).drumkit_push_event(pushed.h, frame, DrumkitEvent.SetPan, 0, 0, 0, 0, 0, 0);
+    exportsOf(viaPush).drumkit_push_event(pushed.h, frame, VoiceEvent.Trigger, 0, 1, 50, 0.6, 0.6, 1);
     const reference = pushed.render(start, 8);
     resetHyphonNativeSessionForTests();
 
@@ -236,7 +241,7 @@ describe.skipIf(!haveWasm)('voice timing on the real hyphon_native.st.wasm (#134
     // the worklet offers: write the voice's ring itself.
     const native = await nativeSession();
     const voice = drumVoice(native);
-    const at = native.exports.drumkit_event_inbox(voice.h) as number;
+    const at = exportsOf(native).drumkit_event_inbox(voice.h);
     expect(isEventRing(native.memory!.buffer, at), 'the C++ ring header is the one eventRing.ts reads').toBe(true);
     const ring = new EventRingWriter(native.memory!.buffer, at);
     ring.push(frame, DrumkitEvent.SetPan, 0, 0);
@@ -255,13 +260,13 @@ describe.skipIf(!haveWasm)('voice timing on the real hyphon_native.st.wasm (#134
 
     const only = await nativeSession();
     const ref = drumVoice(only);
-    only.exports.drumkit_push_event(ref.h, restart, VoiceEvent.Trigger, 0, 1, 50, 0.6, 0.6, 1);
+    exportsOf(only).drumkit_push_event(ref.h, restart, VoiceEvent.Trigger, 0, 1, 50, 0.6, 0.6, 1);
     const reference = ref.render(start, 8);
     resetHyphonNativeSessionForTests();
 
     const native = await nativeSession();
     const voice = drumVoice(native);
-    const ring = new EventRingWriter(native.memory!.buffer, native.exports.drumkit_event_inbox(voice.h) as number);
+    const ring = new EventRingWriter(native.memory!.buffer, exportsOf(native).drumkit_event_inbox(voice.h));
     ring.push(start + 2 * BLOCK + 37, VoiceEvent.Trigger, 0, 1, 50, 0.6, 0.6, 1); // queued ahead
     ring.push(0, VoiceEvent.CancelNotes, 0, 0); // transport stop
     ring.push(restart, VoiceEvent.Trigger, 0, 1, 50, 0.6, 0.6, 1); // play again, same task

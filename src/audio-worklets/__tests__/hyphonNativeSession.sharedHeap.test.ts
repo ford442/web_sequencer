@@ -29,13 +29,14 @@ class FakePort {
   }
 }
 
-const registered = new Map<string, new () => { port: FakePort; process: (...a: any[]) => boolean }>();
+type ProcessorCtor = new () => { port: FakePort; process: (...a: unknown[]) => boolean };
+const registered = new Map<string, ProcessorCtor>();
 
 beforeAll(async () => {
-  (globalThis as any).AudioWorkletProcessor = class {
+  vi.stubGlobal('AudioWorkletProcessor', class {
     readonly port = new FakePort();
-  };
-  (globalThis as any).registerProcessor = (name: string, ctor: any) => registered.set(name, ctor);
+  });
+  vi.stubGlobal('registerProcessor', (name: string, ctor: ProcessorCtor) => registered.set(name, ctor));
   await import('../open303-processor');
   await import('../prophecy-processor');
 });
@@ -104,18 +105,18 @@ describe('hyphon_native shared heap (one per audio session)', () => {
     memoryCtor = vi.fn(function (this: unknown, desc: WebAssembly.MemoryDescriptor) {
       return new RealMemory({ initial: 1, maximum: 4, shared: desc.shared });
     });
-    vi.spyOn(WebAssembly, 'Memory').mockImplementation(memoryCtor as any);
+    vi.spyOn(WebAssembly, 'Memory').mockImplementation(memoryCtor as unknown as typeof WebAssembly.Memory);
     compileSpy = vi.spyOn(WebAssembly, 'compile').mockResolvedValue({} as WebAssembly.Module);
     vi.spyOn(WebAssembly.Module, 'imports').mockReturnValue([
       { module: 'a', name: 'a', kind: 'memory' },
     ]);
-    instantiateSpy = vi.spyOn(WebAssembly, 'instantiate').mockImplementation((async (
+    instantiateSpy = vi.spyOn(WebAssembly, 'instantiate').mockImplementation(((
       _module: WebAssembly.Module,
       imports: WebAssembly.Imports,
     ) => {
-      fake = makeFakeExports((imports as any).a.a as WebAssembly.Memory);
-      return { exports: fake.exports } as unknown as WebAssembly.Instance;
-    }) as any);
+      fake = makeFakeExports((imports.a as { a: WebAssembly.Memory }).a);
+      return Promise.resolve({ exports: fake.exports } as unknown as WebAssembly.Instance);
+    }) as unknown as typeof WebAssembly.instantiate);
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 

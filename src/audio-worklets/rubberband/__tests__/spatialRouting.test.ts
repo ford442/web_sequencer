@@ -12,7 +12,7 @@ describe('SpatialRouter GC Safety', () => {
         let allocations = 0;
         const _Array = global.Array;
         const proxy = new Proxy(_Array, {
-            construct(target, args) {
+            construct(target, args: unknown[]) {
                 allocations++;
                 return new target(...args);
             }

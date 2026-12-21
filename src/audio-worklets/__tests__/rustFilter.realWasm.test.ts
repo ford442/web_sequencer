@@ -38,6 +38,9 @@ import {
 } from '../rustFilter';
 import { WAM_FILTER_TYPE_ID, type WamFilterExports } from '../wamFilter';
 
+/** `expect.stringContaining` is typed `any`; as a string it can sit inside a typed expected object. */
+const stringContaining = (text: string): string => expect.stringContaining(text) as string;
+
 const WASM = join(__dirname, '../../../public/rust_osc.wasm');
 const WAM_FILTER_WASM = join(__dirname, '../../wasm/wamFilter.wasm');
 const OSC_WASM = join(__dirname, '../../wasm/oscillators.wasm');
@@ -475,7 +478,7 @@ describe('rust-filter-processor on the real kernel', () => {
     it('refuses a module that is not rust_osc.wasm (no rflt_* exports), silent, with the reason', () => {
         const other = new WebAssembly.Module(new Uint8Array(readFileSync(WAM_FILTER_WASM)));
         const node = new Ctor({ processorOptions: { module: other } });
-        expect(node.port.posted[0]).toMatchObject({ type: 'error', reason: expect.stringContaining('rflt_') });
+        expect(node.port.posted[0]).toMatchObject({ type: 'error', reason: stringContaining('rflt_') });
         expect(stream(node, sine(440, 512), params(1000, 1, 'lp')).every((v) => v === 0)).toBe(true);
     });
 

@@ -122,7 +122,7 @@ export class SpectralBandProcessor {
 
       if (hasR) {
         outL_ref[i] = low * gl0 + mid * gl1 + high * gl2;
-        outR_ref![i] = low * gr0 + mid * gr1 + high * gr2;
+        outR_ref[i] = low * gr0 + mid * gr1 + high * gr2;
       } else {
         outL_ref[i] = low + mid + high;
       }

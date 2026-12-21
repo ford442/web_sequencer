@@ -2,6 +2,7 @@
 // Small pieces shared across the open303-processor.ts split.
 
 import { nowMs } from '../../shared/rt/time';
+import type { Open303EngineFamily } from '../../shared/rt/open303Protocol';
 
 /**
  * Open303Param id of each setter Open303Oscillator.setParam names. Every 303
@@ -26,7 +27,7 @@ export const OPEN303_PARAM_IDS: Readonly<Record<string, number>> = {
  * optional GPL module (#1537): routed only once the main thread has posted it
  * (`init-openrb338`); without it the worklet plays stock open303.
  */
-export type EngineFamily = 'open303' | 'jc303' | 'highfid' | 'openrb338';
+export type EngineFamily = Open303EngineFamily;
 
 /** Families the main thread may request in `set-303-model`. */
 export type RequestedEngineFamily = EngineFamily;

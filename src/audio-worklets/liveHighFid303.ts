@@ -30,18 +30,20 @@ export type WasmHandleFn = (h: number | bigint) => number | bigint;
 
 /** Subset of hyphon_native exports the live high-fid voice needs. */
 export interface LiveHighFidExports {
-  highfid303_create?: () => number | bigint;
-  highfid303_destroy?: (h: number | bigint) => void;
-  highfid303_init?: (h: number | bigint, sampleRate: number, bufferSize: number) => number;
-  highfid303_note_on?: (h: number | bigint, note: number, velocity: number) => void;
-  highfid303_note_off?: (h: number | bigint, note: number) => void;
-  highfid303_all_notes_off?: (h: number | bigint) => void;
-  highfid303_set_param?: (h: number | bigint, paramId: number, value: number) => void;
-  highfid303_set_oversample?: (h: number | bigint, factor: number) => void;
+  // Method syntax on purpose: parameters are compared bivariantly, so the session's
+  // generated exports (handles are `number`) satisfy this `number | bigint` contract.
+  highfid303_create?(): number | bigint;
+  highfid303_destroy?(h: number | bigint): void;
+  highfid303_init?(h: number | bigint, sampleRate: number, bufferSize: number): number;
+  highfid303_note_on?(h: number | bigint, note: number, velocity: number): void;
+  highfid303_note_off?(h: number | bigint, note: number): void;
+  highfid303_all_notes_off?(h: number | bigint): void;
+  highfid303_set_param?(h: number | bigint, paramId: number, value: number): void;
+  highfid303_set_oversample?(h: number | bigint, factor: number): void;
   /** Voice-core event API (#1344): the processor pushes notes and renders through these. */
-  highfid303_push_event?: (h: number | bigint, frame: number, type: number, target: number, value: number,
-    a0: number, a1: number, a2: number, a3: number) => number;
-  highfid303_render?: (h: number | bigint, blockStartFrame: number, numFrames: number) => number;
+  highfid303_push_event?(h: number | bigint, frame: number, type: number, target: number, value: number,
+    a0: number, a1: number, a2: number, a3: number): number;
+  highfid303_render?(h: number | bigint, blockStartFrame: number, numFrames: number): number;
 }
 
 /** Oversample factors the C wrapper accepts. Live default is 1. */

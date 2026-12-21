@@ -5,6 +5,7 @@
 // below only matter for an old minified build still sitting in a cache.
 
 import { nowMs } from '../shared/rt/time';
+import type { HyphonNativeExports } from '../shared/rt/hyphonNativeExports';
 
 /** WebAssembly page size (64 KiB). */
 const WASM_PAGE_BYTES = 65536;
@@ -227,11 +228,18 @@ export function open303ExportMapInsufficient(
   return !hasOpen303Api(normalized);
 }
 
-export function hasOpen303Api(exports: Record<string, unknown>): boolean {
+/** The exports a probe such as hasOpen303Api() vouches for, typed from the generated C API. */
+type ProbedExports<Names extends keyof HyphonNativeExports> = Pick<HyphonNativeExports, Names>;
+
+export function hasOpen303Api<T extends Record<string, unknown>>(
+  exports: T,
+): exports is T & ProbedExports<(typeof OPEN303_REQUIRED_WASM_EXPORTS)[number]> {
   return OPEN303_REQUIRED_WASM_EXPORTS.every((name) => typeof exports[name] === 'function');
 }
 
-export function hasJc303Api(exports: Record<string, unknown>): boolean {
+export function hasJc303Api<T extends Record<string, unknown>>(
+  exports: T,
+): exports is T & ProbedExports<(typeof JC303_WASM_EXPORTS)[number]> {
   return JC303_WASM_EXPORTS.every((name) => typeof exports[name] === 'function');
 }
 
@@ -555,17 +563,17 @@ export function buildHyphonWasmImports(
   const wasiImports = createWASIImports();
 
   const importsObject: Record<string, Record<string, unknown>> = {
-    env: env as Record<string, unknown>,
-    a: env as Record<string, unknown>,
-    wasi_snapshot_preview1: wasiImports as Record<string, unknown>,
-    wasi_unstable: wasiImports as Record<string, unknown>,
-    '': env as Record<string, unknown>,
+    env,
+    a: env,
+    wasi_snapshot_preview1: wasiImports,
+    wasi_unstable: wasiImports,
+    '': env,
   };
 
   const requiredImports = WebAssembly.Module.imports(module);
   for (const mod of new Set(requiredImports.map((i) => i.module))) {
     if (!importsObject[mod]) {
-      importsObject[mod] = env as Record<string, unknown>;
+      importsObject[mod] = env;
     }
   }
 

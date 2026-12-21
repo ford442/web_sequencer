@@ -3,6 +3,8 @@ import { resolveWorkletSampleRate } from "../utils/workletSampleRate";
 import { getStretchProfileOptions } from "../engines/rubberband/stretchProfiles";
 import { RubberBandStretcher, assertRubberBandStretcherModule } from "./rubberband/stretcher";
 import { instantiateRubberBand } from "./rubberband/instantiate";
+import { typedPort } from "../shared/rt/workletPort";
+import type { SustainInMessage, SustainOutMessage } from "../shared/rt/sustainProtocol";
 
 // --- LCG (Linear Congruential Generator) Constants ---
 // Standard parameters for GC-free pseudo-random number generation
@@ -16,6 +18,7 @@ class SustainProcessor extends AudioWorkletProcessor {
 
     private readonly readyMessage = { type: 'READY' as const };
     private readonly errorMessage = { type: 'ERROR' as const, error: '' };
+    private readonly io = typedPort<SustainInMessage, SustainOutMessage>(this.port);
 
     // Playback State
     private playhead = 0;
@@ -57,14 +60,14 @@ class SustainProcessor extends AudioWorkletProcessor {
         this.sampleRate = resolveWorkletSampleRate();
 
         // Message handler for receiving buffer and settings
-        this.port.onmessage = async (event: MessageEvent) => {
-            const { type, data } = event.data;
+        this.io.onmessage = async (event) => {
+            const msg = event.data;
 
-            switch (type) {
+            switch (msg.type) {
                 case 'INIT_WASM':
                     try {
                         // Initialize Rubber Band WASM module
-                        const { inputBuffer, outputBuffer, wasmBinary } = event.data;
+                        const { inputBuffer, outputBuffer, wasmBinary } = msg;
                         
                         this.inputRingBuffer = new RingBuffer(inputBuffer);
                         this.outputRingBuffer = new RingBuffer(outputBuffer);
@@ -73,7 +76,7 @@ class SustainProcessor extends AudioWorkletProcessor {
                             throw new Error("WASM binary not provided in INIT_WASM message");
                         }
 
-                        const module = await instantiateRubberBand(wasmBinary as BufferSource | WebAssembly.Module);
+                        const module = await instantiateRubberBand(wasmBinary);
 
                         const safeSampleRate = Math.floor(this.sampleRate);
 
@@ -89,16 +92,16 @@ class SustainProcessor extends AudioWorkletProcessor {
                             1.0  // Initial Pitch Scale
                         );
                         this.rubberBandInitialized = true;
-                        this.port.postMessage(this.readyMessage);
+                        this.io.postMessage(this.readyMessage);
                     } catch (e) {
                         console.error("RubberBand WASM Failed:", e);
                         this.errorMessage.error = String(e);
-                        this.port.postMessage(this.errorMessage);
+                        this.io.postMessage(this.errorMessage);
                     }
                     break;
 
                 case 'loadBuffer':
-                    this.buffer = new Float32Array(data.buffer);
+                    this.buffer = new Float32Array(msg.data.buffer);
                     this.loopEnd = this.buffer.length;
                     this.loopStart = 0;
                     this.playhead = 0;
@@ -107,25 +110,25 @@ class SustainProcessor extends AudioWorkletProcessor {
                     break;
 
                 case 'setLoopPoints':
-                    this.loopStart = data.start || 0;
-                    this.loopEnd = data.end || (this.buffer ? this.buffer.length : 0);
+                    this.loopStart = msg.data.start || 0;
+                    this.loopEnd = msg.data.end || (this.buffer ? this.buffer.length : 0);
                     break;
 
                 case 'setArpPattern':
-                    this.arpPattern = data.pattern || [0, 4, 7, 12];
+                    this.arpPattern = msg.data.pattern || [0, 4, 7, 12];
                     this.arpStepIndex = 0;
                     break;
 
                 case 'noteOn':
                     this.isPlaying = true;
                     this.playhead = this.loopStart;
-                    this.basePitch = data.pitch || 1.0;
+                    this.basePitch = msg.data.pitch || 1.0;
                     this.grainPhase = 0;
                     
                     // If Rubber Band is initialized and enabled, feed the buffer to it
                     if (this.useRubberBand && this.rubberBandInitialized && this.rubberBand && this.buffer) {
                         this.rubberBand.reset();
-                        this.rubberBand.setPitchScale(data.pitch || 1.0);
+                        this.rubberBand.setPitchScale(msg.data.pitch || 1.0);
                         this.rubberBand.setTimeRatio(1.0);
 
                         // Support for slicing
@@ -151,11 +154,11 @@ class SustainProcessor extends AudioWorkletProcessor {
                     break;
 
                 case 'setGrainSize':
-                    this.grainSize = data.size || 4410;
+                    this.grainSize = msg.data.size || 4410;
                     break;
 
                 case 'enableRubberBand':
-                    this.useRubberBand = data.enabled || false;
+                    this.useRubberBand = msg.data.enabled || false;
                     break;
             }
         };
@@ -218,26 +221,6 @@ class SustainProcessor extends AudioWorkletProcessor {
         }
 
         return this.zeroCrossings[low] || Math.floor(position);
-    }
-
-    /**
-     * Linear Interpolation for high-quality pitch/stretch.
-     * Prevents aliasing at non-integer playback rates.
-     */
-    private getInterpolatedSample(position: number): number {
-        if (!this.buffer || this.buffer.length === 0) return 0;
-
-        const indexA = Math.floor(position);
-        const indexB = indexA + 1;
-        const fraction = position - indexA;
-
-        // Safety check
-        if (indexA < 0 || indexA >= this.buffer.length) return 0;
-
-        const valA = this.buffer[indexA];
-        const valB = (indexB < this.buffer.length) ? this.buffer[indexB] : 0;
-
-        return valA + (valB - valA) * fraction;
     }
 
     /**

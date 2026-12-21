@@ -6,6 +6,15 @@ import { EventField, EventType, createEventFields } from '../shared/rt/eventLayo
 import { createEventInbox, type EventInbox } from '../shared/rt/eventTransport';
 import { PendingEventQueue } from '../shared/rt/pendingEvents';
 import { PCF_CANCEL_SCHEDULED, PCF_PARAM_CLEAR, PcfParam } from '../shared/rt/pcfEvents';
+import { typedPort } from '../shared/rt/workletPort';
+import type {
+    PcfAutomationData,
+    PcfControlMessage,
+    PcfInMessage,
+    PcfParamsData,
+    PcfTimelineEvent,
+    PcfTransportData,
+} from '../shared/rt/pcfProtocol';
 
 /** Clamp a value to the [0, 1] range. */
 function clamp01(v: number): number { return v < 0 ? 0 : v > 1 ? 1 : v; }
@@ -21,41 +30,15 @@ const PCF_FILTER_HP = 2;
 /** Maximum steps in PCF pattern */
 const MAX_PATTERN_STEPS = 32;
 
-/**
- * Payload for the `set-automation` port message.
- *
- * Each field is independently optional; the presence/absence of a key
- * controls whether the corresponding automation override is modified:
- *  - `key present, value is number`  → activate/update that override
- *  - `key present, value is null`    → clear (deactivate) that override
- *  - `key absent`                    → leave the override unchanged
- */
-interface PcfAutomationData {
-  /** Absolute cutoff frequency in Hz (overrides pattern-driven cutoff). */
-  cutoffHz?: number | null;
-  /** Resonance as a MIDI value 0–127 (overrides base resonance). */
-  resonanceMidi?: number | null;
-  /** Envelope amount as a normalised 0–1 value (overrides base envAmount). */
-  envAmountNorm?: number | null;
-}
-
-/**
- * One timed automation change for offline renders. `time` is in context
- * seconds; the remaining fields follow {@link PcfAutomationData}.
- */
-interface PcfTimelineEvent extends PcfAutomationData {
-  time: number;
-}
-
 /** Initial state handed over in `processorOptions` (offline renders). */
 interface PcfProcessorOptions {
   enabled?: boolean;
-  params?: { filterType?: number; cutoff?: number; resonance?: number; envAmount?: number; decay?: number };
+  params?: PcfParamsData;
   pattern?: number[];
   /** Automation changes applied at block start once `currentTime` reaches them. */
   timeline?: PcfTimelineEvent[];
   /** Pattern transport from the first block (offline renders start playing at t=0). */
-  transport?: { playing?: boolean; bpm?: number };
+  transport?: Pick<PcfTransportData, 'playing' | 'bpm'>;
 }
 
 /**
@@ -106,7 +89,7 @@ class PcfProcessor extends AudioWorkletProcessor {
     private decay = 40;            // 0-127
 
     // Modulation pattern (0-127 per step)
-    private pattern: number[] = new Array(16).fill(0);
+    private pattern: number[] = new Array<number>(16).fill(0);
     private patternLength = 16;
 
     // Transport state
@@ -157,15 +140,15 @@ class PcfProcessor extends AudioWorkletProcessor {
 
     constructor(options?: { processorOptions?: PcfProcessorOptions }) {
         super();
-        this.port.onmessage = this.handleMessage.bind(this);
+        typedPort<PcfInMessage>(this.port).onmessage = this.handleMessage.bind(this);
         const init = options?.processorOptions;
         if (init) {
-            if (init.enabled !== undefined) this.applyMessage('set-enabled', init.enabled);
-            if (init.params) this.applyMessage('set-params', init.params);
-            if (init.pattern) this.applyMessage('set-pattern', init.pattern);
-            if (init.timeline) this.applyMessage('set-timeline', init.timeline);
+            if (init.enabled !== undefined) this.applyMessage({ type: 'set-enabled', data: init.enabled });
+            if (init.params) this.applyMessage({ type: 'set-params', data: init.params });
+            if (init.pattern) this.applyMessage({ type: 'set-pattern', data: init.pattern });
+            if (init.timeline) this.applyMessage({ type: 'set-timeline', data: init.timeline });
             if (init.transport) {
-                this.applyMessage('set-transport', { ...init.transport, stepIndex: 0 });
+                this.applyMessage({ type: 'set-transport', data: { ...init.transport, stepIndex: 0 } });
             }
         }
         this.baseHz = this.midiToHz(this.baseCutoff);
@@ -175,15 +158,18 @@ class PcfProcessor extends AudioWorkletProcessor {
         this.computeCoefficients(this.currentCutoffHz, this.resonance);
     }
 
-    private handleMessage(event: MessageEvent): void {
+    private handleMessage(event: { readonly data: PcfInMessage }): void {
         if (this.inbox?.receive(event.data)) return;
-        const { type, data } = event.data;
-        this.applyMessage(type, data);
+        const msg = event.data;
+        // A `hyphon-rt-events` batch that finds no inbox (none attached yet) is dropped, as any unknown type is.
+        if (msg.type === 'hyphon-rt-events') return;
+        this.applyMessage(msg);
     }
 
-    private applyMessage(type: string, data: any): void {
-        switch (type) {
+    private applyMessage(msg: PcfControlMessage): void {
+        switch (msg.type) {
             case 'set-params': {
+                const data = msg.data;
                 if (data.filterType !== undefined) this.filterType = data.filterType;
                 if (data.cutoff !== undefined) {
                     this.baseCutoff = clampMidi(data.cutoff);
@@ -198,6 +184,7 @@ class PcfProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'set-pattern': {
+                const data = msg.data;
                 if (Array.isArray(data)) {
                     const length = Math.min(data.length, MAX_PATTERN_STEPS);
                     const newPattern: number[] = new Array<number>(length);
@@ -210,6 +197,7 @@ class PcfProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'set-transport': {
+                const data = msg.data;
                 if (data.playing !== undefined) this.playing = data.playing;
                 if (data.bpm !== undefined) {
                     this.bpm = Math.max(20, Math.min(300, data.bpm));
@@ -223,7 +211,7 @@ class PcfProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'set-enabled': {
-                this.enabled = !!data;
+                this.enabled = !!msg.data;
                 if (!this.enabled) {
                     // Reset filter state when disabled
                     this.z1L = this.z2L = this.z1R = this.z2R = 0;
@@ -231,7 +219,7 @@ class PcfProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'set-timeline': {
-                const events = Array.isArray(data) ? (data as PcfTimelineEvent[]) : [];
+                const events: PcfTimelineEvent[] = Array.isArray(msg.data) ? msg.data : [];
                 this.timeline = events
                     .filter((e) => e && typeof e.time === 'number' && Number.isFinite(e.time))
                     .sort((a, b) => a.time - b.time);
@@ -239,11 +227,11 @@ class PcfProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'set-automation': {
-                this.applyAutomation(data as PcfAutomationData | null);
+                this.applyAutomation(msg.data);
                 break;
             }
             case 'attach-events': {
-                this.inbox = createEventInbox(data);
+                this.inbox = createEventInbox(msg.data);
                 this.pending.clear();
                 break;
             }

@@ -11,6 +11,9 @@ import {
 } from '../nativeVocalFx';
 import { createVocalFxBlock } from '../vocalFx';
 
+/** `expect.stringContaining` is typed `any`; as a string it can sit inside a typed expected object. */
+const stringContaining = (text: string): string => expect.stringContaining(text) as string;
+
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), 'utf8');
 const header = read('emscripten/rubberband_fx.h');
 const buildSh = read('emscripten/build_rubberband.sh');
@@ -78,8 +81,10 @@ describe('build_rubberband.sh keeps the worklet loadable', () => {
 
   it('native-worlds rebuilds the rubberband world when the FX sources change', async () => {
     // @ts-expect-error - plain .mjs build script
-    const { defineWorlds } = await import('../../../../scripts/native-worlds.mjs');
-    const worlds = defineWorlds(process.cwd()) as Array<{ id: string; inputs: Array<{ name: string }> }>;
+    const { defineWorlds } = (await import('../../../../scripts/native-worlds.mjs')) as {
+      defineWorlds: (root: string) => Array<{ id: string; inputs: Array<{ name: string }> }>;
+    };
+    const worlds = defineWorlds(process.cwd());
     const paths = (id: string) => worlds.find((w) => w.id === id)!.inputs.map((i) => i.name);
     expect(paths('rubberband')).toEqual(expect.arrayContaining(['emscripten/rubberband_fx.cpp', 'emscripten/rubberband_fx.h']));
     expect(paths('emcc')).not.toContain('emscripten/rubberband_fx.cpp');
@@ -93,20 +98,20 @@ describe('probeNativeVocalFx', () => {
 
   it('names a stale build when no rb_fx exports exist', () => {
     const probe = probeNativeVocalFx({ HEAPF32: new Float32Array(4), _malloc: () => 0 });
-    expect(probe).toEqual({ ok: false, reason: expect.stringContaining('pnpm run build:wasm:rubberband') });
+    expect(probe).toEqual({ ok: false, reason: stringContaining('pnpm run build:wasm:rubberband') });
   });
 
   it('lists partially missing exports', () => {
     const probe = probeNativeVocalFx(fakeFxModule({ _rb_fx_process: undefined }));
-    expect(probe).toEqual({ ok: false, reason: expect.stringContaining('_rb_fx_process') });
+    expect(probe).toEqual({ ok: false, reason: stringContaining('_rb_fx_process') });
   });
 
   it('rejects an ABI or param-count mismatch', () => {
     expect(probeNativeVocalFx(fakeFxModule({ _rb_fx_abi_version: () => 99 }))).toEqual({
-      ok: false, reason: expect.stringContaining('ABI 99'),
+      ok: false, reason: stringContaining('ABI 99'),
     });
     expect(probeNativeVocalFx(fakeFxModule({ _rb_fx_param_count: () => 3 }))).toEqual({
-      ok: false, reason: expect.stringContaining('param count 3'),
+      ok: false, reason: stringContaining('param count 3'),
     });
   });
 
@@ -127,7 +132,7 @@ describe('NativeVocalFx', () => {
     let v = 0.25;
     for (const key of Object.keys(block) as Array<keyof typeof block>) {
       if (key === 'hasPhonemeContext') block.hasPhonemeContext = true;
-      else (block[key] as number) = (v += 1.0625);
+      else block[key] = (v += 1.0625);
     }
     fx.process(block, new Float32Array(128), new Float32Array(128));
 

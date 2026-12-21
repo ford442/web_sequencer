@@ -23,11 +23,11 @@ describe('SpectralBandProcessor GC and Performance', () => {
     const OriginalArray = global.Array;
 
     global.Array = new Proxy(OriginalArray, {
-      construct(target, args) {
+      construct(target, args: unknown[]) {
         arrayAllocations++;
         return new target(...args);
       },
-      apply(target, thisArg, args) {
+      apply(target, thisArg: unknown, args: unknown[]) {
         // Handle Array(x) call without 'new'
         arrayAllocations++;
         return target.apply(thisArg, args);

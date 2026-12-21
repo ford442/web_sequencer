@@ -24,9 +24,11 @@ import { VoiceEvent } from '../shared/rt/hyphonNativeExports';
 import { NativeVoiceProcessor, type NativeVoiceRef, type NativeVoicePrefix } from './nativeVoiceProcessor';
 import { Open303EngineSession } from './open303/engineSession';
 import { Open303EngineSelection } from './open303/engineSelection';
-import { OPEN303_PARAM_IDS, getTime, type RequestedEngineFamily } from './open303/shared';
+import { OPEN303_PARAM_IDS, getTime } from './open303/shared';
 import type { Openrb338LiveVoice } from './open303/openrb338LiveVoice';
 import { OPENRB338_SLIDE_ARG, isOpenrb338RestArg } from './openrb338';
+import { typedPort } from '../shared/rt/workletPort';
+import type { Open303InMessage, Open303OutMessage } from '../shared/rt/open303Protocol';
 
 // jc303_set* message name → Open303Param id. The message protocol predates
 // the native API; every engine shares these ids.
@@ -37,41 +39,16 @@ const JC303_PARAM_MAP: Record<string, number> = Object.fromEntries(
     Object.entries(OPEN303_PARAM_IDS).map(([setter, id]) => [`jc303_${setter}`, id]),
 );
 
-/** Payloads of the L2/L3 configuration messages. */
-interface LiveHighFidMessageData {
-    armed?: unknown;
-    coefficients?: unknown;
-    buffer?: unknown;
-}
-
-/** Fields the port messages carry; each message type reads a few of them. */
-interface Open303MessageData extends LiveHighFidMessageData {
-    note?: number;
-    velocity?: number;
-    /** noteOn: a slide into this note (only the openrb voice reads it). */
-    slide?: boolean;
-    func?: string;
-    value?: number;
-    audioTime?: number;
-    engine?: RequestedEngineFamily;
-    model?: string;
-    oversample?: number;
-    /** init-wasm: EngineEventSink.transport of the main thread's EventBus route. */
-    events?: unknown;
-    /** init-openrb338: the compiled openrb338.wasm, or null with `reason`. */
-    module?: unknown;
-    reason?: unknown;
-}
-
 class Open303Processor extends NativeVoiceProcessor {
-    private readonly session = new Open303EngineSession(this.port);
-    private readonly engineSelection = new Open303EngineSelection(this.session, this.port, () => this.clearAllNotes());
+    private readonly io = typedPort<Open303InMessage, Open303OutMessage>(this.port);
+    private readonly session = new Open303EngineSession(this.io);
+    private readonly engineSelection = new Open303EngineSelection(this.session, this.io, () => this.clearAllNotes());
 
     // Mild makeup gain — hyphon_native 303 engines already run near full scale.
     private static readonly OUTPUT_GAIN = 1.0;
 
     /** Params/engine messages received before the worklet reaches READY. */
-    private pendingMessages: Array<{ type: string; data: Open303MessageData | undefined }> = [];
+    private pendingMessages: Open303InMessage[] = [];
 
     /** Voices rendered this block / param targets (reused, no per-message allocation). */
     private readonly rendered: NativeVoiceRef[] = [];
@@ -83,17 +60,18 @@ class Open303Processor extends NativeVoiceProcessor {
 
     constructor() {
         super('open303', '[Open303]');
-        this.port.onmessage = this.handleMessage.bind(this);
+        this.io.onmessage = this.handleMessage.bind(this);
     }
 
-    private async handleMessage(event: MessageEvent) {
+    private async handleMessage(event: { readonly data: Open303InMessage }) {
         if (this.receiveEvents(event.data)) return;
-        const { type, data } = event.data as { type: string; data?: Open303MessageData };
+        const msg = event.data;
+        const type = msg.type;
 
-        if (type === 'init-wasm') {
+        if (msg.type === 'init-wasm') {
             // Before the first await: a batch that follows init-wasm must find it.
-            this.attachEventInbox(data?.events);
-            await this.session.initialize(data, () => {
+            this.attachEventInbox(msg.data?.events);
+            await this.session.initialize(msg.data, () => {
                 const native = this.session.nativeSession;
                 if (native) this.adoptSession(native, this.session.sampleRateHz);
                 this.flushPendingMessages();
@@ -114,12 +92,12 @@ class Open303Processor extends NativeVoiceProcessor {
 
         if (!this.session.isReady) {
             if (Open303Processor.QUEUED_BEFORE_READY.has(type)) {
-                this.pendingMessages.push({ type, data });
+                this.pendingMessages.push(msg);
             }
             return;
         }
 
-        this.dispatchMessage(type, data);
+        this.dispatchMessage(msg);
     }
 
     /** Configuration messages replayed once the worklet reaches READY. */
@@ -134,31 +112,54 @@ class Open303Processor extends NativeVoiceProcessor {
         'init-openrb338',
     ]);
 
-    private dispatchMessage(type: string, data: Open303MessageData | undefined): void {
-        if (type === 'noteOn' && data?.note !== undefined) {
-            this.pushNote(VoiceEvent.NoteOn, data.note, data.velocity ?? 0, data.audioTime, data.slide ? OPENRB338_SLIDE_ARG : 0);
-        } else if (type === 'noteOff' && data?.note !== undefined) {
-            this.pushNote(VoiceEvent.NoteOff, data.note, 0, data.audioTime);
-        } else if (type === 'allNotesOff') {
-            this.releaseAllNotes();
-        } else if (type === 'set-engine' && data?.engine !== undefined) {
-            // set-engine predates the voices registry; openrb needs a mode (set-303-model).
-            this.engineSelection.setEngine(data.engine);
-        } else if (type === 'set-303-model' && data?.model !== undefined) {
-            this.engineSelection.setModel(data.model, data.engine, data.oversample);
-        } else if (type === 'param' && data?.func !== undefined && data.value !== undefined) {
-            this.handleParam(data.func, data.value, data.audioTime);
-        } else if (type === 'init-openrb338') {
-            this.engineSelection.attachOpenrb338(data?.module, data?.reason);
-        } else if (type === 'set-live-ab' || type === 'set-highfid-coeffs' || type === 'attach-highfid-coeff-table') {
-            this.handleLiveHighFidMessage(type, data);
+    private dispatchMessage(msg: Open303InMessage): void {
+        switch (msg.type) {
+            case 'noteOn': {
+                const data = msg.data;
+                if (data?.note !== undefined) {
+                    this.pushNote(VoiceEvent.NoteOn, data.note, data.velocity ?? 0, data.audioTime, data.slide ? OPENRB338_SLIDE_ARG : 0);
+                }
+                break;
+            }
+            case 'noteOff': {
+                const data = msg.data;
+                if (data?.note !== undefined) this.pushNote(VoiceEvent.NoteOff, data.note, 0, data.audioTime);
+                break;
+            }
+            case 'allNotesOff':
+                this.releaseAllNotes();
+                break;
+            case 'set-engine': {
+                const data = msg.data;
+                // set-engine predates the voices registry; openrb needs a mode (set-303-model).
+                if (data?.engine !== undefined) this.engineSelection.setEngine(data.engine);
+                break;
+            }
+            case 'set-303-model': {
+                const data = msg.data;
+                if (data?.model !== undefined) this.engineSelection.setModel(data.model, data.engine, data.oversample);
+                break;
+            }
+            case 'param': {
+                const data = msg.data;
+                if (data?.func !== undefined && data.value !== undefined) this.handleParam(data.func, data.value, data.audioTime);
+                break;
+            }
+            case 'init-openrb338':
+                this.engineSelection.attachOpenrb338(msg.data?.module, msg.data?.reason);
+                break;
+            case 'set-live-ab':
+            case 'set-highfid-coeffs':
+            case 'attach-highfid-coeff-table':
+                this.handleLiveHighFidMessage(msg);
+                break;
         }
     }
 
     private flushPendingMessages(): void {
         const queue = this.pendingMessages;
         this.pendingMessages = [];
-        for (const msg of queue) this.dispatchMessage(msg.type, msg.data);
+        for (const msg of queue) this.dispatchMessage(msg);
     }
 
     // ── Routing ──────────────────────────────────────────────────────────────
@@ -319,19 +320,21 @@ class Open303Processor extends NativeVoiceProcessor {
         }
     }
 
-    private handleLiveHighFidMessage(type: string, data: LiveHighFidMessageData | undefined): void {
-        if (type === 'set-live-ab') {
+    private handleLiveHighFidMessage(
+        msg: Extract<Open303InMessage, { type: 'set-live-ab' | 'set-highfid-coeffs' | 'attach-highfid-coeff-table' }>,
+    ): void {
+        if (msg.type === 'set-live-ab') {
             const wasShadowing = this.engineSelection.abActive;
-            this.engineSelection.setLiveAb(data?.armed === true);
+            this.engineSelection.setLiveAb(msg.data?.armed === true);
             // Side A stops rendering: don't leave its notes hanging for the next arm.
             if (wasShadowing && !this.engineSelection.abActive && this.session.isNativeApi) {
                 const ref: NativeVoiceRef = { prefix: 'open303', handle: Number(this.session.instanceHandle) };
                 this.quiesce(ref);
             }
-        } else if (type === 'set-highfid-coeffs') {
-            this.engineSelection.setHighFidCoefficients(data?.coefficients ?? null);
+        } else if (msg.type === 'set-highfid-coeffs') {
+            this.engineSelection.setHighFidCoefficients(msg.data?.coefficients ?? null);
         } else {
-            this.engineSelection.attachCoefficientTable(data?.buffer);
+            this.engineSelection.attachCoefficientTable(msg.data?.buffer);
         }
     }
 

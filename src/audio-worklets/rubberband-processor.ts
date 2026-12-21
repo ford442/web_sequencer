@@ -17,6 +17,8 @@ import { RubberBandStretcher, assertRubberBandStretcherModule } from "./rubberba
 import { PhonemeDelay } from "./rubberband/phonemeDelay";
 import { isSidechainRing } from "../shared/rt/sidechainTriggerRing";
 import { instantiateRubberBand } from "./rubberband/instantiate";
+import { typedPort } from "../shared/rt/workletPort";
+import type { RubberBandInMessage, RubberBandOutMessage } from "../shared/rt/rubberbandProtocol";
 
 const param = (parameters: Record<string, Float32Array>, name: string, fallback: number): number =>
   parameters[name] ? parameters[name][0] : fallback;
@@ -35,6 +37,7 @@ class RubberBandProcessor extends AudioWorkletProcessor {
   private expressiveProcessor: ExpressiveVoiceProcessor;
   private readonly errorMessage = { type: 'ERROR' as const, error: '' };
   private readonly perf = new WorkletPerfReporter(this.port, 'rubberband');
+  private readonly io = typedPort<RubberBandInMessage, RubberBandOutMessage>(this.port);
 
   private readonly drumDuck = new DrumDuckEnvelope();
   private readonly spatialRouter = new SpatialRouter();
@@ -110,7 +113,7 @@ class RubberBandProcessor extends AudioWorkletProcessor {
 
   constructor() {
     super();
-    this.port.onmessage = this.handleMessage.bind(this);
+    this.io.onmessage = this.handleMessage.bind(this);
     this.sampleRate = resolveWorkletSampleRate();
 
     this.expressiveProcessor = new ExpressiveVoiceProcessor({
@@ -156,16 +159,16 @@ class RubberBandProcessor extends AudioWorkletProcessor {
     } catch (e) {
       console.error("[RubberBandProcessor] TS FX fallback failed:", e);
     }
-    this.port.postMessage({ type: 'FX_BACKEND', backend: 'ts', reason });
+    this.io.postMessage({ type: 'FX_BACKEND', backend: 'ts', reason });
   }
 
-  async handleMessage(event: MessageEvent) {
-    const { type, data } = event.data;
+  async handleMessage(event: { readonly data: RubberBandInMessage }) {
+    const msg = event.data;
 
-    switch (type) {
+    switch (msg.type) {
       case 'INIT_WASM':
         try {
-          const { inputBuffer, outputBuffer, wasmBinary, drumSidechainSAB, bassSidechainSAB, fxBackend } = event.data;
+          const { inputBuffer, outputBuffer, wasmBinary, drumSidechainSAB, bassSidechainSAB, fxBackend } = msg;
 
           this.inputRingBuffer = new RingBuffer(inputBuffer);
           this.outputRingBuffer = new RingBuffer(outputBuffer);
@@ -178,7 +181,7 @@ class RubberBandProcessor extends AudioWorkletProcessor {
           }
 
           // No glue: the main thread fetched public/rubberband.wasm; instantiate it here.
-          const module = await instantiateRubberBand(wasmBinary as BufferSource | WebAssembly.Module);
+          const module = await instantiateRubberBand(wasmBinary);
 
           const safeSampleRate = Math.floor(this.sampleRate);
 
@@ -200,15 +203,16 @@ class RubberBandProcessor extends AudioWorkletProcessor {
             console.warn(`[RubberBandProcessor] Vocal FX on TypeScript fallback: ${fx.reason}`);
           }
           this.initialized = true;
-          this.port.postMessage({ type: 'READY', fxBackend: fx.backend, fxReason: fx.reason });
+          this.io.postMessage({ type: 'READY', fxBackend: fx.backend, fxReason: fx.reason });
         } catch (e) {
           console.error("RubberBand WASM Failed:", e);
           this.errorMessage.error = String(e);
-          this.port.postMessage(this.errorMessage);
+          this.io.postMessage(this.errorMessage);
         }
         break;
 
-      case 'loadBuffer':
+      case 'loadBuffer': {
+        const data = msg.data;
         if (data && data.buffer) {
           this.fullSampleBuffer = new Float32Array(data.buffer);
           try {
@@ -219,31 +223,37 @@ class RubberBandProcessor extends AudioWorkletProcessor {
           }
         }
         break;
+      }
 
-      case 'setCustomWindowShape':
+      case 'setCustomWindowShape': {
+        const data = msg.data;
         this.customWindowShape = data.shape && data.shape.length > 0 ? new Float32Array(data.shape) : null;
         this.fx.setCustomWindowShape(this.customWindowShape);
         break;
+      }
 
-      case 'setPhonemeData':
+      case 'setPhonemeData': {
+        const data = msg.data;
         if (data && data.sharedBuffer) {
           this.phonemeData = new Float32Array(data.sharedBuffer);
           this.phonemeRatios = data.ratios || null;
-        } else if ((data as { sharedBuffer?: SharedArrayBuffer | null } | undefined)?.sharedBuffer === null) {
+        } else if (data?.sharedBuffer === null) {
           // clearPhonemeData(): the next buffer (a vowel loop) has no phonemes.
           this.phonemeData = null;
           this.phonemeRatios = null;
         }
         break;
+      }
 
       case 'SYNC':
         // Messages are handled in order: answering this one means every earlier
         // message (loadBuffer, noteOn, ...) has been applied. The offline vocal
         // host waits on it before letting a suspended render resume.
-        this.port.postMessage({ type: 'SYNCED', id: (data as { id?: number } | undefined)?.id ?? 0 });
+        this.io.postMessage({ type: 'SYNCED', id: msg.data?.id ?? 0 });
         break;
 
       case 'noteOn': {
+        const data = msg.data;
         if (!this.initialized || !this.rubberBand || !this.fullSampleBuffer || !data) return;
         this.rubberBand.reset();
 
@@ -275,17 +285,20 @@ class RubberBandProcessor extends AudioWorkletProcessor {
         break;
       }
 
-      case 'setReverse':
+      case 'setReverse': {
+        const data = msg.data;
         if (data && typeof data.reverse === 'boolean') {
           this.isReverse = data.reverse;
         }
         break;
+      }
 
       case 'noteOff':
-        this.expressiveProcessor.noteOff(data?.time);
+        this.expressiveProcessor.noteOff(msg.data?.time);
         break;
 
-      case 'setStretchProfile':
+      case 'setStretchProfile': {
+        const data = msg.data;
         // Update RubberBand quality options (requires a new stretcher)
         if (data && typeof data.profile === 'string' && this.rubberBand) {
           const timeRatio = this.rubberBand.getTimeRatio();
@@ -309,15 +322,18 @@ class RubberBandProcessor extends AudioWorkletProcessor {
           this.rubberBand.setPitchScale(pitchScale);
         }
         break;
+      }
 
       case 'setAutoFollow':
         // Accepted for contract compatibility; auto pitch follow is not implemented.
         break;
 
-      case 'setCustomGrainEnvelope':
+      case 'setCustomGrainEnvelope': {
+        const data = msg.data;
         this.customGrainEnvelope = data && Array.isArray(data.shape) ? data.shape : null;
         this.fx.setCustomGrainEnvelope(this.customGrainEnvelope);
         break;
+      }
     }
   }
 
@@ -359,7 +375,6 @@ class RubberBandProcessor extends AudioWorkletProcessor {
 
     const blockSampleRate = this.sampleRate;
     // Block start time on the audio clock, for the expressive envelopes.
-    // @ts-ignore - AudioWorkletGlobalScope.currentTime
     const currentTime = typeof globalThis.currentTime === 'number' ? globalThis.currentTime : 0;
     this.expressiveProcessor.setCurrentTime(currentTime);
 

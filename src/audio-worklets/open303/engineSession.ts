@@ -14,9 +14,23 @@ import {
     NATIVE_VOICE_MAX_BLOCK_FRAMES,
     OPEN303_REQUIRED_WASM_EXPORTS,
 } from '../hyphonNativeImports';
-import { acquireHyphonNativeSession, type HyphonNativeSession } from '../hyphonNativeSession';
+import {
+    acquireHyphonNativeSession,
+    type HyphonNativeSession,
+    type HyphonNativeSessionExports,
+} from '../hyphonNativeSession';
+import type { TypedPort } from '../../shared/rt/workletPort';
+import type { Open303InitData, Open303OutMessage } from '../../shared/rt/open303Protocol';
+import type { HyphonNativeHeapStats } from '../../shared/rt/nativeVoiceProtocol';
+import type { HyphonNativeExports, VoiceHandle } from '../../shared/rt/hyphonNativeExports';
 import { resolveWorkletSampleRate } from '../../utils/workletSampleRate';
 import { SynthState, type SynthStateType, getTime } from './shared';
+
+/** The part of the worklet port this session writes to: its status messages. */
+export type Open303Port = Pick<TypedPort<never, Open303OutMessage>, 'postMessage'>;
+
+/** The hyphon_native exports the open303 voice calls after hasOpen303Api() passed. */
+type Open303Api = HyphonNativeSessionExports & Pick<HyphonNativeExports, (typeof OPEN303_REQUIRED_WASM_EXPORTS)[number]>;
 
 /** The module lacks the voice API — deterministic, so never retried. */
 class MissingExportsError extends Error {}
@@ -54,13 +68,13 @@ export class Open303EngineSession {
     private lastErrorMessage: string = '';
 
 
-    private readonly readyMessage = { type: 'ready' as const, heap: undefined as any };
+    private readonly readyMessage = { type: 'ready' as const, heap: undefined as HyphonNativeHeapStats | undefined };
     private readonly errorMessage = { type: 'error' as const, error: '', recoverable: false };
-    private readonly heapMessage = { type: 'hyphon-heap' as const, data: undefined as any };
+    private readonly heapMessage = { type: 'hyphon-heap' as const, data: undefined as unknown as HyphonNativeHeapStats };
 
-    private readonly port: MessagePort;
+    private readonly port: Open303Port;
 
-    constructor(port: MessagePort) {
+    constructor(port: Open303Port) {
         this.port = port;
     }
 
@@ -114,7 +128,7 @@ export class Open303EngineSession {
         return this.native;
     }
 
-    getExports(): Record<string, any> {
+    getExports(): HyphonNativeSessionExports {
         return this.native?.exports ?? {};
     }
 
@@ -128,8 +142,10 @@ export class Open303EngineSession {
      * back to the JS voice. Preserving the representation keeps a future
      * MEMORY64 build (where these come back as bigint) working too.
      */
-    toWasmHandle(handle: number | bigint): number | bigint {
-        return handle;
+    toWasmHandle(handle: number | bigint): VoiceHandle {
+        // The generated C API (hyphonNativeExports.ts) types handles as the wasm32 i32 they are
+        // today; a MEMORY64 build would hand back bigint, and this is where that would be revisited.
+        return handle as VoiceHandle;
     }
 
     isInvalidHandle(handle: number | bigint | null | undefined): boolean {
@@ -165,7 +181,7 @@ export class Open303EngineSession {
     /** Compile + instantiate the WASM module, retrying up to MAX_INIT_ATTEMPTS times.
      *  Posts 'ready'/'error' on the worklet port itself; `onReady` lets the
      *  caller flush anything it queued while waiting for init to finish. */
-    async initialize(data: any, onReady: () => void): Promise<void> {
+    async initialize(data: Open303InitData, onReady: () => void): Promise<void> {
         if (this.synthState === SynthState.INITIALIZING) {
             wlog('[Open303] Initialization already in progress');
             return;
@@ -222,7 +238,7 @@ export class Open303EngineSession {
         this.port.postMessage(this.errorMessage);
     }
 
-    private async tryInitialize(data: any): Promise<boolean> {
+    private async tryInitialize(data: Open303InitData): Promise<boolean> {
         const variant = data.variant || (data.isThreaded ? 'pthread' : 'st');
         this.isThreadedFlag = data.isThreaded || false;
 
@@ -262,12 +278,12 @@ export class Open303EngineSession {
         );
     }
 
-    private initializeSynth(exports: any, sampleRate: number): boolean {
+    private initializeSynth(exports: Open303Api, sampleRate: number): boolean {
         this.rateHz = sampleRate; // already resolved above
         return this.initializeNativeApi(exports, sampleRate);
     }
 
-    private initializeNativeApi(exports: any, sampleRate: number): boolean {
+    private initializeNativeApi(exports: Open303Api, sampleRate: number): boolean {
         wlog('[Open303] Using native multi-instance API (open303_*)');
         try {
             // Create instance
@@ -310,7 +326,7 @@ export class Open303EngineSession {
     /** Initialise the authentic rosic::Open303 multi-instance handle alongside
      *  the custom open303 instance.  Failures are non-fatal — the custom engine
      *  remains the default and engine switching will simply be unavailable. */
-    private initializeJc303MultiInstance(exports: any, sampleRate: number): void {
+    private initializeJc303MultiInstance(exports: HyphonNativeSessionExports, sampleRate: number): void {
         if (!hasJc303Api(exports)) {
             wlog('[Open303] jc303 multi-instance API not available in this WASM build');
             return;
@@ -346,7 +362,7 @@ export class Open303EngineSession {
     /** Discover the native 303 model registry (open303_get_model_* exports).
      *  Absent on WASM builds that predate the voices architecture — model
      *  selection then falls back to plain engine-family switching. */
-    private discoverModelRegistry(exports: any): void {
+    private discoverModelRegistry(exports: HyphonNativeSessionExports): void {
         if (typeof exports.open303_get_model_count !== 'function' ||
             typeof exports.open303_get_model_id !== 'function' ||
             typeof exports.open303_get_model_engine !== 'function') {

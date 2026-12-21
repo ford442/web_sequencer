@@ -10,6 +10,9 @@ import { EffectsControlMixin } from '../../engines/singing-voice/effectsControl'
 import type { SingingVoiceHost } from '../../engines/singing-voice/host';
 import { BASS_TRIGGER_STRIDE, DRUM_TRIGGER_STRIDE, createSidechainRing } from '../../shared/rt/sidechainTriggerRing';
 
+/** `expect.stringContaining` is typed `any`; as a string it can sit inside a typed expected object. */
+const stringContaining = (text: string): string => expect.stringContaining(text) as string;
+
 type Posted = Record<string, unknown>;
 type ProcessorInstance = {
   port: { postMessage: ReturnType<typeof vi.fn>; onmessage: ((e: MessageEvent) => unknown) | null };
@@ -137,13 +140,13 @@ describe('RubberBandProcessor FX backend selection', () => {
   it('falls back to TS with a reason when the exports are missing — never silently', async () => {
     const { posted, warn } = await boot(stretcherOnlyModule());
     const ready = posted.find((m) => m.type === 'READY');
-    expect(ready).toMatchObject({ fxBackend: 'ts', fxReason: expect.stringContaining('no rb_fx_* exports') });
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('TypeScript fallback'));
+    expect(ready).toMatchObject({ fxBackend: 'ts', fxReason: stringContaining('no rb_fx_* exports') });
+    expect(warn).toHaveBeenCalledWith(stringContaining('TypeScript fallback'));
   });
 
   it('honours an explicit fxBackend: ts request', async () => {
     const { posted } = await boot(fxModule(), { fxBackend: 'ts' });
-    expect(posted.find((m) => m.type === 'READY')).toMatchObject({ fxBackend: 'ts', fxReason: expect.stringContaining('forced') });
+    expect(posted.find((m) => m.type === 'READY')).toMatchObject({ fxBackend: 'ts', fxReason: stringContaining('forced') });
   });
 
   it('reports FX_BACKEND ts when the native chain fails mid-session', async () => {
@@ -153,7 +156,7 @@ describe('RubberBandProcessor FX backend selection', () => {
     expect(processor.port.postMessage).toHaveBeenCalledWith({
       type: 'FX_BACKEND',
       backend: 'ts',
-      reason: expect.stringContaining('rb_fx_sample_alloc'),
+      reason: stringContaining('rb_fx_sample_alloc'),
     });
   });
 });
@@ -185,7 +188,7 @@ describe('RubberBandProcessor native FX runtime failure', () => {
     p.process([], outputs, parameters);
 
     const fxMessages = processor.port.postMessage.mock.calls.map((c) => c[0] as Posted).filter((m) => m.type === 'FX_BACKEND');
-    expect(fxMessages).toEqual([{ type: 'FX_BACKEND', backend: 'ts', reason: expect.stringContaining('rb_fx_process: Error: boom') }]);
+    expect(fxMessages).toEqual([{ type: 'FX_BACKEND', backend: 'ts', reason: stringContaining('rb_fx_process: Error: boom') }]);
     expect(errors).not.toHaveBeenCalledWith('DSP Error:', expect.anything());
   });
 

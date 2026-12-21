@@ -36,6 +36,9 @@ import { hasRustFilterApi } from '../rustFilter';
 import { hasWamDistortionApi, type WamDistortionExports } from '../wamDistortion';
 import { createDistortionKernel, distortNoteOffline } from '../../audio/offline/OfflineDistortionStage';
 
+/** `expect.stringContaining` is typed `any`; as a string it can sit inside a typed expected object. */
+const stringContaining = (text: string): string => expect.stringContaining(text) as string;
+
 const WASM = join(__dirname, '../../../public/rust_osc.wasm');
 const WAM_WASM = join(__dirname, '../../wasm/wamFilter.wasm');
 const RATE = 48000;
@@ -563,7 +566,7 @@ describe('rust-distortion-processor on the real kernel', () => {
     it('refuses a module that is not rust_osc.wasm (no rdst_* exports), silent, with the reason', () => {
         const wam = new WebAssembly.Module(new Uint8Array(readFileSync(WAM_WASM)));
         const node = new Ctor({ processorOptions: { module: wam } });
-        expect(node.port.posted[0]).toMatchObject({ type: 'error', reason: expect.stringContaining('rdst_*') });
+        expect(node.port.posted[0]).toMatchObject({ type: 'error', reason: stringContaining('rdst_*') });
         const out = new Float32Array(BLOCK);
         node.process([[new Float32Array(BLOCK).fill(1)]], [[out]], params(1, 1));
         expect(peak(out)).toBe(0);
