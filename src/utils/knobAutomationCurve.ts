@@ -1,4 +1,4 @@
-import type { AutomationInterpolation, AutomationLanePoint, UnifiedAutomationLane } from '../types';
+import type { AutomationLanePoint, UnifiedAutomationLane } from '../types';
 
 /** Sample a lane into normalized arc values for mini knob ghost curves. */
 export function sampleLaneArcValues(

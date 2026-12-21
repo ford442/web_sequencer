@@ -35,7 +35,7 @@ export interface BakedRbsArrangement {
 }
 
 function sliceMeasure(seq: PartSequence, from: number, rows: number, stepCount: number): PartSequence {
-  const steps: PartSequence['steps'] = new Array(stepCount).fill(null);
+  const steps: PartSequence['steps'] = new Array<PartSequence['steps'][number]>(stepCount).fill(null);
   for (let i = 0; i < rows; i++) steps[i] = seq.steps[from + i] ?? null;
   const out: PartSequence = { steps };
   if (seq.automation) {

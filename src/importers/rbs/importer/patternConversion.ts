@@ -55,7 +55,7 @@ export function convertTb303ToPartSequence(
   numSteps: number,
   _isBassTrack: boolean,
 ): PartSequence {
-  const steps: (Note | null)[] = Array(numSteps).fill(null);
+  const steps: (Note | null)[] = Array<Note | null>(numSteps).fill(null);
   const rests = new Array<RestStep | null>(numSteps).fill(null);
 
   for (let i = 0; i < tb303.steps.length && i < numSteps; i++) {
@@ -104,7 +104,7 @@ export function expandPattern16To32(
   steps16: Tb303Step[],
   _isBassTrack: boolean,
 ): PartSequence {
-  const steps32: (Note | null)[] = Array(32).fill(null);
+  const steps32: (Note | null)[] = Array<Note | null>(32).fill(null);
   const rests32 = new Array<RestStep | null>(32).fill(null);
 
   for (let i = 0; i < 16; i++) {
@@ -172,7 +172,7 @@ export function convertDrumPattern(
   numSteps: number,
   drumType: 'kick' | 'snare' | 'closedHat' | 'openHat',
 ): PartSequence {
-  const steps: (Note | null)[] = Array(numSteps).fill(null);
+  const steps: (Note | null)[] = Array<Note | null>(numSteps).fill(null);
   const defaultNote = getDefaultDrumNote(drumType);
 
   for (let i = 0; i < drumSteps.length && i < numSteps; i++) {
@@ -245,7 +245,7 @@ export function convertPattern(ctx: ImporterContext, raw: RawRbsData, _warnings:
     partB,
     bass2: ctx.options.tb303ATarget === 'bass2' ? partA :
       ctx.options.tb303BTarget === 'bass2' ? partB :
-        { steps: Array(numSteps).fill(null) },
+        { steps: Array<Note | null>(numSteps).fill(null) },
     kick,
     snare,
     closedHat,

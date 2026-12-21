@@ -8,9 +8,9 @@ import type { TrackKey } from '../../constants/appDefaults';
  * which tracks `exportStemsToZip` renders and which it replaces with silence.
  */
 
-const renderSynthPattern = vi.fn();
-const renderDrumPattern = vi.fn();
-const renderSamplerBankPattern = vi.fn();
+const renderSynthPattern = vi.fn<(...args: unknown[]) => unknown>();
+const renderDrumPattern = vi.fn<(...args: unknown[]) => unknown>();
+const renderSamplerBankPattern = vi.fn<(...args: unknown[]) => unknown>();
 
 vi.mock('../patternRenderer', () => ({
     bass2ToSynthParams: (b: unknown) => b,
@@ -82,7 +82,7 @@ function stubOfflineAudioContext(): void {
     // expression: Vitest >= 4 invokes it via Reflect.construct.
     globalThis.OfflineAudioContext = vi.fn().mockImplementation(
         function (channels: number, length: number, sampleRate: number) { return {
-            createBuffer: (ch: number, len: number, rate: number) => fakeBuffer(0, len, ch),
+            createBuffer: (ch: number, len: number, _rate: number) => fakeBuffer(0, len, ch),
             length,
             sampleRate,
             numberOfChannels: channels,

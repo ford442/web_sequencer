@@ -16,26 +16,12 @@
 
 import type {
   SavedSongData,
-  Pattern,
-  PartSequence,
-  Note,
   SynthParams,
-  Bass2Params,
-  KickParams,
-  SnareParams,
-  HatParams,
-  SamplerParams,
   SamplerBankParams,
-  TrackKey,
-  AutomationPoint
 } from '../../types';
 
-import {
-  AISongStorage,
-  type AISongUploadOptions,
-  type AISongMetadata
-} from '../../services/AISongStorage';
-import type { StorageResult, UploadSuccess, StorageError } from '../../services/CloudStorage';
+import type { AISongMetadata } from '../../services/AISongStorage';
+import type { StorageError } from '../../services/CloudStorage';
 import { isSupportedAISongVersion } from './versioning';
 import { VALID_PARAMETERS_BY_TARGET } from './automationParameters';
 import {

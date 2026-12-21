@@ -36,9 +36,9 @@ const loadWasm = async () => {
             }
         });
         wasmInstance = instance.exports as unknown as WasmExports;
-        try { engineTelemetry.registerResolution('audioExport','wasm','loaded'); } catch (e) { /* noop */ }
+        try { engineTelemetry.registerResolution('audioExport','wasm','loaded'); } catch { /* noop */ }
     } catch (e) {
-        try { engineTelemetry.registerResolution('audioExport','js','failed to load wasm: ' + String(e)); } catch (err) { /* noop */ }
+        try { engineTelemetry.registerResolution('audioExport','js','failed to load wasm: ' + String(e)); } catch { /* noop */ }
         console.warn("Failed to load audioExport.wasm, using JS fallback", e);
     }
 };

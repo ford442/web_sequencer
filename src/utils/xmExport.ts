@@ -21,7 +21,7 @@ import type { Stem303PartReport } from './stemExportTypes';
 import { resolveExportSampleRate, type SampleRatePref } from './audioContextPolicy';
 import type { TrackLengths } from './songMeter';
 import {
-    XM_CHANNEL_COUNT, XM_TRACK_MAP, XM_SAMPLER_BANK_COUNT,
+    XM_CHANNEL_COUNT, XM_SAMPLER_BANK_COUNT,
     buildXmSongPatterns, formatTruncationMessage,
     type XmTruncationReport
 } from './xmPatternFill';

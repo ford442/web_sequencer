@@ -36,7 +36,7 @@ class UnicodeProcessor {
         const maxLen = Math.max(...textIdsLengths);
 
         const textIds = processedTexts.map(text => {
-            const row = new Array(maxLen).fill(0);
+            const row = new Array<number>(maxLen).fill(0);
             for (let j = 0; j < text.length; j++) {
                 const codePoint = text.codePointAt(j);
                 row[j] = (codePoint !== undefined && codePoint < this.indexer.length) ? this.indexer[codePoint] : -1;
@@ -90,7 +90,7 @@ export class SupertonicService {
     private textProcessor: UnicodeProcessor | null = null;
     private cfgs: TTSConfig | null = null;
     private currentStyle: Style | null = null;
-    private preloadManifest: boolean[] = new Array(8).fill(false);
+    private preloadManifest: boolean[] = new Array<boolean>(8).fill(false);
     private isPreloading = false;
     private lastTokenDurations: number[] | null = null;
     private unavailableReason: string | null = null;
@@ -127,7 +127,7 @@ export class SupertonicService {
             // We attempt 'webgpu' first. If the browser doesn't support it,
             // ORT falls back to 'wasm' automatically.
             // annotations are removed because the type is not exported by ort
-            const sessionOptions: any = {
+            const sessionOptions = {
                 executionProviders: [{ name: 'webgpu' }, { name: 'wasm' }],
                 graphOptimizationLevel: 'all'
             };

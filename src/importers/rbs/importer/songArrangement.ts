@@ -3,7 +3,7 @@ import { TICKS_PER_BAR, TRAK_TRACK_INDEX } from '../types';
 import { MAX_TRACK_PATTERN_SLOTS } from '../../../constants';
 import { deriveActiveTrackSlotsFromStructure } from '../../../utils/trackStorageUtils';
 import { isTrakParamAutomationEvent, isTrakPatternSelectEvent } from '../trakControllers';
-import type { Pattern } from '../../../types';
+import type { Bass2Params, Pattern } from '../../../types';
 import {
   convertTb303ToPartSequence,
   expandPattern16To32,
@@ -48,13 +48,13 @@ export function buildSongArrangement(
   const isExpansion = numSteps === 32 && raw.project.patternLength === 16;
 
   const maxSlots = MAX_TRACK_PATTERN_SLOTS;
-  const partASlots: (Pattern['partA'] | null)[] = Array(maxSlots).fill(null);
-  const partBSlots: (Pattern['partB'] | null)[] = Array(maxSlots).fill(null);
-  const bass2Slots: (Pattern['bass2'] | null)[] = Array(maxSlots).fill(null);
-  const kickSlots: (Pattern['kick'] | null)[] = Array(maxSlots).fill(null);
-  const snareSlots: (Pattern['snare'] | null)[] = Array(maxSlots).fill(null);
-  const closedHatSlots: (Pattern['closedHat'] | null)[] = Array(maxSlots).fill(null);
-  const openHatSlots: (Pattern['openHat'] | null)[] = Array(maxSlots).fill(null);
+  const partASlots: (Pattern['partA'] | null)[] = Array<Pattern['partA'] | null>(maxSlots).fill(null);
+  const partBSlots: (Pattern['partB'] | null)[] = Array<Pattern['partB'] | null>(maxSlots).fill(null);
+  const bass2Slots: (Pattern['bass2'] | null)[] = Array<Pattern['bass2'] | null>(maxSlots).fill(null);
+  const kickSlots: (Pattern['kick'] | null)[] = Array<Pattern['kick'] | null>(maxSlots).fill(null);
+  const snareSlots: (Pattern['snare'] | null)[] = Array<Pattern['snare'] | null>(maxSlots).fill(null);
+  const closedHatSlots: (Pattern['closedHat'] | null)[] = Array<Pattern['closedHat'] | null>(maxSlots).fill(null);
+  const openHatSlots: (Pattern['openHat'] | null)[] = Array<Pattern['openHat'] | null>(maxSlots).fill(null);
 
   const numA = Math.min(maxSlots, songData.patternBanks.tb303A.length);
   for (let i = 0; i < numA; i++) {
@@ -105,7 +105,6 @@ export function buildSongArrangement(
 
   for (let bar = 0; bar < totalBars; bar++) {
     const barStart = bar * TICKS_PER_BAR;
-    const barEnd = barStart + TICKS_PER_BAR;
 
     const partAIdx = findActivePatternAtTick(tb303_1Track, barStart, maxSlots);
     const partBIdx = findActivePatternAtTick(tb303_2Track, barStart, maxSlots);
@@ -150,7 +149,7 @@ export function buildSongArrangement(
       synthB: buildTrackParamSlots(songData.patternBanks.tb303B, maxSlots, false, voiceFieldsB),
       bass2: ctx.options.tb303BTarget === 'bass2'
         ? buildTrackParamSlots(songData.patternBanks.tb303B, maxSlots, true, voiceFieldsB)
-        : Array(maxSlots).fill(null),
+        : Array<Partial<Bass2Params> | null>(maxSlots).fill(null),
     },
     songStructure,
     activeTrackSlots: deriveActiveTrackSlotsFromStructure(songStructure),

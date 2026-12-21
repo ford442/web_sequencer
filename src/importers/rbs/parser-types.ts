@@ -23,23 +23,7 @@
  * Comprehensive error handling with detailed offset information.
  */
 
-import type {
-  RawRbsData,
-  RbsProject,
-  Tb303PatternA,
-  Tb303PatternB,
-  DrumPattern,
-  PcfSettings,
-  AutomationLane,
-  RbsBinaryHeader,
-  RbsRawStep,
-  RbsRawAutomationLane,
-  RbsGlobData,
-  RbsTrakEvent,
-  RbsTrakData,
-  RbsSongData,
-} from './types';
-import { AUTOMATION_PARAMETER_MAP, TICKS_PER_BAR, TRAK_TRACK_INDEX } from './types';
+import type { RawRbsData } from './types';
 
 /** Parser error types for granular error handling */
 export type RbsParserError =
@@ -170,9 +154,6 @@ export const NOTE_TIE = 254;
 
 /** Maximum number of TRAK events to parse (safety cap) */
 export const MAX_TRAK_EVENTS = 100000;
-
-/** Maximum song length in measures for arrangement import */
-const MAX_SONG_BARS = 64;
 
 /**
  * IFF DEVL device chunk layouts (RBS42 / rbs.h).

@@ -53,7 +53,7 @@ export function hyphonWaveformToRbs(waveform: string): 0 | 1 {
  */
 export function collapseHyphonStepsTo16(steps: (Note | null)[]): (Note | null)[] {
   if (steps.length <= 16) {
-    return steps.slice(0, 16).concat(Array(Math.max(0, 16 - steps.length)).fill(null));
+    return steps.slice(0, 16).concat(Array<Note | null>(Math.max(0, 16 - steps.length)).fill(null));
   }
   if (steps.length !== 32) {
     return steps.slice(0, 16);
@@ -184,7 +184,7 @@ export function buildDrumPatternFromHyphon(
     snare: partSequenceToDrumBooleans(pattern.snare, collapse32),
     closedHat: partSequenceToDrumBooleans(pattern.closedHat, collapse32),
     openHat: partSequenceToDrumBooleans(pattern.openHat, collapse32),
-    accent: Array(16).fill(0),
+    accent: Array<number>(16).fill(0),
     kitType,
   };
 }
@@ -209,21 +209,21 @@ export function buildDrumPatternsFromTrackStorage(
     const openHat = trackStorage.openHat[i];
     if (!kick && !snare && !closedHat && !openHat) {
       patterns.push({
-        kick: Array(16).fill(false),
-        snare: Array(16).fill(false),
-        closedHat: Array(16).fill(false),
-        openHat: Array(16).fill(false),
-        accent: Array(16).fill(0),
+        kick: Array<boolean>(16).fill(false),
+        snare: Array<boolean>(16).fill(false),
+        closedHat: Array<boolean>(16).fill(false),
+        openHat: Array<boolean>(16).fill(false),
+        accent: Array<number>(16).fill(0),
         kitType,
       });
       continue;
     }
     patterns.push({
-      kick: partSequenceToDrumBooleans(kick ?? { steps: Array(16).fill(null) }, collapse32),
-      snare: partSequenceToDrumBooleans(snare ?? { steps: Array(16).fill(null) }, collapse32),
-      closedHat: partSequenceToDrumBooleans(closedHat ?? { steps: Array(16).fill(null) }, collapse32),
-      openHat: partSequenceToDrumBooleans(openHat ?? { steps: Array(16).fill(null) }, collapse32),
-      accent: Array(16).fill(0),
+      kick: partSequenceToDrumBooleans(kick ?? { steps: Array<Note | null>(16).fill(null) }, collapse32),
+      snare: partSequenceToDrumBooleans(snare ?? { steps: Array<Note | null>(16).fill(null) }, collapse32),
+      closedHat: partSequenceToDrumBooleans(closedHat ?? { steps: Array<Note | null>(16).fill(null) }, collapse32),
+      openHat: partSequenceToDrumBooleans(openHat ?? { steps: Array<Note | null>(16).fill(null) }, collapse32),
+      accent: Array<number>(16).fill(0),
       kitType,
     });
   }

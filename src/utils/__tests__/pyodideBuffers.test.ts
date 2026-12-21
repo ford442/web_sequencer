@@ -18,7 +18,7 @@ describe('generatePyodideLoopBuffer', () => {
     };
     const context = {
       sampleRate: 44100,
-      createBuffer: vi.fn((ch: number, len: number, sr: number) => ({
+      createBuffer: vi.fn((_ch: number, len: number, sr: number) => ({
         length: len,
         sampleRate: sr,
         getChannelData: () => new Float32Array(len),

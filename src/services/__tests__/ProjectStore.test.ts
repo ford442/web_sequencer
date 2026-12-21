@@ -7,7 +7,7 @@ import {
     type ProjectFileBackend,
 } from '@/services/ProjectStore';
 import { AUTOSAVE_KEY } from '@/utils/projectPersistence';
-import type { SavedSongData } from '@/types';
+import type { Note, PartSequence, SavedSongData } from '@/types';
 
 // ── in-memory backend, mirrors ProjectStore's own MemoryBackend fallback ──────
 
@@ -53,7 +53,8 @@ function makeMemoryBackend(): ProjectFileBackend {
     };
 }
 
-const EMPTY_SEQUENCE = { steps: Array(32).fill(null) };
+type SongParams = SavedSongData['params'];
+const EMPTY_SEQUENCE: PartSequence = { steps: Array<Note | null>(32).fill(null) };
 function makeSong(overrides: Partial<SavedSongData> = {}): SavedSongData {
     return {
         version: 1,
@@ -65,16 +66,16 @@ function makeSong(overrides: Partial<SavedSongData> = {}): SavedSongData {
             snare: EMPTY_SEQUENCE,
             closedHat: EMPTY_SEQUENCE,
             openHat: EMPTY_SEQUENCE,
-            sampler: Array(8).fill(EMPTY_SEQUENCE),
+            sampler: Array<PartSequence>(8).fill(EMPTY_SEQUENCE),
         },
         params: {
-            synthA: { waveform: 'sawtooth', pitch: 0, filterCutoff: 2000, filterResonance: 1, attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3, length: 1, volume: 0.8, delayTime: 0, delayFeedback: 0, delayMix: 0 } as any,
-            synthB: { waveform: 'square', pitch: 0, filterCutoff: 2000, filterResonance: 1, attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3, length: 1, volume: 0.8, delayTime: 0, delayFeedback: 0, delayMix: 0 } as any,
-            kick: { pitch: 0, decay: 0.5, tone: 0.5, volume: 0.8 } as any,
-            snare: { decay: 0.3, tone: 0.5, noise: 0.5, volume: 0.8 } as any,
-            closedHat: { pitch: 0, decay: 0.1, volume: 0.8 } as any,
-            openHat: { pitch: 0, decay: 0.4, volume: 0.8 } as any,
-            sampler: Array(8).fill({ sampleName: '', playbackSpeed: 1, volume: 1, filterCutoff: 20000, filterResonance: 0, drive: 0, delaySend: 0 }) as any,
+            synthA: { waveform: 'sawtooth', pitch: 0, filterCutoff: 2000, filterResonance: 1, attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3, length: 1, volume: 0.8, delayTime: 0, delayFeedback: 0, delayMix: 0 } as SongParams['synthA'],
+            synthB: { waveform: 'square', pitch: 0, filterCutoff: 2000, filterResonance: 1, attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3, length: 1, volume: 0.8, delayTime: 0, delayFeedback: 0, delayMix: 0 } as SongParams['synthB'],
+            kick: { pitch: 0, decay: 0.5, tone: 0.5, volume: 0.8 } as SongParams['kick'],
+            snare: { decay: 0.3, tone: 0.5, noise: 0.5, volume: 0.8 } as SongParams['snare'],
+            closedHat: { pitch: 0, decay: 0.1, volume: 0.8 } as SongParams['closedHat'],
+            openHat: { pitch: 0, decay: 0.4, volume: 0.8 } as SongParams['openHat'],
+            sampler: Array<SongParams['sampler'][number]>(8).fill({ sampleName: '', playbackSpeed: 1, volume: 1, filterCutoff: 20000, filterResonance: 0, drive: 0, delaySend: 0 } as SongParams['sampler'][number]),
         },
         trackStorage: {},
         activeTrackSlots: { partA: 0, partB: 0, bass2: 0, kick: 0, snare: 0, closedHat: 0, openHat: 0, sampler: 0 },
@@ -129,7 +130,7 @@ describe('ProjectStore', () => {
             { id: 'eh', symbol: 'EH', start: 0.1, end: 0.5, pitchBend: 12, volume: 0.8, elasticity: 1.35 },
             { id: 'ow', symbol: 'OW', start: 0.6, end: 1, pitchBend: 0, elasticity: 0.7 },
         ];
-        const steps = Array(32).fill(null);
+        const steps = Array<Note | null>(32).fill(null);
         steps[4] = { note: 'C4', velocity: 1, length: 2, phonemes };
         const song = makeSong();
         song.pattern.sampler = [{ steps }, ...song.pattern.sampler.slice(1)];

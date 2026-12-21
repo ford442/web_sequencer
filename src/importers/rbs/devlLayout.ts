@@ -316,7 +316,7 @@ export interface DevlPcfChunkData {
  * Parse DEVL `PCF ` chunk (12 bytes).
  * RBS42: enabled, frequency, resonance, amount, wave, decay, mode (BP/LP).
  */
-export function parseDevlPcfChunk(bytes: Uint8Array, offset: number, size = PCF_CHUNK_PAYLOAD_SIZE): DevlPcfChunkData {
+export function parseDevlPcfChunk(bytes: Uint8Array, offset: number): DevlPcfChunkData {
   const enabled = (bytes[offset] ?? 0) !== 0;
   return {
     enabled,
@@ -406,7 +406,7 @@ export function buildPcfSettingsFromDevl(
     decay: pcf.decay,
     pattern: pcf.enabled
       ? pcfWaveToStepPattern(pcf.wave, pcf.envAmount, pcf.cutoff)
-      : Array(16).fill(0),
+      : Array<number>(16).fill(0),
     waveIndex: pcf.wave,
     target: targets,
   };
@@ -426,7 +426,7 @@ export function disabledPcfSettings(): PcfSettings {
     resonance: 48,
     envAmount: 64,
     decay: 48,
-    pattern: Array(16).fill(0),
+    pattern: Array<number>(16).fill(0),
     target: { tb303A: false, tb303B: false, drums: false },
   };
 }

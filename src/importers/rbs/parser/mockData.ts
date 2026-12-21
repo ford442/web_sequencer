@@ -34,7 +34,7 @@ export function generateEmptyTb303PatternB(): Tb303PatternB {
 }
 
 export function generateEmptyDrumPattern(): DrumPattern {
-  const silent = Array(16).fill(false);
+  const silent = Array<boolean>(16).fill(false);
   return {
     kick: [...silent],
     snare: [...silent],
@@ -92,7 +92,7 @@ export function generateMockDrumPattern(): DrumPattern {
     snare,
     closedHat,
     openHat,
-    accent: Array(16).fill(0),
+    accent: Array<number>(16).fill(0),
     kitType: '808',
     tuning: {
       kick: 0,
@@ -117,7 +117,7 @@ export function generateMockPcfSettings(): PcfSettings {
     resonance: 40,
     envAmount: 60,
     decay: 40,
-    pattern: Array(16).fill(0).map((_, i) => Math.floor(40 + Math.sin(i * Math.PI / 8) * 30)),
+    pattern: Array<number>(16).fill(0).map((_, i) => Math.floor(40 + Math.sin(i * Math.PI / 8) * 30)),
     target: {
       tb303A: true,
       tb303B: false,

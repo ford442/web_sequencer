@@ -3,7 +3,6 @@
 // Base URL: https://storage.noahcohn.com (nginx on 443 proxies /api/ to the backend)
 
 import { log } from '@/utils/log';
-import type { SavedSongData } from '../types';
 
 // =============================================================================
 // API CONFIGURATION
@@ -355,7 +354,7 @@ export const CloudStorage = {
         return { success: false, error };
       }
       
-      const data: ApiSongResponse[] = await resWithInterceptors.json();
+      const data = (await resWithInterceptors.json()) as ApiSongResponse[];
       
       // Map API response to CloudSongMeta
       const mapped: CloudSongMeta[] = data.map(item => ({
@@ -405,7 +404,7 @@ export const CloudStorage = {
         };
       }
 
-      const data = await resWithInterceptors.json();
+      const data: unknown = await resWithInterceptors.json();
       return { success: true, data };
     } catch (e) {
       console.error("[CloudStorage] Get song error:", e);
@@ -449,7 +448,7 @@ export const CloudStorage = {
         };
       }
 
-      const data: ApiUploadResponse = await resWithInterceptors.json();
+      const data = (await resWithInterceptors.json()) as ApiUploadResponse;
       
       const result: UploadSuccess = {
         id: data.id,
@@ -500,7 +499,7 @@ export const CloudStorage = {
       }
 
       // Parse the rich response from backend
-      const responseData = await resWithInterceptors.json().catch(() => ({}));
+      const responseData = (await resWithInterceptors.json().catch(() => ({}))) as { action?: string; id?: string };
       return { 
         success: true, 
         data: {
@@ -554,7 +553,7 @@ export const CloudStorage = {
         };
       }
 
-      const data: ApiUploadResponse = await resWithInterceptors.json();
+      const data = (await resWithInterceptors.json()) as ApiUploadResponse;
       
       const result: UploadSuccess = {
         id: data.id,

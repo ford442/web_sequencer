@@ -167,7 +167,7 @@ function noteEventsForSequence(
   return events;
 }
 
-function buildNoteTrack(name: string, channel: number, events: RawMidiEvent[]): ByteWriter {
+function buildNoteTrack(name: string, events: RawMidiEvent[]): ByteWriter {
   const body = new ByteWriter();
   body.varint(0).u8(0xff).u8(0x03).varint(name.length).str(name);
 
@@ -219,7 +219,7 @@ export class SmfExporter {
         const seq = timeline.sequences[key];
         if (!seq.steps.some((s) => s !== null)) return;
         const events = noteEventsForSequence(seq.steps, TRACK_CHANNEL[key], undefined, skippedNotes);
-        noteTrackChunks.push(buildNoteTrack(key, TRACK_CHANNEL[key], events));
+        noteTrackChunks.push(buildNoteTrack(key, events));
       });
 
       const drumEvents: RawMidiEvent[] = [];
@@ -228,14 +228,14 @@ export class SmfExporter {
         drumEvents.push(...noteEventsForSequence(seq.steps, 9, DRUM_GM_NOTE[key]));
       });
       if (drumEvents.length > 0) {
-        noteTrackChunks.push(buildNoteTrack('drums', 9, drumEvents));
+        noteTrackChunks.push(buildNoteTrack('drums', drumEvents));
       }
 
       timeline.sequences.sampler.forEach((seq, bank) => {
         if (!seq.steps.some((s) => s !== null)) return;
         const channel = samplerChannel(bank);
         const events = noteEventsForSequence(seq.steps, channel, undefined, skippedNotes);
-        noteTrackChunks.push(buildNoteTrack(`sampler ${bank}`, channel, events));
+        noteTrackChunks.push(buildNoteTrack(`sampler ${bank}`, events));
       });
 
       if (noteTrackChunks.length === 0) {

@@ -212,7 +212,7 @@ export function parseDevlPcfSettings(ctx: ParserBinaryContext, devlChunks: IffCh
     return disabledPcfSettings();
   }
 
-  const pcfData = parseDevlPcfChunk(ctx.rawBytes, pcfChunk.offset, pcfChunk.size);
+  const pcfData = parseDevlPcfChunk(ctx.rawBytes, pcfChunk.offset);
   const mixrPcfId = mixrChunk
     ? parseDevlMixrPcfDeviceId(ctx.rawBytes, mixrChunk.offset)
     : 0;

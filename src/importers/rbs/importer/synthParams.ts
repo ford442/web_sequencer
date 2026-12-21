@@ -162,10 +162,28 @@ export function mapTb303PatternToSynthParams(
 export function buildTrackParamSlots(
   patterns: Tb303PatternA[],
   maxSlots: number,
+  asBass2: true,
+  voiceFields?: RbsTb303VoiceFields,
+): (Partial<Bass2Params> | null)[];
+export function buildTrackParamSlots(
+  patterns: Tb303PatternA[],
+  maxSlots: number,
+  asBass2: false,
+  voiceFields?: RbsTb303VoiceFields,
+): (Partial<SynthParams> | null)[];
+export function buildTrackParamSlots(
+  patterns: Tb303PatternA[],
+  maxSlots: number,
+  asBass2: boolean,
+  voiceFields?: RbsTb303VoiceFields,
+): (Partial<SynthParams> | Partial<Bass2Params> | null)[];
+export function buildTrackParamSlots(
+  patterns: Tb303PatternA[],
+  maxSlots: number,
   asBass2: boolean,
   voiceFields: RbsTb303VoiceFields = RBS_TB303_VOICE_FIELDS,
 ): (Partial<SynthParams> | Partial<Bass2Params> | null)[] {
-  const slots: (Partial<SynthParams> | Partial<Bass2Params> | null)[] = Array(maxSlots).fill(null);
+  const slots: (Partial<SynthParams> | Partial<Bass2Params> | null)[] = Array<Partial<SynthParams> | Partial<Bass2Params> | null>(maxSlots).fill(null);
   const count = Math.min(maxSlots, patterns.length);
   for (let i = 0; i < count; i++) {
     slots[i] = mapTb303PatternToSynthParams(patterns[i], asBass2, voiceFields);

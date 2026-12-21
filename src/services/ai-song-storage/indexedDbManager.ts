@@ -104,7 +104,7 @@ class IndexedDBManager {
       const store = tx.objectStore(DB_CONFIG.STORES.SONG_ERRORS);
       const request = store.get(songId);
       request.onsuccess = () => {
-        const result = request.result;
+        const result = request.result as { error: StorageErrorInfo } | undefined;
         resolve(result ? result.error : null);
       };
       request.onerror = () => reject(request.error);

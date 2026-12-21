@@ -313,7 +313,8 @@ export interface AutomationIssue {
 }
 
 /** Pattern lane on one target/parameter, by pattern id. */
-type LaneByPattern = Map<string, { lane: AIAutomationLane; index: number }>;
+type LaneEntry = { lane: AIAutomationLane; index: number };
+type LaneByPattern = Map<string, LaneEntry>;
 
 /**
  * The pattern whose lane plays on `target` in one measure: the pattern its
@@ -359,7 +360,7 @@ export function tilePatternAutomation(
   for (const [id, pattern] of Object.entries(block.patterns)) {
     (pattern.automation ?? []).forEach((lane, index) => {
       const key = `${lane.target}.${lane.parameter}`;
-      const lanes = byKey.get(key) ?? new Map();
+      const lanes = byKey.get(key) ?? new Map<string, LaneEntry>();
       lanes.set(id, { lane, index });
       byKey.set(key, lanes);
     });
@@ -581,7 +582,7 @@ export function createEmptyAutomationLane(
   return {
     target,
     parameter,
-    steps: Array(length).fill(null),
+    steps: Array<number | null>(length).fill(null),
     interpolation: 'step'
   };
 }
@@ -610,7 +611,7 @@ export function interpolateAutomation(
   mode: AIInterpolationMode = 'linear'
 ): number[] {
   if (points.length === 0) {
-    return Array(length).fill(0);
+    return Array<number>(length).fill(0);
   }
 
   const result: number[] = [];

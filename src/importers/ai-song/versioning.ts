@@ -337,7 +337,7 @@ export function generatePreviewData(aiSong: AISongData): PreviewData {
 
   // Generate pattern grid (32x8)
   // Grid shows which steps have any notes across all tracks
-  const patternGrid: boolean[][] = Array(GRID_ROWS).fill(null).map(() => Array(NUM_STEPS).fill(false));
+  const patternGrid: boolean[][] = Array.from({ length: GRID_ROWS }, () => Array<boolean>(NUM_STEPS).fill(false));
 
   // Fill grid based on note presence
   for (const track of tracks) {
