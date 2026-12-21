@@ -423,8 +423,8 @@ describe('validateBeforeUpload reads the real SavedSongData fields', () => {
       ...song,
       pattern: {
         ...song.pattern,
-        partA: { steps: Array(32).fill(null) },
-        kick: { steps: Array(32).fill(null) },
+        partA: { steps: Array<Note | null>(32).fill(null) },
+        kick: { steps: Array<Note | null>(32).fill(null) },
       },
     };
 

@@ -291,7 +291,8 @@ describe('the live worklets on the fixed heap', () => {
     errors.mockRestore();
     const fallbacks = fxBackendMessages();
     expect(fallbacks).toHaveLength(1);
-    expect(fallbacks[0]).toMatchObject({ backend: 'ts', reason: expect.stringContaining('rb_fx_sample_alloc') });
+    const reasonMatcher: unknown = expect.stringContaining('rb_fx_sample_alloc');
+    expect(fallbacks[0]).toMatchObject({ backend: 'ts', reason: reasonMatcher });
     expect(rms(out)).toBeGreaterThan(0.01);
     expect(module.HEAPF32.buffer.byteLength).toBe(HEAP_BYTES);
   });

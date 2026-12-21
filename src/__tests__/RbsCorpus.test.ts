@@ -62,7 +62,7 @@ corpusSuite('external', isExternalCorpusEnabled());
 
 describe('RBS corpus harness (always on)', () => {
   it('rejects Standard MIDI masquerading as .rbs', async () => {
-    const { readFileSync, existsSync } = await import('node:fs');
+    const { existsSync } = await import('node:fs');
     const { resolve } = await import('node:path');
     const midPath = resolve(process.cwd(), 'test-fixtures/10_isotherms.mid');
     if (!existsSync(midPath)) return;

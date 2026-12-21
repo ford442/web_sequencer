@@ -18,6 +18,13 @@ import { PhonemeBufferPool, DEFAULT_DURATION_GRID_MS } from '../services/Phoneme
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Private members of PhonemeBufferPool the tests reach into. */
+interface PhonemeBufferPoolInternals {
+    pool: Map<string, Map<number, AudioBuffer>>;
+    handleWorkerMessage(event: MessageEvent): void;
+}
+const internalsOf = (p: PhonemeBufferPool) => p as unknown as PhonemeBufferPoolInternals;
+
 /** Create a minimal mock AudioBuffer for injection into pool internals. */
 function makeMockAudioBuffer(length: number, numChannels = 1, sampleRate = 44100): AudioBuffer {
     return {
@@ -88,7 +95,7 @@ describe('PhonemeBufferPool.getNearest', () => {
 
     /** Inject a fake AudioBuffer at a given (phonemeId, targetMs) key. */
     function inject(phonemeId: string, targetMs: number, length = 4410): void {
-        const internalPool = (pool as any).pool as Map<string, Map<number, AudioBuffer>>;
+        const internalPool = internalsOf(pool).pool;
         if (!internalPool.has(phonemeId)) {
             internalPool.set(phonemeId, new Map());
         }
@@ -100,7 +107,7 @@ describe('PhonemeBufferPool.getNearest', () => {
     });
 
     it('returns null when the phoneme map exists but is empty', () => {
-        const internalPool = (pool as any).pool as Map<string, Map<number, AudioBuffer>>;
+        const internalPool = internalsOf(pool).pool;
         internalPool.set('ph1', new Map());
         expect(pool.getNearest('ph1', 100)).toBeNull();
     });
@@ -163,7 +170,7 @@ describe('PhonemeBufferPool integration smoke', () => {
         } as MessageEvent;
 
         // Invoke the private handler directly (simulates worker postMessage)
-        (pool as any).handleWorkerMessage(fakeEvent);
+        internalsOf(pool).handleWorkerMessage(fakeEvent);
 
         // Pool should now have an entry for this phoneme
         const result = pool.getNearest('bank_0_0', targetMs);
@@ -197,7 +204,7 @@ describe('PhonemeBufferPool integration smoke', () => {
                 sampleRate: 44100,
             },
         } as MessageEvent;
-        (pool as any).handleWorkerMessage(fakeEvent);
+        internalsOf(pool).handleWorkerMessage(fakeEvent);
 
         expect(pool.getNearest('ph1', 100)).not.toBeNull();
 

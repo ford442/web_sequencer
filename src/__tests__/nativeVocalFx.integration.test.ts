@@ -299,7 +299,9 @@ describe('spectral path compresses once', () => {
 
 describe('memory budget', () => {
   it('stretcher + FX chain + 30 s vocal fit the fixed rubberband.initialMemoryMb heap', async () => {
-    const budget = JSON.parse(readFileSync(join(repoRoot(), 'emscripten/wasm_memory_budget.json'), 'utf8'));
+    const budget = JSON.parse(readFileSync(join(repoRoot(), 'emscripten/wasm_memory_budget.json'), 'utf8')) as {
+      rubberband: { initialMemoryMb: number };
+    };
     const fresh = await loadRubberBandFxModule();
     assertRubberBandStretcherModule(fresh);
     const initialBytes = budget.rubberband.initialMemoryMb * 1024 * 1024;

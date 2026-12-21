@@ -156,11 +156,11 @@ describe('Open303 Oscillator', () => {
             audioWorklet: {
                 addModule: vi.fn().mockResolvedValue(undefined)
             }
-        } as any;
+        } as unknown as AudioContext;
 
         // Mock AudioWorkletNode constructor (vitest 4 uses Reflect.construct,
         // so the implementation must be a constructable function, not an arrow).
-        global.AudioWorkletNode = vi.fn().mockImplementation(function () { return mockWorkletNode; }) as any;
+        global.AudioWorkletNode = vi.fn().mockImplementation(function () { return mockWorkletNode; }) as unknown as typeof AudioWorkletNode;
     });
 
     it('should initialize successfully', async () => {
@@ -178,11 +178,12 @@ describe('Open303 Oscillator', () => {
         expect(mockAudioContext.audioWorklet.addModule).toHaveBeenCalledWith('worklet-url.js');
 
         // Verify init-wasm message was sent
+        const initData: unknown = expect.objectContaining({
+            sampleRate: 44100
+        });
         expect(mockWorkletNode.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
             type: 'init-wasm',
-            data: expect.objectContaining({
-                sampleRate: 44100
-            })
+            data: initData
         }));
     });
 

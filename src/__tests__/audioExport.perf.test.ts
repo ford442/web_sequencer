@@ -22,7 +22,7 @@ class MockAudioBuffer {
 
 // Polyfill AudioBuffer for Node environment if needed
 if (typeof AudioBuffer === 'undefined') {
-    global.AudioBuffer = MockAudioBuffer as any;
+    global.AudioBuffer = MockAudioBuffer as unknown as typeof AudioBuffer;
 }
 
 describe('audioBufferToWav Performance', () => {

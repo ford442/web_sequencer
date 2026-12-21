@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SingingVoice, clampStretchRatio, STRETCH_RATIO_LIMITS } from '../engines/SingingVoice';
 import type { AlignmentResult } from '../engines/rubberband/PhonemeAligner';
+import type { PhonemeBufferPool } from '../services/PhonemeBufferPool';
 
 // Mock AudioContext and related APIs
 class MockAudioWorkletNode {
@@ -74,15 +75,21 @@ class MockAudioContext {
     }
 }
 
-globalThis.AudioWorkletNode = MockAudioWorkletNode as any;
+globalThis.AudioWorkletNode = MockAudioWorkletNode as unknown as typeof AudioWorkletNode;
+
+/** `expect.objectContaining` typed as `unknown` (its declared return type is `any`). */
+const asymmetric = (fields: Record<string, unknown>): unknown => expect.objectContaining(fields);
 
 describe('SingingVoice Slice Triggering', () => {
     let audioContext: AudioContext;
     let voice: SingingVoice;
-    let mockWorkletNode: any;
+    let mockWorkletNode: MockAudioWorkletNode;
+
+    /** The `setValueAtTime` spy of the mock worklet's AudioParam `name`. */
+    const param = (name: string) => mockWorkletNode.parameters.get(name)!.setValueAtTime;
 
     beforeEach(async () => {
-        audioContext = new MockAudioContext() as any;
+        audioContext = new MockAudioContext() as unknown as AudioContext;
         voice = new SingingVoice(audioContext, { enablePhonemeStretching: true });
 
         // Manual setup to bypass initWorklet complexity and timeouts
@@ -116,7 +123,7 @@ describe('SingingVoice Slice Triggering', () => {
         expect(mockWorkletNode.port.postMessage).toHaveBeenCalledWith(
             expect.objectContaining({
                 type: 'noteOn',
-                data: expect.objectContaining({
+                data: asymmetric({
                     startSample: 4410,  // 0.1 * 44100
                     endSample: 13230    // 0.3 * 44100
                 })
@@ -140,7 +147,7 @@ describe('SingingVoice Slice Triggering', () => {
         const audio = new Float32Array(100);
         await voice.triggerSlice(audio, 0, mockAlignment);
 
-        expect(mockWorkletNode.parameters.get('timeRatio').setValueAtTime).toHaveBeenCalledWith(1.0, 0);
+        expect(param('timeRatio')).toHaveBeenCalledWith(1.0, 0);
     });
 
     it('should apply computed stretch ratio when targetDuration is provided', async () => {
@@ -149,7 +156,7 @@ describe('SingingVoice Slice Triggering', () => {
         const audio = new Float32Array(44100 * 0.6);
         await voice.triggerSlice(audio, 1, mockAlignment, 1.0, false, 0.4);
 
-        expect(mockWorkletNode.parameters.get('timeRatio').setValueAtTime).toHaveBeenCalledWith(
+        expect(param('timeRatio')).toHaveBeenCalledWith(
             expect.closeTo(2.0, 5), 0
         );
     });
@@ -159,7 +166,7 @@ describe('SingingVoice Slice Triggering', () => {
         const audio = new Float32Array(44100 * 0.6);
         await voice.triggerSlice(audio, 0, mockAlignment, 1.0, false, 10.0);
 
-        expect(mockWorkletNode.parameters.get('timeRatio').setValueAtTime).toHaveBeenCalledWith(
+        expect(param('timeRatio')).toHaveBeenCalledWith(
             STRETCH_RATIO_LIMITS.MAX, 0
         );
     });
@@ -169,7 +176,7 @@ describe('SingingVoice Slice Triggering', () => {
         const audio = new Float32Array(44100 * 0.6);
         await voice.triggerSlice(audio, 0, mockAlignment, 1.0, false, 0.001);
 
-        expect(mockWorkletNode.parameters.get('timeRatio').setValueAtTime).toHaveBeenCalledWith(
+        expect(param('timeRatio')).toHaveBeenCalledWith(
             STRETCH_RATIO_LIMITS.MIN, 0
         );
     });
@@ -189,7 +196,7 @@ describe('SingingVoice Slice Triggering', () => {
         const pitch = 1.5;
         await voice.triggerSlice(audio, 0, mockAlignment, pitch);
 
-        expect(mockWorkletNode.parameters.get('pitchScale').setValueAtTime).toHaveBeenCalledWith(pitch, 0);
+        expect(param('pitchScale')).toHaveBeenCalledWith(pitch, 0);
     });
 
     it('should pass startSample and endSample via process', async () => {
@@ -199,7 +206,7 @@ describe('SingingVoice Slice Triggering', () => {
         expect(mockWorkletNode.port.postMessage).toHaveBeenCalledWith(
             expect.objectContaining({
                 type: 'noteOn',
-                data: expect.objectContaining({
+                data: asymmetric({
                     startSample: 50,
                     endSample: 80
                 })
@@ -228,7 +235,7 @@ describe('SingingVoice Slice Triggering', () => {
             dispose: vi.fn()
         };
 
-        voice.setPool(pool as any);
+        voice.setPool(pool as unknown as PhonemeBufferPool);
         voice.connectOutput(audioContext.createGain()); // Output destination required for pool hit
 
         // triggerSlice with reverse: true
@@ -242,7 +249,7 @@ describe('SingingVoice Slice Triggering', () => {
         expect(mockWorkletNode.port.postMessage).toHaveBeenCalledWith(
             expect.objectContaining({
                 type: 'noteOn',
-                data: expect.objectContaining({
+                data: asymmetric({
                     startSample: 4410,
                     endSample: 13230,
                     reverse: true
@@ -253,12 +260,12 @@ describe('SingingVoice Slice Triggering', () => {
 
     it('should set grainPitchQuantize on the worklet parameter', () => {
         voice.setGrainPitchQuantize(7);
-        expect(mockWorkletNode.parameters.get('grainPitchQuantize').setValueAtTime).toHaveBeenCalledWith(7, 0);
+        expect(param('grainPitchQuantize')).toHaveBeenCalledWith(7, 0);
     });
 
     it('should set granularPitchShift on the worklet parameter', () => {
         voice.setGranularPitchShift(-12);
-        expect(mockWorkletNode.parameters.get('granularPitchShift').setValueAtTime).toHaveBeenCalledWith(-12, 0);
+        expect(param('granularPitchShift')).toHaveBeenCalledWith(-12, 0);
     });
 });
 

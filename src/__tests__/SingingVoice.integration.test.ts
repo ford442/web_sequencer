@@ -1,6 +1,7 @@
 // src/__tests__/SingingVoice.integration.test.ts
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SingingVoice } from '../engines/SingingVoice';
+import type { AlignmentResult } from '../engines/rubberband/PhonemeAligner';
 
 // Mock AudioContext and related APIs
 class MockAudioWorkletNode {
@@ -72,14 +73,14 @@ class MockAudioContext {
 }
 
 // Mock the AudioWorkletNode constructor globally
-globalThis.AudioWorkletNode = MockAudioWorkletNode as any;
+globalThis.AudioWorkletNode = MockAudioWorkletNode as unknown as typeof AudioWorkletNode;
 
 describe('SingingVoice Integration', () => {
     let audioContext: AudioContext;
     let voice: SingingVoice;
     
     beforeEach(() => {
-        audioContext = new MockAudioContext() as any;
+        audioContext = new MockAudioContext() as unknown as AudioContext;
     });
     
     describe('Basic Initialization', () => {
@@ -163,7 +164,7 @@ describe('SingingVoice Integration', () => {
         });
 
         it('should allow manual setting of alignment result', () => {
-            const mockAlignment: any = {
+            const mockAlignment: AlignmentResult = {
                 phonemes: [],
                 sampleRate: 44100,
                 duration: 1.0,

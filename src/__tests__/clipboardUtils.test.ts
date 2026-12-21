@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { copySteps, pasteSteps } from '../utils/clipboardUtils';
-import type { Pattern } from '../types';
+import type { Note, Pattern } from '../types';
 
-const emptySteps = Array(32).fill(null);
+const emptySteps = Array<Note | null>(32).fill(null);
 // Helper to create a fresh pattern
 // @ts-expect-error - Auto-generated to fix CI build
 const createEmptyPattern = (): Pattern => ({

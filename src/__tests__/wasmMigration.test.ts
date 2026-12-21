@@ -9,17 +9,9 @@
  * Verifies numerical accuracy within 0.01% tolerance compared to JS implementations.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
 // Test data generators
-const generateTestBuffer = (channels: number, samples: number): Float32Array[] => {
-    return Array.from({ length: channels }, (_, ch) => {
-        return Float32Array.from({ length: samples }, (_, i) => {
-            return Math.sin(2 * Math.PI * 440 * i / 44100) * (ch === 0 ? 1 : 0.5);
-        });
-    });
-};
-
 const generateSineWave = (freq: number, sampleRate: number, size: number): Float32Array => {
     return Float32Array.from({ length: size }, (_, i) => {
         return Math.sin(2 * Math.PI * freq * i / sampleRate);
@@ -194,36 +186,6 @@ class JSFFT {
         }
         return output;
     }
-}
-
-// Tolerance for numerical comparisons (0.01% = 0.0001)
-const RELATIVE_TOLERANCE = 0.0001;
-const ABSOLUTE_TOLERANCE = 0.001;
-
-function compareArrays(
-    actual: Float32Array | Int16Array, 
-    expected: Float32Array | Int16Array,
-    description: string
-): { passed: boolean; maxError: number; errorIndex: number } {
-    if (actual.length !== expected.length) {
-        return { passed: false, maxError: Infinity, errorIndex: -1 };
-    }
-
-    let maxError = 0;
-    let errorIndex = -1;
-
-    for (let i = 0; i < actual.length; i++) {
-        const diff = Math.abs(actual[i] - expected[i]);
-        const relativeError = expected[i] !== 0 ? diff / Math.abs(expected[i]) : diff;
-        
-        if (relativeError > maxError) {
-            maxError = relativeError;
-            errorIndex = i;
-        }
-    }
-
-    const passed = maxError <= RELATIVE_TOLERANCE || maxError <= ABSOLUTE_TOLERANCE;
-    return { passed, maxError, errorIndex };
 }
 
 describe('WASM Migration Tests', () => {

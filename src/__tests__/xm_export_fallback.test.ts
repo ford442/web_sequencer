@@ -26,13 +26,13 @@ describe('XM Export Fallback Pattern', () => {
         // Create a current pattern with some notes
         // @ts-expect-error - Auto-generated to fix CI build
         const currentPattern: Pattern = {
-            partA: { steps: [{ note: 'C4', velocity: 1 }, null, null, null, { note: 'E4', velocity: 1 }, ...Array(27).fill(null)] },
-            partB: { steps: Array(32).fill(null) },
-            kick: { steps: [{ note: 'C2', velocity: 1 }, null, null, null, { note: 'C2', velocity: 1 }, ...Array(27).fill(null)] },
-            snare: { steps: Array(32).fill(null) },
-            closedHat: { steps: Array(32).fill(null) },
-            openHat: { steps: Array(32).fill(null) },
-            sampler: Array(8).fill({ steps: Array(32).fill(null) }),
+            partA: { steps: [{ note: 'C4', velocity: 1 }, null, null, null, { note: 'E4', velocity: 1 }, ...Array<null>(27).fill(null)] },
+            partB: { steps: Array<null>(32).fill(null) },
+            kick: { steps: [{ note: 'C2', velocity: 1 }, null, null, null, { note: 'C2', velocity: 1 }, ...Array<null>(27).fill(null)] },
+            snare: { steps: Array<null>(32).fill(null) },
+            closedHat: { steps: Array<null>(32).fill(null) },
+            openHat: { steps: Array<null>(32).fill(null) },
+            sampler: Array<{ steps: null[] }>(8).fill({ steps: Array<null>(32).fill(null) }),
         };
         
         // With empty song structure, useFallbackPattern should be truthy (the pattern object)
@@ -57,13 +57,13 @@ describe('XM Export Fallback Pattern', () => {
         // Create a current pattern with some notes
         // @ts-expect-error - Auto-generated to fix CI build
         const currentPattern: Pattern = {
-            partA: { steps: [{ note: 'C4', velocity: 1 }, null, null, null, { note: 'E4', velocity: 1 }, ...Array(27).fill(null)] },
-            partB: { steps: Array(32).fill(null) },
-            kick: { steps: [{ note: 'C2', velocity: 1 }, null, null, null, { note: 'C2', velocity: 1 }, ...Array(27).fill(null)] },
-            snare: { steps: Array(32).fill(null) },
-            closedHat: { steps: Array(32).fill(null) },
-            openHat: { steps: Array(32).fill(null) },
-            sampler: Array(8).fill({ steps: Array(32).fill(null) }),
+            partA: { steps: [{ note: 'C4', velocity: 1 }, null, null, null, { note: 'E4', velocity: 1 }, ...Array<null>(27).fill(null)] },
+            partB: { steps: Array<null>(32).fill(null) },
+            kick: { steps: [{ note: 'C2', velocity: 1 }, null, null, null, { note: 'C2', velocity: 1 }, ...Array<null>(27).fill(null)] },
+            snare: { steps: Array<null>(32).fill(null) },
+            closedHat: { steps: Array<null>(32).fill(null) },
+            openHat: { steps: Array<null>(32).fill(null) },
+            sampler: Array<{ steps: null[] }>(8).fill({ steps: Array<null>(32).fill(null) }),
         };
         
         // Create XM pattern
@@ -148,13 +148,13 @@ describe('XM Export Fallback Pattern', () => {
         
         // @ts-expect-error - Auto-generated to fix CI build
         const currentPattern: Pattern = {
-            partA: { steps: Array(32).fill({ note: 'C4', velocity: 1 }) },
-            partB: { steps: Array(32).fill(null) },
-            kick: { steps: Array(32).fill(null) },
-            snare: { steps: Array(32).fill(null) },
-            closedHat: { steps: Array(32).fill(null) },
-            openHat: { steps: Array(32).fill(null) },
-            sampler: Array(8).fill({ steps: Array(32).fill(null) }),
+            partA: { steps: Array<{ note: string; velocity: number }>(32).fill({ note: 'C4', velocity: 1 }) },
+            partB: { steps: Array<null>(32).fill(null) },
+            kick: { steps: Array<null>(32).fill(null) },
+            snare: { steps: Array<null>(32).fill(null) },
+            closedHat: { steps: Array<null>(32).fill(null) },
+            openHat: { steps: Array<null>(32).fill(null) },
+            sampler: Array<{ steps: null[] }>(8).fill({ steps: Array<null>(32).fill(null) }),
         };
         
         const useFallbackPattern = lastActiveMeasure === -1 && currentPattern;

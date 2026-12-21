@@ -122,7 +122,7 @@ describe('RbsImporter cross-boundary guards', () => {
     const importer = new RbsImporter({ convertPcfToAutomation: true });
     const raw = new RbsParser().generateMockData('x.rbs');
 
-    raw.automation = Object.entries(AUTOMATION_PARAMETER_MAP).map(([id, param], idx) => ({
+    raw.automation = Object.entries(AUTOMATION_PARAMETER_MAP).map(([_id, param], idx) => ({
       parameter: param as (typeof raw.automation)[0]['parameter'],
       name: `Lane ${idx}`,
       points: [[0, 64]] as [number, number][],

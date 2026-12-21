@@ -12,6 +12,7 @@ import {
   isTrakParamAutomationEvent,
 } from '../importers/rbs/trakControllers';
 import { TRAK_TRACK_INDEX } from '../importers/rbs/types';
+import type { Open303Manager } from '../engines/Open303Manager';
 import { buildSyntheticIffFile } from './rbs/fixtures';
 
 function makeOpen303Manager() {
@@ -104,7 +105,7 @@ describe('AutomationScheduler mixed TRAK stream', () => {
   it('schedules only cutoff param events at sub-step ticks', () => {
     const ctx = { currentTime: 0 } as AudioContext;
     const mgr = makeOpen303Manager();
-    const scheduler = new AutomationScheduler(ctx, mgr as any, { ppq: 24 });
+    const scheduler = new AutomationScheduler(ctx, mgr as unknown as Open303Manager, { ppq: 24 });
 
     const events = [
       { tick: 0, trackIndex: 1, ctrlId: 0x01, value: 2, eventKind: 'patternSelect' as const },

@@ -15,7 +15,7 @@ const mockAudioContext = {
     createBuffer: vi.fn((_channels: number, length: number) => ({
         getChannelData: () => new Float32Array(length)
     }))
-} as any;
+} as unknown as AudioContext;
 
 describe('SamplerPanel Memoization', () => {
     // Helper to create valid params
@@ -39,7 +39,7 @@ describe('SamplerPanel Memoization', () => {
         activeBankIdx: 0,
         onBankChange: vi.fn(),
         isVoiceEditorOpen: false,
-        ttsPhrases: Array(8).fill("Hello World"),
+        ttsPhrases: Array<string>(8).fill("Hello World"),
         onTtsPhraseChange: vi.fn()
     };
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
     saveSessionToLocalStorage,
     loadSessionFromLocalStorage,
@@ -10,7 +10,7 @@ import {
     type CompactSongData,
     type StorageBackend,
 } from '../utils/projectPersistence';
-import type { SavedSongData } from '../types';
+import type { Bass2Params, Note, PartSequence, SamplerBankParams, SavedSongData } from '../types';
 
 // ── Mock storage ──────────────────────────────────────────────────────────────
 
@@ -26,7 +26,7 @@ function makeMockStorage(): StorageBackend & { store: Record<string, string> } {
 
 // ── Minimal SavedSongData fixture ─────────────────────────────────────────────
 
-const EMPTY_SEQUENCE = { steps: Array(32).fill(null) };
+const EMPTY_SEQUENCE: PartSequence = { steps: Array<Note | null>(32).fill(null) };
 const BASE_SONG: SavedSongData = {
     version: 1,
     pattern: {
@@ -37,17 +37,17 @@ const BASE_SONG: SavedSongData = {
         snare: EMPTY_SEQUENCE,
         closedHat: EMPTY_SEQUENCE,
         openHat: EMPTY_SEQUENCE,
-        sampler: Array(8).fill(EMPTY_SEQUENCE),
+        sampler: Array<PartSequence>(8).fill(EMPTY_SEQUENCE),
     },
     params: {
         synthA: { waveform: 'sawtooth', pitch: 0, filterCutoff: 2000, filterResonance: 1, attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3, length: 1, volume: 0.8, delayTime: 0, delayFeedback: 0, delayMix: 0 },
         synthB: { waveform: 'square',   pitch: 0, filterCutoff: 2000, filterResonance: 1, attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3, length: 1, volume: 0.8, delayTime: 0, delayFeedback: 0, delayMix: 0 },
-        bass2: { waveform: '303-saw', cutoff: 2000, resonance: 1, filterMode: 0, decay: 0.3, volume: 0.8, pitch: 0, accent: 0.5 } as any,
+        bass2: { waveform: '303-saw', cutoff: 2000, resonance: 1, filterMode: 0, decay: 0.3, volume: 0.8, pitch: 0, accent: 0.5 } as Bass2Params,
         kick:       { pitch: 0, decay: 0.5, tone: 0.5, volume: 0.8 },
         snare:      { decay: 0.3, tone: 0.5, noise: 0.5, volume: 0.8 },
         closedHat:  { pitch: 0, decay: 0.1, volume: 0.8 },
         openHat:    { pitch: 0, decay: 0.4, volume: 0.8 },
-        sampler: Array(8).fill({ sampleName: '', playbackSpeed: 1, volume: 1, filterCutoff: 20000, filterResonance: 0, drive: 0, delaySend: 0 }),
+        sampler: Array<SamplerBankParams>(8).fill({ sampleName: '', playbackSpeed: 1, volume: 1, filterCutoff: 20000, filterResonance: 0, drive: 0, delaySend: 0 }),
     },
     trackStorage: {},
     activeTrackSlots: { partA: 0, partB: 0, bass2: 0, kick: 0, snare: 0, closedHat: 0, openHat: 0, sampler: 0 },
@@ -108,7 +108,7 @@ describe('saveSessionToLocalStorage', () => {
     it('the stored value is valid JSON containing tempo', () => {
         const storage = makeMockStorage();
         saveSessionToLocalStorage(BASE_SONG, storage);
-        const parsed = JSON.parse(storage.store['hyphon:autosave:v1']);
+        const parsed = JSON.parse(storage.store['hyphon:autosave:v1']) as { tempo: number };
         expect(parsed.tempo).toBe(120);
     });
 

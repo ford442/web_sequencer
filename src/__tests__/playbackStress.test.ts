@@ -14,6 +14,8 @@ import {
 } from '../audio/playback/PlaybackHealthMonitor';
 import { VoiceManager } from '../engines/VoiceManager';
 import { SingingVoiceManager } from '../engines/SingingVoiceManager';
+import type { Open303Manager } from '../engines/Open303Manager';
+import type { ProphecyManager } from '../engines/ProphecyManager';
 import type { UnifiedAutomationLane, SynthParams } from '../types';
 
 function makeAudioContext(currentTime = 0): AudioContext {
@@ -86,7 +88,7 @@ describe('playback stress — AutomationScheduler', () => {
   it('schedules 32 steps × 8 lanes without exceeding back-pressure cap', () => {
     const ctx = makeAudioContext(0);
     const mgr = makeOpen303Manager();
-    const scheduler = new AutomationScheduler(ctx, mgr as any);
+    const scheduler = new AutomationScheduler(ctx, mgr as unknown as Open303Manager);
 
     const lanes = Array.from({ length: 8 }, (_, i) =>
       makeLane({
@@ -112,7 +114,7 @@ describe('playback stress — AutomationScheduler', () => {
   it('passes step audioTime through to Open303 (not currentTime at apply)', () => {
     const ctx = makeAudioContext(0);
     const mgr = makeOpen303Manager();
-    const scheduler = new AutomationScheduler(ctx, mgr as any);
+    const scheduler = new AutomationScheduler(ctx, mgr as unknown as Open303Manager);
     const lane = makeLane({ points: [{ step: 0, value: 0.5 }] });
 
     const targetAudioTime = 0.25;
@@ -129,7 +131,7 @@ describe('playback stress — AutomationScheduler', () => {
   it('coalesces duplicate lane events in the same 1 ms audio-time bucket', () => {
     const ctx = makeAudioContext(0);
     const mgr = makeOpen303Manager();
-    const scheduler = new AutomationScheduler(ctx, mgr as any, { ppq: 24 });
+    const scheduler = new AutomationScheduler(ctx, mgr as unknown as Open303Manager, { ppq: 24 });
     const lane = makeLane({ points: [{ step: 0, value: 0.5 }] });
 
     scheduler.scheduleFromLanes([lane], 0, 1, 0.125, 0);
@@ -142,8 +144,8 @@ describe('playback stress — AutomationScheduler', () => {
     const ctx = makeAudioContext(0);
     const mgr = makeOpen303Manager();
     const prophecy = makeProphecyManager();
-    const scheduler = new AutomationScheduler(ctx, mgr as any);
-    scheduler.setProphecyManager(prophecy as any);
+    const scheduler = new AutomationScheduler(ctx, mgr as unknown as Open303Manager);
+    scheduler.setProphecyManager(prophecy as unknown as ProphecyManager);
 
     const lane = makeLane({
       target: 'synthA',
