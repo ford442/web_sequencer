@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Seven large modules split along their seams (no behaviour change)
+- `AISongImporter`, `KnobGPUContext`, `useStepHandler`, `RackNode`, `SamplerVoicePanel`, `importers/rbs/types` and `xmExport` are each under the 700-line budget and out of the exception table, so `check:module-size` keeps them there. Paths and exports are unchanged. The map is in `docs/refactoring/module-size-budget.md`.
+- **One step-edit path.** `src/sequencer/stepEdit/`: `stepIntent` (gesture → intent, table-tested for tap, swipe, long-press, Alt-click and a second finger) and `writeStep` (the one step write), used by the grid and the co-producer's `edit_pattern`.
+- **`aiSongToStoreEdits`**: a pure AI song → `SavedSongData` conversion, without the stores or cloud storage.
+
 ### Freeze: 303 parts render through the selected voice
 - **A frozen 303 part sounds like its stem.** `freezeThroughPatch` takes the track as `part303` (SYNTH A / B on `303-saw` / `303-sqr`, BASS 2) and renders it with `createStem303Renderer`, the stem export's route: the engine of the part's `model303`, the stem's knob mapping, rests, slides, note lengths, automation lanes and drive, at the freeze's sample rate. Before, every 303 part froze through the generic oscillator + filter. The buffer enters the master FX input; the freeze's samples equal the stem of the same part (`trackFreezer.voice303.test.ts`).
 - **Fallbacks are the stem's, and reported.** A part the stem route keeps on the generic synth (note FX chain, microtiming, ratchets, a filter / distortion stage the 303 has none of, a failed or non-finite render) keeps it in the freeze: the caller's `schedule` runs, and `voices303` in the result carries the same row (`route: 'generic-synth'`, the reason) and a `console.warn`. Tracks that are not 303 parts, and calls without `part303`, are `schedule` alone, as before; their result has `voices303: []`.

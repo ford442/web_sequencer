@@ -1,13 +1,15 @@
-import { type HarmonizerConfig, type HarmonyType, HARMONIZE_PRESETS } from '../engines/Harmonizer';
-import React, { useState, useRef, useCallback } from 'react';
+import React from 'react';
+import type { HarmonizerConfig } from '../engines/Harmonizer';
 import { HardwareModule, type KnobConfig } from './HardwareModule';
 import { LadderButton } from './sampler/LadderButton';
 import { VerticalKnob } from './sampler/VerticalKnob';
 import { HSlider } from './sampler/HSlider';
+import { HarmonizerPopover } from './sampler/HarmonizerPopover';
+import { useSamplerVoicePanel, type SamplerVoiceParams } from './sampler/useSamplerVoicePanel';
 import { noop } from '../utils/noop';
 import { useInlinePanels } from './appParts/inlinePanelsContext';
 
-interface SamplerVoicePanelProps {
+interface SamplerVoicePanelProps extends SamplerVoiceParams {
     title: string;
     colorHex: [number, number, number];
     controls: KnobConfig[];
@@ -27,319 +29,11 @@ interface SamplerVoicePanelProps {
     expressionLedTarget?: import('../types').ExpressionLedTarget;
     expressionLedAnalyser?: AnalyserNode | null;
     expressionLedFallbackColor?: string;
-    // Sampler-specific props
-    rootNote?: number; // 0-96 (C1-C8)
-    coarseTune?: number; // -24 to +24
-    fineTune?: number; // -50 to +50
-    formantShift?: number; // -12 to +12
-    pitchAttack?: number; // 0-1
-    pitchDecay?: number; // 0-1
-    vibratoRate?: number; // Hz
-    vibratoDepth?: number; // 0-1
-    tremoloDepth?: number; // 0-1
-    breathAmount?: number; // 0-1
-    consonantClarity?: number; // 0-1
-    consonantSaturation?: number; // 0-1
-    vocoderMix?: number; // 0-1
-    quality?: 'preview' | 'good' | 'better' | 'best';
-    vocoderFormantShift?: number;
-    vocoderPreservation?: number;
-    vocoderAttack?: number;
-    vocoderRelease?: number;
-    stretchProfile?: 'vocal' | 'harmonic' | 'fast';
-    stretchMode?: 'Time' | 'Pitch' | 'Formant';
-    lockToSequencer?: boolean;
-    onSamplerParamChange?: (param: string, value: number | string | boolean) => void;
     // Harmonizer props
     harmonizerConfig?: HarmonizerConfig;
     onHarmonizerConfigChange?: (config: HarmonizerConfig, isActive: boolean) => void;
     isHarmonizeActive?: boolean;
 }
-
-const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-
-const midiToNote = (midi: number) => {
-    const noteIndex = midi % 12;
-    const octave = Math.floor(midi / 12) - 1; // MIDI 0 = C-1, we want C1 = MIDI 24
-    return `${NOTES[noteIndex]}${octave}`;
-};
-
-
-// Harmonizer Popover Component
-const HarmonizerPopover: React.FC<{
-    isOpen: boolean;
-    onClose: () => void;
-    config: HarmonizerConfig;
-    isActive: boolean;
-    onApply: (config: HarmonizerConfig, isActive: boolean) => void;
-    colorHex: [number, number, number];
-}> = ({ isOpen, onClose, config, isActive, onApply, colorHex }) => {
-    const [localConfig, setLocalConfig] = useState<HarmonizerConfig>(config);
-    const [localActive, setLocalActive] = useState(isActive);
-
-    if (!isOpen) return null;
-
-    const color = `rgba(${colorHex[0] * 255}, ${colorHex[1] * 255}, ${colorHex[2] * 255}, 1)`;
-
-    const handleVoiceCountChange = (count: 2 | 3 | 4) => {
-        setLocalConfig(prev => ({ ...prev, voiceCount: count }));
-    };
-
-    const handleHarmonyTypeChange = (type: HarmonyType) => {
-        setLocalConfig(prev => ({ ...prev, harmonyType: type }));
-    };
-
-    const handleDetuneChange = (value: number) => {
-        setLocalConfig(prev => ({ ...prev, detuneSpread: Math.round(value * 50) }));
-    };
-
-    const handleFormantChange = (value: number) => {
-        setLocalConfig(prev => ({ ...prev, formantSpread: Math.round(value * 12) }));
-    };
-
-    const handleApply = () => {
-        onApply(localConfig, localActive);
-        onClose();
-    };
-
-    const harmonyTypes: { value: HarmonyType; label: string }[] = [
-        { value: 'octave', label: 'OCTAVE' },
-        { value: 'fifth', label: 'FIFTH' },
-        { value: 'third', label: 'THIRD' },
-        { value: 'cluster', label: 'CLUSTER' },
-        { value: 'custom', label: 'CUSTOM' }
-    ];
-
-    return (
-        <>
-            {/* Backdrop */}
-            <div 
-                className="fixed inset-0 z-40 bg-black/20 backdrop-blur-sm" 
-                onClick={onClose}
-            />
-            
-            {/* Popover with hardware panel aesthetic */}
-            <div 
-                className="absolute bottom-full right-0 mb-2 w-72 z-50 rounded-xl overflow-hidden border"
-                style={{
-                    background: 'linear-gradient(145deg, rgba(15,23,42,0.98), rgba(5,7,9,0.99))',
-                    borderColor: `${color}50`,
-                    boxShadow: `0 12px 40px rgba(0,0,0,0.9), 0 0 30px ${color}25, inset 0 1px 0 rgba(255,255,255,0.05)`
-                }}
-            >
-                {/* Screw corners */}
-                <div className="absolute top-2 left-2 w-2.5 h-2.5 rounded-full bg-zinc-800 border border-zinc-600 flex items-center justify-center">
-                    <div className="w-1.5 h-[1px] bg-zinc-500 rotate-45" />
-                </div>
-                <div className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-zinc-800 border border-zinc-600 flex items-center justify-center">
-                    <div className="w-1.5 h-[1px] bg-zinc-500 rotate-45" />
-                </div>
-                <div className="absolute bottom-2 left-2 w-2.5 h-2.5 rounded-full bg-zinc-800 border border-zinc-600 flex items-center justify-center">
-                    <div className="w-1.5 h-[1px] bg-zinc-500 rotate-45" />
-                </div>
-                <div className="absolute bottom-2 right-2 w-2.5 h-2.5 rounded-full bg-zinc-800 border border-zinc-600 flex items-center justify-center">
-                    <div className="w-1.5 h-[1px] bg-zinc-500 rotate-45" />
-                </div>
-
-                {/* Header with holographic gradient */}
-                <div 
-                    className="px-4 py-3 border-b flex items-center justify-between relative overflow-hidden"
-                    style={{ borderColor: `${color}40` }}
-                >
-                    {/* Holographic header background */}
-                    <div className="absolute inset-0 opacity-30" style={{
-                        background: `linear-gradient(90deg, transparent 0%, ${color}30 50%, transparent 100%)`
-                    }} />
-                    <span className="text-xs font-bold font-orbitron tracking-wider relative z-10 flex items-center gap-1.5" style={{ color, textShadow: `0 0 10px ${color}60` }}>
-                        <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` }} />
-                        HARMONIZER
-                    </span>
-                    {/* Toggle switch style ON/OFF button */}
-                    <button type="button"
-                        onClick={() => setLocalActive(!localActive)}
-                        aria-label={localActive ? "Disable Harmonizer" : "Enable Harmonizer"}
-                        aria-pressed={localActive}
-                        className={`relative px-3 py-1 rounded-full text-[9px] font-bold transition-all border ${
-                            localActive 
-                                ? 'bg-green-500/20 text-green-400 border-green-500/50 shadow-[0_0_10px_rgba(34,197,94,0.3)]' 
-                                : 'bg-zinc-800 text-zinc-500 border-zinc-600'
-                        }`}
-                    >
-                        <span className="flex items-center gap-1.5">
-                            {localActive && <span className="w-1 h-1 rounded-full bg-green-400 shadow-[0_0_4px_rgba(74,222,128,0.8)]" />}
-                            {localActive ? 'ON' : 'OFF'}
-                        </span>
-                    </button>
-                </div>
-
-                {/* Content */}
-                <div className="p-4 space-y-4">
-                    {/* Voice Count - Toggle switch style */}
-                    <div className="space-y-2">
-                        <span className="text-[9px] font-mono text-gray-400 uppercase tracking-wider">Voices</span>
-                        <div className="flex gap-2 bg-zinc-950/50 p-1 rounded-lg border border-zinc-800">
-                            {[2, 3, 4].map(count => (
-                                <button type="button"
-                                    key={count}
-                                    onClick={() => handleVoiceCountChange(count as 2 | 3 | 4)}
-                                    aria-label={`${count} Voices`}
-                                    aria-pressed={localConfig.voiceCount === count}
-                                    className={`flex-1 py-1.5 rounded-md text-[10px] font-bold transition-all ${
-                                        localConfig.voiceCount === count
-                                            ? 'text-black shadow-lg'
-                                            : 'text-zinc-500 hover:text-zinc-300'
-                                    }`}
-                                    style={localConfig.voiceCount === count ? { 
-                                        backgroundColor: color,
-                                        boxShadow: `0 0 15px ${color}60, inset 0 1px 0 rgba(255,255,255,0.2)`
-                                    } : undefined}
-                                >
-                                    {count}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Harmony Type - 3D button style */}
-                    <div className="space-y-2">
-                        <span className="text-[9px] font-mono text-gray-400 uppercase tracking-wider">Harmony Type</span>
-                        <div className="grid grid-cols-2 gap-1.5">
-                            {harmonyTypes.map(({ value, label }) => (
-                                <button type="button"
-                                    key={value}
-                                    onClick={() => handleHarmonyTypeChange(value)}
-                                    aria-label={`${label} Harmony`}
-                                    aria-pressed={localConfig.harmonyType === value}
-                                    className={`py-1.5 rounded-md text-[9px] font-bold transition-all relative overflow-hidden ${
-                                        localConfig.harmonyType === value
-                                            ? 'text-white'
-                                            : 'bg-zinc-800/80 text-zinc-400 border border-zinc-700 hover:bg-zinc-700/80 hover:border-zinc-600'
-                                    }`}
-                                    style={localConfig.harmonyType === value ? { 
-                                        background: `linear-gradient(135deg, ${color}50 0%, ${color}30 100%)`,
-                                        border: `1px solid ${color}`,
-                                        boxShadow: `0 0 12px ${color}40, inset 0 1px 0 rgba(255,255,255,0.1)`
-                                    } : undefined}
-                                >
-                                    {label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Detune Spread - Styled slider */}
-                    <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <span className="text-[9px] font-mono text-gray-400 uppercase tracking-wider">Detune</span>
-                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800" style={{ color, textShadow: `0 0 8px ${color}40` }}>
-                                {localConfig.detuneSpread}¢
-                            </span>
-                        </div>
-                        <div className="relative h-5 bg-zinc-900 rounded-md border border-zinc-700 overflow-hidden shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)]">
-                            <div 
-                                className="absolute inset-y-0.5 left-0.5 rounded-sm transition-all"
-                                style={{
-                                    width: `${localConfig.detuneSpread * 2}%`,
-                                    background: `linear-gradient(90deg, ${color}40 0%, ${color} 100%)`,
-                                    boxShadow: `0 0 10px ${color}40`
-                                }}
-                            />
-                            <input
-                                type="range"
-                                min="0"
-                                max="50"
-                                value={localConfig.detuneSpread}
-                                onChange={(e) => handleDetuneChange(parseInt(e.target.value) / 50)}
-                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                aria-label="Detune Spread"
-                                aria-valuetext={`${localConfig.detuneSpread} cents`}
-                            />
-                        </div>
-                    </div>
-
-                    {/* Formant Spread - Styled slider */}
-                    <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <span className="text-[9px] font-mono text-gray-400 uppercase tracking-wider">Formant</span>
-                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800" style={{ color, textShadow: `0 0 8px ${color}40` }}>
-                                {localConfig.formantSpread}st
-                            </span>
-                        </div>
-                        <div className="relative h-5 bg-zinc-900 rounded-md border border-zinc-700 overflow-hidden shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)]">
-                            <div 
-                                className="absolute inset-y-0.5 left-0.5 rounded-sm transition-all"
-                                style={{
-                                    width: `${(localConfig.formantSpread / 12) * 100}%`,
-                                    background: `linear-gradient(90deg, ${color}40 0%, ${color} 100%)`,
-                                    boxShadow: `0 0 10px ${color}40`
-                                }}
-                            />
-                            <input
-                                type="range"
-                                min="0"
-                                max="12"
-                                value={localConfig.formantSpread}
-                                onChange={(e) => handleFormantChange(parseInt(e.target.value) / 12)}
-                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                aria-label="Formant Spread"
-                                aria-valuetext={`${localConfig.formantSpread} semitones`}
-                            />
-                        </div>
-                    </div>
-
-                    {/* Presets - Hardware button style */}
-                    <div className="pt-2 border-t border-zinc-800/50">
-                        <span className="text-[8px] font-mono text-gray-500 uppercase tracking-wider">Quick Presets</span>
-                        <div className="flex gap-1.5 mt-2">
-                            {[
-                                { key: 'subtle', label: 'DBL', desc: 'Double (Subtle)' },
-                                { key: 'classic', label: '3RD', desc: '3rd Harmony (Classic)' },
-                                { key: 'choir', label: 'CHR', desc: 'Choir (Thick)' },
-                                { key: 'power', label: '5TH', desc: '5th Harmony (Power)' }
-                            ].map(({ key, label, desc }) => (
-                                <button type="button"
-                                    key={key}
-                                    onClick={() => setLocalConfig(HARMONIZE_PRESETS[key as keyof typeof HARMONIZE_PRESETS]())}
-                                    className="flex-1 py-1.5 rounded-md text-[8px] font-bold bg-gradient-to-b from-zinc-800 to-zinc-900 text-zinc-400 border border-zinc-700 hover:text-zinc-200 transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-                                    title={desc}
-                                    aria-label={`Apply ${desc} Preset`}
-                                >
-                                    {label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Apply Button - Animated hardware style */}
-                    <button type="button"
-                        onClick={handleApply}
-                        aria-label="Apply Harmonizer Settings"
-                        title="Apply Harmonizer Settings"
-                        className="w-full py-2.5 rounded-lg text-xs font-bold font-orbitron tracking-wider transition-all text-black relative overflow-hidden group"
-                        style={{
-                            background: `linear-gradient(135deg, ${color} 0%, ${color}dd 50%, ${color} 100%)`,
-                            boxShadow: `0 4px 20px ${color}50, inset 0 1px 0 rgba(255,255,255,0.2)`
-                        }}
-                        onMouseEnter={(e) => {
-                            e.currentTarget.style.boxShadow = `0 6px 25px ${color}70, inset 0 1px 0 rgba(255,255,255,0.3)`;
-                            e.currentTarget.style.transform = 'translateY(-1px)';
-                        }}
-                        onMouseLeave={(e) => {
-                            e.currentTarget.style.boxShadow = `0 4px 20px ${color}50, inset 0 1px 0 rgba(255,255,255,0.2)`;
-                            e.currentTarget.style.transform = 'translateY(0)';
-                        }}
-                    >
-                        {/* Shine effect */}
-                        <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-500" />
-                        <span className="relative flex items-center justify-center gap-2">
-                            APPLY <span className="text-sm">✦</span>
-                        </span>
-                    </button>
-                </div>
-            </div>
-        </>
-    );
-};
 
 // ⚡ Bolt: Added React.memo to prevent unnecessary re-renders when parent state changes.
 export const SamplerVoicePanel: React.FC<SamplerVoicePanelProps> = React.memo(({
@@ -362,139 +56,44 @@ export const SamplerVoicePanel: React.FC<SamplerVoicePanelProps> = React.memo(({
     expressionLedTarget,
     expressionLedAnalyser,
     expressionLedFallbackColor,
-    rootNote = 60, // C4 default
-    coarseTune = 0,
-    fineTune = 0,
-    formantShift = 0,
-    pitchAttack = 0,
-    pitchDecay = 0.5,
-    vibratoRate = 5.5,
-    vibratoDepth = 0,
-    tremoloDepth = 0,
-    breathAmount = 0,
-    consonantClarity = 0,
-    consonantSaturation = 0,
-    vocoderMix = 0,
-    vocoderFormantShift = 0,
-    vocoderPreservation = 1.0,
-    vocoderAttack = 0.01,
-    vocoderRelease = 0.05,
-    stretchProfile = 'vocal',
-    stretchMode = 'Time',
-    lockToSequencer = false,
-    onSamplerParamChange,
     harmonizerConfig,
     onHarmonizerConfigChange,
-    isHarmonizeActive = false
+    isHarmonizeActive = false,
+    ...voiceParams
 }) => {
-    const [localRootNote, setLocalRootNote] = useState(rootNote);
-    const [localCoarse, setLocalCoarse] = useState(coarseTune);
-    const [localFine, setLocalFine] = useState(fineTune);
-    const [localFormant, setLocalFormant] = useState(formantShift);
-    const [localPitchAtk, setLocalPitchAtk] = useState(pitchAttack);
-    const [localPitchDec, setLocalPitchDecay] = useState(pitchDecay);
-    const [localVibratoRate, setLocalVibratoRate] = useState(vibratoRate);
-    const [localVibratoDepth, setLocalVibratoDepth] = useState(vibratoDepth);
-    const [localTremoloDepth, setLocalTremoloDepth] = useState(tremoloDepth);
-    const [localBreathAmount, setLocalBreathAmount] = useState(breathAmount);
-    const [localConsonantClarity, setLocalConsonantClarity] = useState(consonantClarity);
-    const [localConsonantSaturation, setLocalConsonantSaturation] = useState(consonantSaturation);
-    const [localVocoderMix, setLocalVocoderMix] = useState(vocoderMix);
-    const [localVocoderFormantShift, setLocalVocoderFormantShift] = useState(vocoderFormantShift);
-    const [localVocoderPreservation, setLocalVocoderPreservation] = useState(vocoderPreservation);
-    const [localVocoderAttack, setLocalVocoderAttack] = useState(vocoderAttack);
-    const [localVocoderRelease, setLocalVocoderRelease] = useState(vocoderRelease);
-    const [localQuality, setLocalQuality] = useState<typeof stretchProfile>(stretchProfile);
-    const [localStretch, setLocalStretch] = useState<typeof stretchMode>(stretchMode);
-    const [localLock, setLocalLock] = useState(lockToSequencer);
-    const [isHarmonizerOpen, setIsHarmonizerOpen] = useState(false);
-
-    const ladderButtonRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
-    const harmonizeTriggerRef = useRef<HTMLButtonElement>(null);
-
-    const handleHarmonizerClose = useCallback(() => {
-        setIsHarmonizerOpen(false);
-        harmonizeTriggerRef.current?.focus();
-    }, []);
-
-    const handleRootNoteChange = (midi: number) => {
-        setLocalRootNote(midi);
-        onSamplerParamChange?.('rootNote', midi);
-    };
-
-    const handleParamChange = (param: string, value: number | string | boolean) => {
-        switch (param) {
-            case 'coarseTune': setLocalCoarse(value as number); break;
-            case 'fineTune': setLocalFine(value as number); break;
-            case 'formantShift': setLocalFormant(value as number); break;
-            case 'pitchAttack': setLocalPitchAtk(value as number); break;
-            case 'pitchDecay': setLocalPitchDecay(value as number); break;
-            case 'vibratoRate': setLocalVibratoRate(value as number); break;
-            case 'vibratoDepth': setLocalVibratoDepth(value as number); break;
-            case 'tremoloDepth': setLocalTremoloDepth(value as number); break;
-            case 'breathAmount': setLocalBreathAmount(value as number); break;
-            case 'consonantClarity': setLocalConsonantClarity(value as number); break;
-            case 'consonantSaturation': setLocalConsonantSaturation(value as number); break;
-            case 'vocoderMix': setLocalVocoderMix(value as number); break;
-            case 'vocoderFormantShift': setLocalVocoderFormantShift(value as number); break;
-            case 'vocoderPreservation': setLocalVocoderPreservation(value as number); break;
-            case 'vocoderAttack': setLocalVocoderAttack(value as number); break;
-            case 'vocoderRelease': setLocalVocoderRelease(value as number); break;
-            case 'stretchProfile': setLocalQuality(value as typeof stretchProfile); break;
-            case 'stretchMode': setLocalStretch(value as typeof stretchMode); break;
-            case 'lockToSequencer': setLocalLock(value as boolean); break;
-        }
-        onSamplerParamChange?.(param, value);
-    };
-
-    // Generate root note ladder (C1 = 24 to C8 = 108, showing range around current)
-    const ladderNotes = React.useMemo(() => {
-        const center = localRootNote;
-        const start = Math.max(24, center - 6);
-        const end = Math.min(108, center + 6);
-        const notes = [];
-        for (let i = start; i <= end; i++) {
-            notes.push({ midi: i, note: midiToNote(i) });
-        }
-        return notes;
-    }, [localRootNote]);
+    const {
+        localRootNote,
+        localCoarse,
+        localFine,
+        localFormant,
+        localPitchAtk,
+        localPitchDec,
+        localVibratoRate,
+        localVibratoDepth,
+        localTremoloDepth,
+        localBreathAmount,
+        localConsonantClarity,
+        localConsonantSaturation,
+        localVocoderMix,
+        localVocoderFormantShift,
+        localVocoderPreservation,
+        localVocoderAttack,
+        localVocoderRelease,
+        localQuality,
+        localStretch,
+        localLock,
+        ladderNotes,
+        ladderButtonRefs,
+        harmonizeTriggerRef,
+        isHarmonizerOpen,
+        setIsHarmonizerOpen,
+        handleHarmonizerClose,
+        handleRootNoteChange,
+        handleRootNoteKeyDown,
+        handleParamChange,
+    } = useSamplerVoicePanel(voiceParams);
 
     const color = `rgba(${colorHex[0] * 255}, ${colorHex[1] * 255}, ${colorHex[2] * 255}, 1)`;
-
-    const handleRootNoteKeyDown = (e: React.KeyboardEvent) => {
-        let nextNote = localRootNote;
-        let handled = false;
-
-        if (e.key === 'ArrowUp') {
-            nextNote = localRootNote + 1;
-            handled = true;
-        } else if (e.key === 'ArrowDown') {
-            nextNote = localRootNote - 1;
-            handled = true;
-        } else if (e.key === 'PageUp') {
-            nextNote = localRootNote + 12;
-            handled = true;
-        } else if (e.key === 'PageDown') {
-            nextNote = localRootNote - 12;
-            handled = true;
-        }
-
-        if (handled) {
-            e.preventDefault();
-            // Restrict to the visible range or absolute bounds if needed
-            // Currently ladderNotes is computed relative to localRootNote
-            // but we can clamp to 0-127 MIDI bounds
-            const clamped = Math.max(0, Math.min(127, nextNote));
-            if (clamped !== localRootNote) {
-                handleRootNoteChange(clamped);
-                // Focus the newly selected button on next render cycle
-                setTimeout(() => {
-                    const btn = ladderButtonRefs.current.get(clamped);
-                    if (btn) btn.focus();
-                }, 0);
-            }
-        }
-    };
 
     // Default harmonizer config
     const defaultConfig: HarmonizerConfig = {

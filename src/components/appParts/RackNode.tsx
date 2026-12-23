@@ -1,7 +1,7 @@
-import React, { useMemo, useCallback } from "react";
+import React, { useMemo } from "react";
 import { useAppStateSlice } from "../../contexts/AppStateContext";
 import { useUIModalsStore } from "@/stores/uiModalsStore";
-import { HardwareModule, type KnobConfig } from "../HardwareModule";
+import { HardwareModule } from "../HardwareModule";
 import { SamplerVoicePanel } from "../SamplerVoicePanel";
 import { Rack } from "../Rack";
 import {
@@ -14,189 +14,8 @@ import {
   COLOR_OH,
   COLOR_SAMPLER,
 } from "../../constants/appDefaults";
-import { useAutomationStore } from "../../stores/automationStore";
-import { midiMapStore, useMidiMapStore } from "../../stores/midiMapStore";
-import {
-  registerMidiControlTouch,
-  startMidiLearnForControl,
-} from "../../hooks/useMidi";
-import { makeMidiControlId } from "../../types/midi";
-import type {
-  AutomationRecordArm,
-  AutomationTarget,
-  ExpressionLedTarget,
-  UnifiedAutomationLane,
-  TrackAnalysers,
-} from "../../types";
-import { useTransportMixStore } from "@/stores/transportMixStore";
-import { sampleLaneArcValues } from "../../utils/knobAutomationCurve";
-import type { TrackKey } from "../../constants/appDefaults";
-
-function colorHexToCss([r, g, b]: [number, number, number]): string {
-  return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
-}
-
-function makeExpressionLedProps(
-  target: ExpressionLedTarget,
-  fallback: [number, number, number],
-  trackAnalysers?: TrackAnalysers,
-) {
-  return {
-    expressionLedTarget: target,
-    expressionLedAnalyser: trackAnalysers?.[target] ?? null,
-    expressionLedFallbackColor: colorHexToCss(fallback),
-  };
-}
-
-/** Stamp each KnobConfig with isRecording and isAutomated/automatedValue flags from the store. */
-function applyControlFlags(
-  controls: KnobConfig[],
-  target: AutomationTarget,
-  recordArms: AutomationRecordArm[],
-  liveValues: Record<string, number>,
-): KnobConfig[] {
-  return controls.map((c) => {
-    let armed = false;
-    for (let i = 0; i < recordArms.length; i++) {
-      const a = recordArms[i];
-      if (a.target === target && a.parameter === c.id && a.armed) {
-        armed = true;
-        break;
-      }
-    }
-    const key = `${target}:${c.id}`;
-    const automatedValue = liveValues[key];
-    const isAutomated = automatedValue !== undefined;
-    // Return same reference when nothing changed (avoids downstream re-renders).
-    // Use explicit undefined equality to avoid edge cases with undefined comparisons.
-    const valueUnchanged =
-      (automatedValue === undefined && c.automatedValue === undefined) ||
-      automatedValue === c.automatedValue;
-    if (
-      armed === c.isRecording &&
-      isAutomated === c.isAutomated &&
-      valueUnchanged
-    )
-      return c;
-    return { ...c, isRecording: armed, isAutomated, automatedValue };
-  });
-}
-
-function applyMidiFlags(
-  controls: KnobConfig[],
-  target: AutomationTarget,
-  mappings: ReturnType<typeof useMidiMapStore>["mappings"],
-  activeControls: ReturnType<typeof useMidiMapStore>["activeControls"],
-): KnobConfig[] {
-  return controls.map((c) => {
-    const controlId = makeMidiControlId(target, c.id);
-    const mapped = mappings.some((m) => m.controlId === controlId);
-    const active = activeControls[controlId] !== undefined;
-    if (mapped === c.isMidiMapped && active === c.isMidiActive) return c;
-    return { ...c, isMidiMapped: mapped, isMidiActive: active };
-  });
-}
-
-function makeMidiHandlers(target: AutomationTarget) {
-  return {
-    onMidiTouch: (paramId: string) => registerMidiControlTouch(target, paramId),
-    onMidiLearnStart: (paramId: string) =>
-      startMidiLearnForControl(target, paramId),
-    isMidiMapped: (paramId: string) =>
-      midiMapStore.isControlMapped(makeMidiControlId(target, paramId)),
-    isMidiActive: (paramId: string) =>
-      midiMapStore.getState().activeControls[
-        makeMidiControlId(target, paramId)
-      ] !== undefined,
-  };
-}
-
-function makeAutomationHandlers(
-  target: AutomationTarget,
-  patternIndex: number,
-  handleAutomationNudge: (
-    t: AutomationTarget,
-    paramId: string,
-    value: number,
-    step: number,
-  ) => void,
-  handleAutomationPunchIn: (t: AutomationTarget, paramId: string) => void,
-  handleAutomationLaneAction: (
-    t: AutomationTarget,
-    action: "toggle" | "clear",
-    paramId?: string,
-  ) => void,
-) {
-  return {
-    automationTarget: target,
-    patternIndex,
-    onAutomationNudge: (paramId: string, value: number, step: number) =>
-      handleAutomationNudge(target, paramId, value, step),
-    onAutomationPunchIn: (paramId: string) =>
-      handleAutomationPunchIn(target, paramId),
-    onAutomationLaneAction: (action: "toggle" | "clear", paramId?: string) =>
-      handleAutomationLaneAction(target, action, paramId),
-  };
-}
-
-const TARGET_SLOT: Partial<Record<AutomationTarget, TrackKey>> = {
-  synthA: "partA",
-  synthB: "partB",
-  bass2: "bass2",
-  kick: "kick",
-  snare: "snare",
-  closedHat: "closedHat",
-  openHat: "openHat",
-  sampler: "sampler",
-};
-
-function applyAutomationPreviewFlags(
-  controls: KnobConfig[],
-  target: AutomationTarget,
-  lanes: UnifiedAutomationLane[],
-  patternIndex: number,
-  showHardwareAutomation: boolean,
-  stepCount: number,
-): KnobConfig[] {
-  return controls.map((c) => {
-    const matching: UnifiedAutomationLane[] = [];
-    for (let i = 0; i < lanes.length; i++) {
-      const l = lanes[i];
-      if (l.target === target && l.parameter === c.id) {
-        matching.push(l);
-      }
-    }
-    let activeLane: UnifiedAutomationLane | undefined;
-    for (let i = 0; i < matching.length; i++) {
-      const l = matching[i];
-      if (l.enabled && (l.scope === "song" || l.patternIndex === patternIndex)) {
-        activeLane = l;
-        break;
-      }
-    }
-    const hasLane = matching.length > 0;
-    const curveSamples = activeLane
-      ? sampleLaneArcValues(activeLane, stepCount)
-      : [];
-    const automationPreview = hasLane
-      ? {
-          laneId: activeLane?.id ?? matching[0].id,
-          curveSamples,
-          hasLane,
-          laneEnabled: activeLane?.enabled ?? false,
-        }
-      : undefined;
-    const automationDimmed = showHardwareAutomation && !hasLane;
-    if (
-      c.automationPreview?.laneId === automationPreview?.laneId &&
-      c.automationDimmed === automationDimmed &&
-      (c.automationPreview?.curveSamples.length ?? 0) === curveSamples.length
-    ) {
-      return c;
-    }
-    return { ...c, automationPreview, automationDimmed };
-  });
-}
+import { makeAutomationHandlers, makeMidiHandlers } from "./rack/rackControls";
+import { useRackControls } from "./rack/useRackControls";
 
 const RACK_KEYS = [
   "synthAControls",
@@ -243,15 +62,8 @@ export const RackNode = React.memo(() => {
   // Sourced directly from the store (not the mega-context) so this flag
   // alone never forces a re-render on an unrelated app-state update.
   const is3DMode = useUIModalsStore((s) => s.is3DMode);
+  const rackState = useAppStateSlice(RACK_KEYS);
   const {
-    synthAControls,
-    synthBControls,
-    bass2Controls,
-    kickControls,
-    snareControls,
-    closedHatControls,
-    openHatControls,
-    samplerControls,
     onSynthAParamChange,
     onSynthBParamChange,
     onBass2ParamChange,
@@ -260,7 +72,6 @@ export const RackNode = React.memo(() => {
     handleClosedHatChange,
     handleOpenHatChange,
     handleSamplerChange,
-    handleKnobRecordToggle,
     synthAChild,
     synthBChild,
     bass2Child,
@@ -277,249 +88,23 @@ export const RackNode = React.memo(() => {
     bass2,
     drumKit,
     updateDrumKit,
-    activeTrackSlots,
     handleAutomationNudge,
     handleAutomationPunchIn,
     handleAutomationLaneAction,
-    audioEngine,
-  } = useAppStateSlice(RACK_KEYS);
-
-  const expressionLedProps = React.useMemo(() => {
-    const analysers = audioEngine?.trackAnalysers;
-    return {
-      synthA: makeExpressionLedProps("synthA", COLOR_LEAD, analysers),
-      synthB: makeExpressionLedProps("synthB", COLOR_BASS, analysers),
-      bass2: makeExpressionLedProps("bass2", COLOR_BASS2, analysers),
-      kick: makeExpressionLedProps("kick", COLOR_KICK, analysers),
-      snare: makeExpressionLedProps("snare", COLOR_SNARE, analysers),
-      closedHat: makeExpressionLedProps("closedHat", COLOR_CH, analysers),
-      openHat: makeExpressionLedProps("openHat", COLOR_OH, analysers),
-      sampler: makeExpressionLedProps("sampler", COLOR_SAMPLER, analysers),
-    };
-  }, [audioEngine?.trackAnalysers]);
-
-  // Subscribe to record-arm state and live automated values for knob indicators
-  const { recordArms, liveAutomatedValues, lanes, showHardwareAutomation } =
-    useAutomationStore();
-  const { mappings, activeControls } = useMidiMapStore();
-
-  // Per-target onRecordToggle callbacks (stable — only depends on handleKnobRecordToggle)
-  const onRecordToggleSynthA = useCallback(
-    (id: string) => handleKnobRecordToggle("synthA", id),
-    [handleKnobRecordToggle],
-  );
-  const onRecordToggleSynthB = useCallback(
-    (id: string) => handleKnobRecordToggle("synthB", id),
-    [handleKnobRecordToggle],
-  );
-  const onRecordToggleBass2 = useCallback(
-    (id: string) => handleKnobRecordToggle("bass2", id),
-    [handleKnobRecordToggle],
-  );
-  const onRecordToggleKick = useCallback(
-    (id: string) => handleKnobRecordToggle("kick", id),
-    [handleKnobRecordToggle],
-  );
-  const onRecordToggleSnare = useCallback(
-    (id: string) => handleKnobRecordToggle("snare", id),
-    [handleKnobRecordToggle],
-  );
-  const onRecordToggleClosedHat = useCallback(
-    (id: string) => handleKnobRecordToggle("closedHat", id),
-    [handleKnobRecordToggle],
-  );
-  const onRecordToggleOpenHat = useCallback(
-    (id: string) => handleKnobRecordToggle("openHat", id),
-    [handleKnobRecordToggle],
-  );
-  const onRecordToggleSampler = useCallback(
-    (id: string) => handleKnobRecordToggle("sampler", id),
-    [handleKnobRecordToggle],
-  );
-
-  // Controls with live isRecording + isAutomated/automatedValue flags — all targets in one memo
-  // so a single store update doesn't trigger 8 separate reconciliations.
-  const patternIndexFor = useCallback(
-    (target: AutomationTarget) => {
-      const slot = TARGET_SLOT[target];
-      return slot ? (activeTrackSlots[slot] ?? 0) : 0;
-    },
-    [activeTrackSlots],
-  );
-
-  // Knob arc previews sample automation across the current pattern length.
-  const stepCount = useTransportMixStore((s) => s.stepCount);
-  const previewControlsMap = useMemo(() => {
-    const withMidi = {
-      synthA: applyMidiFlags(
-        synthAControls,
-        "synthA",
-        mappings,
-        activeControls,
-      ),
-      synthB: applyMidiFlags(
-        synthBControls,
-        "synthB",
-        mappings,
-        activeControls,
-      ),
-      bass2: applyMidiFlags(bass2Controls, "bass2", mappings, activeControls),
-      kick: applyMidiFlags(kickControls, "kick", mappings, activeControls),
-      snare: applyMidiFlags(snareControls, "snare", mappings, activeControls),
-      closedHat: applyMidiFlags(
-        closedHatControls,
-        "closedHat",
-        mappings,
-        activeControls,
-      ),
-      openHat: applyMidiFlags(
-        openHatControls,
-        "openHat",
-        mappings,
-        activeControls,
-      ),
-      sampler: applyMidiFlags(
-        samplerControls,
-        "sampler",
-        mappings,
-        activeControls,
-      ),
-    };
-    return {
-      synthA: applyAutomationPreviewFlags(
-        withMidi.synthA,
-        "synthA",
-        lanes,
-        patternIndexFor("synthA"),
-        showHardwareAutomation,
-        stepCount,
-      ),
-      synthB: applyAutomationPreviewFlags(
-        withMidi.synthB,
-        "synthB",
-        lanes,
-        patternIndexFor("synthB"),
-        showHardwareAutomation,
-        stepCount,
-      ),
-      bass2: applyAutomationPreviewFlags(
-        withMidi.bass2,
-        "bass2",
-        lanes,
-        patternIndexFor("bass2"),
-        showHardwareAutomation,
-        stepCount,
-      ),
-      kick: applyAutomationPreviewFlags(
-        withMidi.kick,
-        "kick",
-        lanes,
-        patternIndexFor("kick"),
-        showHardwareAutomation,
-        stepCount,
-      ),
-      snare: applyAutomationPreviewFlags(
-        withMidi.snare,
-        "snare",
-        lanes,
-        patternIndexFor("snare"),
-        showHardwareAutomation,
-        stepCount,
-      ),
-      closedHat: applyAutomationPreviewFlags(
-        withMidi.closedHat,
-        "closedHat",
-        lanes,
-        patternIndexFor("closedHat"),
-        showHardwareAutomation,
-        stepCount,
-      ),
-      openHat: applyAutomationPreviewFlags(
-        withMidi.openHat,
-        "openHat",
-        lanes,
-        patternIndexFor("openHat"),
-        showHardwareAutomation,
-        stepCount,
-      ),
-      sampler: applyAutomationPreviewFlags(
-        withMidi.sampler,
-        "sampler",
-        lanes,
-        patternIndexFor("sampler"),
-        showHardwareAutomation,
-        stepCount,
-      ),
-    };
-  }, [
-    synthAControls,
-    synthBControls,
-    bass2Controls,
-    kickControls,
-    snareControls,
-    closedHatControls,
-    openHatControls,
-    samplerControls,
-    mappings,
-    activeControls,
-    lanes,
-    showHardwareAutomation,
+  } = rackState;
+  const {
+    armedControlsMap,
+    expressionLedProps,
     patternIndexFor,
-    stepCount,
-  ]);
-
-  const armedControlsMap = useMemo(() => {
-    return {
-      synthA: applyControlFlags(
-        previewControlsMap.synthA,
-        "synthA",
-        recordArms,
-        liveAutomatedValues,
-      ),
-      synthB: applyControlFlags(
-        previewControlsMap.synthB,
-        "synthB",
-        recordArms,
-        liveAutomatedValues,
-      ),
-      bass2: applyControlFlags(
-        previewControlsMap.bass2,
-        "bass2",
-        recordArms,
-        liveAutomatedValues,
-      ),
-      kick: applyControlFlags(
-        previewControlsMap.kick,
-        "kick",
-        recordArms,
-        liveAutomatedValues,
-      ),
-      snare: applyControlFlags(
-        previewControlsMap.snare,
-        "snare",
-        recordArms,
-        liveAutomatedValues,
-      ),
-      closedHat: applyControlFlags(
-        previewControlsMap.closedHat,
-        "closedHat",
-        recordArms,
-        liveAutomatedValues,
-      ),
-      openHat: applyControlFlags(
-        previewControlsMap.openHat,
-        "openHat",
-        recordArms,
-        liveAutomatedValues,
-      ),
-      sampler: applyControlFlags(
-        previewControlsMap.sampler,
-        "sampler",
-        recordArms,
-        liveAutomatedValues,
-      ),
-    };
-  }, [previewControlsMap, recordArms, liveAutomatedValues]);
+    onRecordToggleSynthA,
+    onRecordToggleSynthB,
+    onRecordToggleBass2,
+    onRecordToggleKick,
+    onRecordToggleSnare,
+    onRecordToggleClosedHat,
+    onRecordToggleOpenHat,
+    onRecordToggleSampler,
+  } = useRackControls(rackState);
 
   /** JC303-active badge for the SYNTH B title bar (only when a 303 waveform and jc303 engine are active). */
   const synthBTitleBadge = useMemo(() => {

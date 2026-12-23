@@ -24,6 +24,7 @@ import { useTransportMixStore } from '@/stores/transportMixStore';
 import { gridColumns, trackLoopLength } from '@/utils/songMeter';
 import { stepsPerBar as meterStepsPerBar, stepsPerBeat as meterStepsPerBeat } from '@/utils/musicTheory';
 import type { StepToggleEvent } from './sequencer/stepTouchGesture';
+import { stepIntent } from '@/sequencer/stepEdit/stepIntent';
 
 export { ROWS };
 export { AutomationStep };
@@ -179,19 +180,17 @@ export const MainSequencer = memo(forwardRef<MainSequencerHandle, MainSequencerP
     }, [activeSamplerBank]);
 
     const handleStepPointerDown = useCallback((rowKey: TrackKey, stepIndex: number, e: StepToggleEvent) => {
-        // Check for Alt+Click (or Option+Click on Mac)
-        if (rowKey === 'sampler' && e.altKey && onPhonemeUpdate) {
-            const stepData = patternSamplerRef.current[activeSamplerBankRef.current].steps[stepIndex];
-            if (stepData) {
-                e.preventDefault();
-                e.stopPropagation();
-                setPhonemePainterState({
-                    isOpen: true,
-                    stepIndex,
-                    note: stepData
-                });
-                return;
-            }
+        // Alt+Click (Option+Click on Mac, long-press on touch) on a sampler note opens the painter.
+        const stepData = rowKey === 'sampler' ? patternSamplerRef.current[activeSamplerBankRef.current].steps[stepIndex] : null;
+        if (stepData && stepIntent(e, { track: rowKey, hasNote: true, canPaintPhonemes: !!onPhonemeUpdate }) === 'paint-phonemes') {
+            e.preventDefault();
+            e.stopPropagation();
+            setPhonemePainterState({
+                isOpen: true,
+                stepIndex,
+                note: stepData
+            });
+            return;
         }
         // Otherwise pass to normal toggle handler
         onToggle(rowKey, stepIndex, e);

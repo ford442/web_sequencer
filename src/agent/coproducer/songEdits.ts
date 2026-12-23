@@ -7,9 +7,8 @@
  * these never see the store, the audio engine or the transport.
  *
  * Notes are written the way the AI song importer writes them (a velocity of
- * 0.8 and accent as `timbre`), and a note longer than one step clears the
- * steps it covers, as the step grid and the piano roll do
- * (`handlePatternChange`, `rollEdits.ts`).
+ * 0.8 and accent as `timbre`), and steps are written with the grid's own
+ * `writeStep`: a note longer than one step clears the steps it covers.
  */
 
 import type {
@@ -39,7 +38,7 @@ import {
     AI_SONG_DRUM_NOTES,
     AI_SONG_PLAIN_TIMBRE,
     isValidNote,
-} from '../../importers/ai-song/AISongImporter';
+} from '../../importers/ai-song/convert/defaults';
 import { MACRO_AUTOMATION_TARGETS, macroEngineForWaveform } from '../../engines/MacroParams';
 import {
     BASS2_FIELD,
@@ -53,6 +52,7 @@ import {
     type CoproducerTrack,
 } from './knobs';
 import { dropRests } from '../../utils/restSteps';
+import { writeStep } from '../../sequencer/stepEdit/stepEdits';
 
 export type EditResult =
     | { ok: true; song: SavedSongData; notes: string[] }
@@ -90,11 +90,6 @@ export interface EditPatternInput {
     bank?: number;
     clear?: boolean;
     edits: StepEdit[];
-}
-
-/** A length > 1 owns the steps it covers (`handlePatternChange`). */
-function clearCovered(steps: (Note | null)[], step: number, length: number): void {
-    for (let k = 1; k < length && step + k < steps.length; k++) steps[step + k] = null;
 }
 
 function newNote(track: CoproducerTrack, e: StepEdit): Note {
@@ -136,16 +131,17 @@ export function editPattern(song: SavedSongData, input: EditPatternInput): EditR
     const stored = storage[key]?.[slot] ?? null;
     const current = sampler ? (stored as PartSequence[] | null)?.[bank] : (stored as PartSequence | null);
     const length = Math.max(steps, current?.steps.length ?? 0);
-    const next = input.clear ? emptySteps(length) : [...(current?.steps ?? []), ...emptySteps(length - (current?.steps.length ?? 0))];
+    let seq: PartSequence = {
+        ...(current ?? {}),
+        steps: input.clear ? emptySteps(length) : [...(current?.steps ?? []), ...emptySteps(length - (current?.steps.length ?? 0))],
+    };
+    if (input.clear) seq = dropRests(seq, 0, length - 1);
 
-    /** Step ranges the edits touched: their imported rests (PartSequence.rests) go. */
-    const touched: [number, number][] = [];
     for (const [i, e] of input.edits.entries()) {
         const at = `edits[${i}]`;
         if (e.step >= steps) return fail(`${at}.step ${e.step} is past the end of the pattern (the song has ${steps} steps per pattern)`);
         if (e.action === 'clear') {
-            next[e.step] = null;
-            touched.push([e.step, e.step]);
+            seq = writeStep(seq, e.step, null);
             continue;
         }
         // The schema pattern spells a note name; it cannot say the pitch must fit MIDI 0..127.
@@ -161,22 +157,14 @@ export function editPattern(song: SavedSongData, input: EditPatternInput): EditR
         if (e.action === 'set') {
             if (!isDrumTrack(track) && e.note === undefined) return fail(`${at}: set on ${track} needs a note`);
             const note = newNote(track, e);
-            next[e.step] = note;
-            clearCovered(next, e.step, note.length ?? 1);
-            touched.push([e.step, e.step + Math.max(1, note.length ?? 1) - 1]);
+            seq = writeStep(seq, e.step, note, note.length);
         } else {
-            const existing = next[e.step];
+            const existing = seq.steps[e.step];
             if (!existing) return fail(`${at}: no note on step ${e.step} to update (use set)`);
-            const note = updatedNote(track, existing, e);
-            next[e.step] = note;
-            if (e.length !== undefined && !isDrumTrack(track)) clearCovered(next, e.step, e.length);
-            touched.push([e.step, e.step + Math.max(1, e.length ?? 1) - 1]);
+            seq = writeStep(seq, e.step, updatedNote(track, existing, e), isDrumTrack(track) ? 1 : e.length);
         }
     }
 
-    let seq: PartSequence = { ...(current ?? {}), steps: next };
-    if (input.clear) seq = dropRests(seq, 0, length - 1);
-    for (const [low, high] of touched) seq = dropRests(seq, low, high);
     let content: PartSequence | PartSequence[];
     if (sampler) {
         const banks = [...((stored as PartSequence[] | null) ?? [])];
