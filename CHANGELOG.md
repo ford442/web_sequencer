@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Freeze: 303 parts render through the selected voice
+- **A frozen 303 part sounds like its stem.** `freezeThroughPatch` takes the track as `part303` (SYNTH A / B on `303-saw` / `303-sqr`, BASS 2) and renders it with `createStem303Renderer`, the stem export's route: the engine of the part's `model303`, the stem's knob mapping, rests, slides, note lengths, automation lanes and drive, at the freeze's sample rate. Before, every 303 part froze through the generic oscillator + filter. The buffer enters the master FX input; the freeze's samples equal the stem of the same part (`trackFreezer.voice303.test.ts`).
+- **Fallbacks are the stem's, and reported.** A part the stem route keeps on the generic synth (note FX chain, microtiming, ratchets, a filter / distortion stage the 303 has none of, a failed or non-finite render) keeps it in the freeze: the caller's `schedule` runs, and `voices303` in the result carries the same row (`route: 'generic-synth'`, the reason) and a `console.warn`. Tracks that are not 303 parts, and calls without `part303`, are `schedule` alone, as before; their result has `voices303: []`.
+- No behaviour change in `stemExport303.ts`. `freezeThroughPatch` has no caller in `src/` yet, so no UI path changes until one passes `part303`.
+
 ### 303 stems, ai-song:render and the AI preview sound like live (#1773)
 - **Rests and note lengths no longer drop a 303 part to the generic synth.** Every AI song has rests, so every non-openrb 303 part of a stem export or `ai-song:render` was the generic oscillator + biquad. The grid engines (stock-open303 family, jc303, highfid-cpu) now play the pattern as the live voice does: a rest sends nothing, a note length is inaudible, and a slide retriggers (the live voices release the held note first). Real WebGPU high-fid takes a pattern with rests through highfid-cpu.
 - **Drive.** A 303 stem applies the part's drive (knob, per-note value, drive lanes) through the live strip's `makeDistortionCurve(100)` WaveShaper (`open303StripDrive.ts`). Drive lanes are no longer reported as not rendered on stems.

@@ -179,8 +179,16 @@ null`, `ceilingAction: 'unlimited'`), and the dialog labels it as such.
 
 ### Track freeze
 
-`freezeThroughPatch({ durationSeconds, schedule })` in `trackFreezer.ts`. The
-Pyodide freeze helpers now default to the policy rate too, rather than 44100.
+`freezeThroughPatch({ durationSeconds, schedule, part303? })` in `trackFreezer.ts`.
+`schedule` places the generic synth's sources. A track that may be a 303 part
+(SYNTH A / B on `303-*`, BASS 2) also passes `part303`: it then renders through the
+voice it selected (`model303`) via `createStem303Renderer`, the stem export's route —
+same engine resolution, knob mapping, rests, slides, lengths, lanes and drive — and
+enters the master FX input as one buffer. Where the stem route keeps the generic
+synth (note FX, microtiming, ratchets, a filter or distortion stage the 303 has none
+of, a failed render) `schedule` runs instead, and `voices303` in the result says why,
+as in the stem report. The Pyodide freeze helpers now default to the policy rate too,
+rather than 44100.
 
 ### XM export
 
