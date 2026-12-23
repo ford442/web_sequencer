@@ -35,6 +35,7 @@ glides on a flagged note-on ([openrb338-voice.md](openrb338-voice.md)).
 | 3 | **Drive ignored** — knob, per-step drive and drive lanes (reported as not rendered). | Missing saturation / level squash on driven parts. | `applyOpen303StripDrive` (`src/audio/offline/open303StripDrive.ts`) runs the strip's crossfade + exact `WaveShaperNode` curve lookup after the engine; `stripDriveChanges` sets it per step as live does. Drive lanes now report as played. |
 | 4 | **Lanes held their last value** where live returns to the knob (a pattern-scoped lane in song mode, a clip that ends). | Cutoff / resonance / decay stuck after a lane ends. | `knobsOnNoteSteps`: on a note step with no lane value, the knob comes back, as `apply*Params` re-sends it. Lane values are clamped to 0–1 like the scheduler. |
 | 5 | **The AI song preview** rendered every 303 part through the generic synth. | Preview ≠ export ≠ live. | `renderSongPreview` uses the same `createStem303Renderer`; its result carries `voices303`. |
+| 6 | **Freeze** (`freezeThroughPatch`) rendered every 303 part through the generic synth. | A frozen 303 track did not sound like the live part or its stem. | `freezeThroughPatch` takes the track as `part303` and renders it with `createStem303Renderer` at the freeze's rate; the result carries `voices303`. A part the stem route keeps on the generic synth keeps it in the freeze, with the same reason. |
 
 Unchanged, and already matching: knob scaling, accent above velocity 100,
 BASS 2 at `playSynth`'s default velocity (always accented), TUNE, the exact
@@ -65,6 +66,10 @@ step grid, lane interpolation (both sides use `laneResolver`), the export rate.
 - `stemExport303.liveParity.test.ts` — knob re-send, drive changes, and the
   WaveShaper lookup against the spec.
 - `aiSongPreview.test.ts` — a 303 part in the preview goes through its voice.
+- `trackFreezer.voice303.test.ts` — a frozen 303 part (SYNTH A / B, BASS 2; Stock Open303 and
+  high-fid CPU) is the stem of the same part sample for sample, lanes included; each stem fallback
+  (note FX, microtiming, ratchet, foreign stage, failed or non-finite render) keeps the generic
+  `schedule` and reports its reason in `voices303`; a track that is not a 303 part is `schedule` alone.
 - Stock (non-303) parts are untouched: `stemExport.voice303.test.ts` "what is
   not a 303 part is untouched" and the full unit suite.
 
@@ -78,5 +83,4 @@ step grid, lane interpolation (both sides use `laneResolver`), the export rate.
 | **Volume lanes** | Live, a volume lane sets the strip level *and* the worklet's volume (`Open303Manager.scheduleParamAtTime('setVolume')`), so it applies squared until the next note re-sends the knob to the worklet. Offline applies it once. Looks like a live bug; not mimicked. | Level on volume-automated 303 parts. |
 | **Knob re-send timing** | Live, `apply*Params` posts without a time, so the knobs land when the message arrives — up to the scheduler's lookahead before the note — and can touch the previous note's tail. Offline applies them on the note's frame. | Only where a lane ends mid-note; sub-step. |
 | **Microtiming, ratchets, note FX** | Not a one-note-per-step grid; the part keeps the generic synth and `voices303` says why. | Those parts. |
-| **Freeze button** | `freezeThroughPatch` still renders 303 parts through the generic synth (see CHANGELOG, openrb-338 rest steps). | Frozen tracks. |
 | **8 s held-note release** | `MonoNoteEngine` releases a note held 8 s; that only closes the gate, which nothing audible reads. | None. |

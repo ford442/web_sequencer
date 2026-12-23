@@ -132,10 +132,10 @@ in `src/audio/OfflineRenderer.ts`) renders an openrb voice through the same
 module (`src/audio/offline/OfflineOpenrb338Engine.ts`, main thread, the
 reference driver `compare303/openrb338Voice.ts`), at 44.1 kHz by default, so
 it is bit-exact. Without the module it renders Stock Open303 and reports it,
-which is what the live part plays then too. `freezeThroughPatch` does not use
-any 303 engine model: it renders every 303 part, whatever its voice, through
-the generic synth path (`utils/patternRenderer.ts`). The stem / WAV export and
-the XM export do, below.
+which is what the live part plays then too. `freezeThroughPatch` renders a
+303 part (`part303`) through the same route as the stem export, below, and
+reports it in `voices303`; a part the route cannot play keeps the generic synth
+(`utils/patternRenderer.ts`) and says why.
 
 ### Stem / WAV export
 
@@ -374,8 +374,8 @@ accuracy.
    gate closes, equals the live 303 worklet bit for bit at 44.1 kHz
    (`stemExport303.openrbRest.test.ts`). The comparison harness sends them to
    its openrb-338 backends ([303-voice-comparison.md](303-voice-comparison.md)).
-   The freeze button (`freezeThroughPatch`) does not use a 303 engine at all,
-   so it still plays no rests.
+   The freeze (`freezeThroughPatch` with `part303`) renders through the same route, so a
+   frozen openrb-338 part plays its rests too.
 
    **Rests can be drawn by hand.** Alt + click (or Alt + Enter) on an empty
    SYNTH A, SYNTH B or BASS 2 step puts a rest there, and again takes it off

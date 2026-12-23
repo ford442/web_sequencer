@@ -8,7 +8,10 @@
 // @future-plan: Move findLoopPoints and audioBufferToMono to WASM for large buffer processing
 
 import { log } from '@/utils/log';
-import type { PartSequence, SynthParams } from '@/types';
+import type { PartSequence, SynthParams, UnifiedAutomationLane } from '@/types';
+import type { LaneTimeline } from '@/audio/automation/laneResolver';
+import type { Stem303Request } from '@/utils/stemExport303';
+import type { Stem303PartReport } from '@/utils/stemExportTypes';
 const initTrackFreezer = async () => {
     const m = await import('../wasm/trackFreezer.wasm?init');
     return m.default;
@@ -160,10 +163,73 @@ export const freezeWithOfflineContext = async (
     return renderedBuffer;
 };
 
+/**
+ * The track being frozen, when it can be a 303 part (SYNTH A / SYNTH B on
+ * `303-saw` / `303-sqr`, BASS 2). What the stem export hands
+ * `createStem303Renderer`, minus its generic-synth thunk: that is `schedule`.
+ */
+export interface FreezePart303 extends Omit<Stem303Request, 'generic'> {
+    tempo: number;
+    /** The song's lanes and their timeline: the ones the stem renderer resolves. */
+    lanes: readonly UnifiedAutomationLane[];
+    laneTimeline: LaneTimeline;
+    signal?: AbortSignal;
+}
+
 export interface FreezeThroughPatchOptions extends Omit<FreezeOptions, 'bpm'> {
     durationSeconds: number;
-    /** Schedule the sources; `input` is the live patch's master FX entry. */
+    /**
+     * Schedule the sources; `input` is the live patch's master FX entry. For a
+     * 303 part (`part303`) this runs only when the part keeps the generic synth.
+     */
     schedule: (compiled: CompiledOfflineGraph) => void | Promise<void>;
+    /**
+     * Set when the track may be a 303 part: it then renders through the voice
+     * it selected (`model303`), exactly as its stem does, and `schedule` is the
+     * generic synth the stem route falls back to. Leave unset (or pass a part
+     * that is not a 303) and `schedule` is the whole freeze, as before.
+     */
+    part303?: FreezePart303;
+}
+
+export interface FreezeThroughPatchResult extends OfflineGraphRenderResult {
+    /** One row if `part303` was a 303 part with notes: the voice it rendered through, or why not. Empty otherwise. */
+    voices303: Stem303PartReport[];
+}
+
+/**
+ * Play a 303 part through the stem route and feed the result to the master FX
+ * entry, or — where the stem route falls back (note FX, microtiming, ratchets,
+ * an unsupported stage, a failed render) or the part is no 303 — hand the
+ * graph to `schedule`, the generic synth.
+ */
+async function schedule303Part(
+    compiled: CompiledOfflineGraph,
+    part: FreezePart303,
+    schedule: FreezeThroughPatchOptions['schedule'],
+): Promise<Stem303PartReport[]> {
+    // Lazy: the 303 offline engines stay out of a freeze that has no 303 part.
+    const { createStem303Renderer } = await import('@/utils/stemExport303');
+    const { context } = compiled;
+    const { tempo, lanes, laneTimeline, signal, ...request } = part;
+    const renderer = createStem303Renderer({ tempo, sampleRate: context.sampleRate, signal, lanes, laneTimeline });
+    let generic = false;
+    const stem = await renderer.render({
+        ...request,
+        generic: () => {
+            generic = true;
+            return Promise.resolve(createOfflineBuffer({ channels: 1, length: 1, sampleRate: context.sampleRate }));
+        },
+    });
+    if (generic) {
+        await schedule(compiled);
+    } else {
+        const source = context.createBufferSource();
+        source.buffer = stem;
+        source.connect(compiled.input);
+        source.start(0);
+    }
+    return renderer.reports;
 }
 
 /**
@@ -174,18 +240,27 @@ export interface FreezeThroughPatchOptions extends Omit<FreezeOptions, 'bpm'> {
  * AI preview use, so a frozen track and a bounced stem cannot drift apart. The
  * returned report says which WAM2 inserts were rendered and which were bypassed
  * as offline-unsupported.
+ *
+ * A 303 part (`part303`) is rendered by `createStem303Renderer`, the stem
+ * export's route: the engine of its `model303`, the stem's knob mapping, rests,
+ * slides, lengths, lanes and drive. `voices303` says which voice sounded, or why
+ * the part kept the generic synth (`schedule`). Non-303 tracks never touch it.
  */
 export const freezeThroughPatch = async (
     options: FreezeThroughPatchOptions,
-): Promise<OfflineGraphRenderResult> => {
-    const { durationSeconds, schedule, ...freezeOptions } = options;
-    return renderThroughOfflineGraph({
+): Promise<FreezeThroughPatchResult> => {
+    const { durationSeconds, schedule, part303, ...freezeOptions } = options;
+    let voices303: Stem303PartReport[] = [];
+    const rendered = await renderThroughOfflineGraph({
         durationSeconds,
-        schedule,
+        schedule: part303
+            ? async (compiled) => { voices303 = await schedule303Part(compiled, part303, schedule); }
+            : schedule,
         sampleRate: freezeOptions.sampleRate,
         sampleRatePref: freezeOptions.sampleRatePref,
         liveSampleRate: freezeOptions.liveSampleRate ?? null,
     });
+    return { ...rendered, voices303 };
 };
 
 /**
