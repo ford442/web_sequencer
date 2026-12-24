@@ -33,6 +33,11 @@ export interface StepToggleEvent {
     stopPropagation: () => void;
 }
 
+/** What a tap sends to the step's toggle: a click without modifiers. */
+export function tapToggleEvent(): StepToggleEvent {
+    return { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, stopPropagation() {} };
+}
+
 /** What a long-press sends to the step's toggle: Alt + click, for a finger. */
 export function longPressToggleEvent(): StepToggleEvent {
     return { altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, stopPropagation() {} };

@@ -2,23 +2,18 @@ import { useCallback } from 'react'
 import { NUM_STEPS } from '@/constants'
 import { transportMixStore } from '@/stores/transportMixStore'
 import { gridColumns } from '@/utils/songMeter'
-import { midiToNote, noteToMidi } from '@/utils/musicTheory'
+import { midiToNote } from '@/utils/musicTheory'
 import type { Note, Pattern, PartSequence, PhonemeData } from '@/types'
 import type { TrackKey } from '@/constants/appDefaults'
 import type { PropertyChangeKey } from '@/components/note-selector/types'
 import { updateSamplerStep, updateTrackStep, updateSamplerRange, updateTrackRange } from './patternUpdates'
 import { pasteSteps } from '@/utils/clipboardUtils'
-import { dropRests, isRestTrack, toggleDrawnRest } from '@/utils/restSteps'
-
-/** The note a step clicked on gets on a non-sampler track. */
-const defaultNoteFor = (rowKey: Exclude<keyof Pattern, 'sampler'>): string => (rowKey === 'partB' ? 'C3' : 'C4');
+import { stepIntent, type StepPress } from '@/sequencer/stepEdit/stepIntent'
+import { applyStepIntent, trackSequence, updateStep, withTrackSequence, writeStep, type StepUpdates } from '@/sequencer/stepEdit/stepEdits'
 
 type TrackStorage = Record<TrackKey, (PartSequence | PartSequence[] | null)[]>;
 /** Minimal event shape handleStepToggle needs — real pointer events and test mocks both satisfy it. */
-interface StepToggleEvent {
-    altKey: boolean;
-    ctrlKey: boolean;
-    metaKey: boolean;
+interface StepToggleEvent extends StepPress {
     preventDefault: () => void;
 }
 
@@ -52,75 +47,32 @@ export function usePatternHandlers(deps: {
         });
     }, [setTrackStorage, activeTrackSlotsRef]);
 
-    const handlePatternChange = useCallback((rowKey: keyof Pattern, i: number, _subIndex?: number | unknown, updates?: { length?: number, slide?: boolean, chord?: string[], sliceIndex?: number }) => {
-        const prev = patternRef.current;
-        const copy = { ...prev };
-        let changedSequence;
-        if (rowKey === 'sampler') {
-            const bankIndex = activeSamplerBankRef.current;
-            const newSampler = [...prev.sampler];
-            newSampler[bankIndex] = { ...newSampler[bankIndex], steps: [...newSampler[bankIndex].steps] };
-            const steps = newSampler[bankIndex].steps;
-            const existing = steps[i];
-            if (updates) {
-                if (existing) {
-                    const newStep = { ...existing };
-                    if (updates.length !== undefined) newStep.length = updates.length;
-                    if (updates.slide !== undefined) newStep.slide = updates.slide;
-                    if (updates.chord !== undefined) newStep.chord = updates.chord;
-                    if (updates.sliceIndex !== undefined) newStep.sliceIndex = updates.sliceIndex;
-                    steps[i] = newStep;
-                    if (updates.length !== undefined) { for (let k = 1; k < updates.length; k++) { const nextStepIdx = i + k; if (nextStepIdx < steps.length) { steps[nextStepIdx] = null; } } }
-                }
-            } else { if (existing) { steps[i] = null; } else { steps[i] = { note: 'C4', velocity: 1, length: 1, slide: false }; } }
-            copy.sampler = newSampler;
-            changedSequence = newSampler;
-        } else {
-            copy[rowKey] = { ...prev[rowKey], steps: [...prev[rowKey].steps] };
-            const steps = copy[rowKey].steps;
-            const existing = steps[i];
-            if (updates) {
-                if (existing) {
-                    const newStep = { ...existing };
-                    if (updates.length !== undefined) newStep.length = updates.length;
-                    if (updates.slide !== undefined) newStep.slide = updates.slide;
-                    if (updates.chord !== undefined) newStep.chord = updates.chord;
-                    steps[i] = newStep;
-                    if (updates.length !== undefined) { for (let k = 1; k < updates.length; k++) { const nextStepIdx = i + k; if (nextStepIdx < steps.length) { steps[nextStepIdx] = null; } } }
-                }
-            } else { if (existing) { steps[i] = null; } else { steps[i] = { note: defaultNoteFor(rowKey), velocity: 1, length: 1, slide: false }; } }
-            // An edited step is the user's now: its imported rest goes (and the steps a new length covers).
-            copy[rowKey] = dropRests(copy[rowKey], i, i + Math.max(1, updates?.length ?? 1) - 1);
-            changedSequence = copy[rowKey];
-        }
-        setPattern(copy);
-        updateStorageForTrackInner(rowKey as TrackKey, changedSequence);
+    /** Commit one track's edited sequence: the pattern, and the slot it is stored in. */
+    const commitSequence = useCallback((rowKey: TrackKey, seq: PartSequence) => {
+        const next = withTrackSequence(patternRef.current, rowKey, activeSamplerBankRef.current, seq);
+        setPattern(next);
+        updateStorageForTrackInner(rowKey, next[rowKey]);
     }, [updateStorageForTrackInner, patternRef, activeSamplerBankRef, setPattern]);
 
+    /** Toggle step `i`, or change the note on it when `updates` is given. */
+    const handlePatternChange = useCallback((rowKey: keyof Pattern, i: number, _subIndex?: number | unknown, updates?: StepUpdates) => {
+        const seq = trackSequence(patternRef.current, rowKey, activeSamplerBankRef.current);
+        if (updates) commitSequence(rowKey, updateStep(seq, i, updates));
+        else if (seq.steps[i]) commitSequence(rowKey, writeStep(seq, i, null));
+        else commitSequence(rowKey, applyStepIntent(seq, i, 'add-note', rowKey));
+    }, [commitSequence, patternRef, activeSamplerBankRef]);
+
     const handleStepToggle = useCallback((rowKey: TrackKey, index: number, e: StepToggleEvent) => {
-        if (e.altKey && isRestTrack(rowKey) && !patternRef.current[rowKey].steps[index]) {
-            // Alt on an empty 303 step draws a ReBirth rest there, or takes it off (divergence 2).
-            e.preventDefault();
-            const prev = patternRef.current;
-            const seq = toggleDrawnRest(prev[rowKey], index, defaultNoteFor(rowKey));
-            if (seq === prev[rowKey]) return;
-            setPattern({ ...prev, [rowKey]: seq });
-            updateStorageForTrackInner(rowKey, seq);
-            return;
-        }
-        if (e.altKey) { e.preventDefault(); let step = null; if (rowKey === 'sampler') { step = patternRef.current.sampler[activeSamplerBankRef.current].steps[index]; } else { step = patternRef.current[rowKey].steps[index]; } if (step) { handlePatternChange(rowKey, index, undefined, { slide: !step.slide }); } return; }
-        if (e.ctrlKey || e.metaKey) { e.preventDefault(); let step = null; if (rowKey === 'sampler') { step = patternRef.current.sampler[activeSamplerBankRef.current].steps[index]; } else { step = patternRef.current[rowKey].steps[index]; } if (step) { if (step.chord && step.chord.length > 0) { handlePatternChange(rowKey, index, undefined, { chord: [] }); } else { const root = noteToMidi(step.note); if (root !== null) { const chord = [midiToNote(root + 4), midiToNote(root + 7)]; handlePatternChange(rowKey, index, undefined, { chord }); } } } return; }
-        const pattern = patternRef.current;
-        let step = null;
-        if (rowKey === 'sampler') { step = pattern.sampler[activeSamplerBankRef.current].steps[index]; }
-        else { step = pattern[rowKey].steps[index]; }
-        const isActive = !!step;
-        if (isActive) {
+        if (e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
+        const seq = trackSequence(patternRef.current, rowKey, activeSamplerBankRef.current);
+        const intent = stepIntent(e, { track: rowKey, hasNote: !!seq.steps[index] });
+        if (intent === 'select') {
             setSelection({ trackKey: rowKey, startStep: index, endStep: index });
-            return;
+        } else if (intent !== 'none' && intent !== 'paint-phonemes') {
+            const next = applyStepIntent(seq, index, intent, rowKey);
+            if (next !== seq) commitSequence(rowKey, next);
         }
-        handlePatternChange(rowKey, index, e);
-    }, [handlePatternChange, patternRef, activeSamplerBankRef, setSelection, setPattern, updateStorageForTrackInner]);
+    }, [commitSequence, patternRef, activeSamplerBankRef, setSelection]);
 
     const handlePitchChange = useCallback((trackKey: TrackKey, step: number, pitch: number) => {
         if (trackKey !== 'sampler') return;

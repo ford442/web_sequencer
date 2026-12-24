@@ -52,7 +52,7 @@ import {
   AI_SONG_DRUM_PARAMS,
   AI_SONG_PLAIN_TIMBRE,
   isValidNote,
-} from './AISongImporter';
+} from './convert/defaults';
 import type {
   AIAutomationLane,
   AIAutomationTarget,

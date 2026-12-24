@@ -116,7 +116,7 @@ The repository contains both `package-lock.json` and `pnpm-lock.yaml`. **CI/CD u
 │   ├── hooks/                    # React hooks
 │   │   ├── useAudioEngine.ts     # Central audio initialization
 │   │   ├── useScheduler.ts       # requestAnimationFrame transport
-│   │   ├── useStepHandler.ts     # Per-step audio triggering
+│   │   ├── useStepHandler.ts     # Per-step audio triggering (stages in stepHandler/; step *editing* is sequencer/stepEdit/)
 │   │   ├── useSongStorage.ts     # LocalStorage song persistence
 │   │   ├── usePyodideEngine.ts   # Python/TTS engine loader
 │   │   ├── useGamepad.ts         # Gamepad input handling

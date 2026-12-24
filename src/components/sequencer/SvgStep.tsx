@@ -3,7 +3,7 @@ import { getNoteColor } from '@/utils/noteColors';
 import type { TrackKey } from '@/types';
 import { TRACK_COLORS } from './constants';
 import { getStepHitRect } from './stepHitGeometry';
-import { longPressToggleEvent, TouchStepGesture, type StepToggleEvent } from './stepTouchGesture';
+import { longPressToggleEvent, tapToggleEvent, TouchStepGesture, type StepToggleEvent } from './stepTouchGesture';
 
 interface SvgStepProps {
     stepIndex: number, active: boolean, note?: string | null, refsArray: React.MutableRefObject<(SVGGElement | null)[]>,
@@ -68,10 +68,9 @@ export const SvgStep = memo(({
     useEffect(() => () => touchRef.current?.cancel(), []);
     const beginTouch = (e: React.PointerEvent) => {
         touchRef.current?.cancel();
-        const tapEvent: StepToggleEvent = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, stopPropagation() {} };
         touchRef.current = new TouchStepGesture({
             pointerId: e.pointerId, x: e.clientX, y: e.clientY, element: e.currentTarget as Element,
-            onTap: () => onToggle(rowKey, stepIndex, tapEvent),
+            onTap: () => onToggle(rowKey, stepIndex, tapToggleEvent()),
             onLongPress: () => onToggle(rowKey, stepIndex, longPressToggleEvent()),
         });
     };

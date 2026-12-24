@@ -23,5 +23,5 @@
   "react-hooks/immutability": 12,
   "react-hooks/preserve-manual-memoization": 0,
   "react-hooks/refs": 0,
-  "react-refresh/only-export-components": 30
+  "react-refresh/only-export-components": 29
 }

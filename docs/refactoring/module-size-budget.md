@@ -86,19 +86,46 @@ resurrection of it passed the gate. `src/__tests__/checkModuleSize.test.ts`
 plants a prose-only mention to prove it no longer counts, and plants a grown
 and a shrunk file to prove the ratchet bites both ways.
 
+## The next-features split (2026-12-23)
+
+Seven modules that the collab, agent and import work goes through next came
+back within budget. Every path and export stayed, so no caller changed. They
+have **no row** in the table below, which is what keeps them there: the gate
+fails any `src/` file over 700 lines that has none.
+
+| Was | Now | Split into |
+|-----|-----|------------|
+| 1118 | 277 | `AISongImporter.ts` → `ai-song/convert/` (`defaults`, `normalisePattern`, `convertParams`, `convertAutomation`, `storeEdits`) and `cloudUpload.ts` |
+| 1019 | 675 | `KnobGPUContext.ts` → `components/knobGpu/` (`knobShader`, `knobPipelines`, `knobFrame`, `knobFallback`, `knobEnvironment`) |
+| 925 | 373 | `useStepHandler.ts` → `hooks/stepHandler/` (one `StepContext` per step, then `triggerSynths`, `triggerDrums`, `triggerSampler`, `playAutomation`) |
+| 901 | 486 | `RackNode.tsx` → `appParts/rack/` (`useRackControls` state, `rackControls` pure flags) |
+| 834 | 433 | `SamplerVoicePanel.tsx` → `components/sampler/` (`useSamplerVoicePanel` state, `HarmonizerPopover`) |
+| 822 | 549 | `importers/rbs/types.ts` → `song-types.ts` (the converted song; re-exported) |
+| 775 | 339 | `xmExport.ts` → `xmSampleDsp.ts` (sample DSP and its WASM bridge) |
+
+Where the next features plug in:
+
+- **Step edits: `src/sequencer/stepEdit/`.** `useStepHandler` is the transport
+  tick, not the step editor (its name misleads). Editing runs `SvgStep` /
+  `TouchStepGesture` → `usePatternHandlers`, and the decision now sits in two
+  pure files: `stepIntent.ts` (gesture → intent) and `stepEdits.ts` (intent →
+  sequence). `writeStep` is the one step write; the grid and the co-producer's
+  `edit_pattern` both call it. Collab sees grid edits through the doc-bound
+  `setPattern`, as before.
+- **AI songs: `aiSongToStoreEdits`** (`ai-song/convert/storeEdits.ts`), a pure
+  `AISongData → { song, report }`. `song` is a `SavedSongData`, the type
+  `songEdits.ts` takes and returns.
+- **Knob device lifetime** was already the shared probe's (`webgpuProbe`, whose
+  descriptor is `deviceRequirements.ts`). The knobs do not use
+  `gpuCanvasSession.ts`: it owns one canvas per session, and the knobs draw many
+  canvases in one submit with their own retry limit.
+
 ## Modules over budget (ratchet — sizes refreshed 2026-11-18)
 
 | Lines | Module | Status |
 |-------|--------|--------|
-| 1019 | `src/components/KnobGPUContext.ts` | un-triaged — behavioural, see "Two shapes" below; 975 → 1019 for per-material pipelines (#1581) — the cap shader itself lives in `knobCapShader.ts` |
 | 774 | `src/components/PhonemePainter.tsx` | un-triaged |
-| 901 | `src/components/appParts/RackNode.tsx` | justified exception — see split plan below |
-| 834 | `src/components/SamplerVoicePanel.tsx` | justified exception — see split plan below |
-| 775 | `src/utils/xmExport.ts` | un-triaged |
-| 822 | `src/importers/rbs/types.ts` | flat type/declaration file — low priority, see "Two shapes" below |
-| 1118 | `src/importers/ai-song/AISongImporter.ts` | un-triaged — behavioural, see "Two shapes" below; the v1.1 song-block conversion (`convertSongBlock` and its helpers) is the natural split line |
 | 906 | `src/__tests__/AutomationScheduler.test.ts` | test file, un-triaged |
-| 925 | `src/hooks/useStepHandler.ts` | un-triaged — note FX dispatch (#1345) went in as shared per-track helpers (`buildSynthNoteParams`, `playSynthNotes`, `bass2SynthParams`, `buildBankParams`); those helpers are the natural split line |
 | 703 | `src/__tests__/wasmMigration.test.ts` | test file, un-triaged |
 | 720 | `src/engines/rubberband/FormantShifter.ts` | un-triaged |
 
@@ -140,27 +167,16 @@ abandoned duplicate code. Import it directly from that path if picking that
 epic back up; don't re-add it to the barrel until something outside its own
 tests wires it in.
 
-### Split plans for the remaining justified exceptions
+### Split plans for the justified exceptions
 
-Not split in this pass — each is a complex, actively-used UI/data module
+Not split in the 2026-09 pass — each is a complex, actively-used UI/data module
 where a blind split risks the same "diverged shadow copy" hazard documented
 above, and the project's own guidance is to verify UI changes in a running
 browser before landing them. Recorded here as a plan for a focused follow-up:
 
-- **`src/components/appParts/RackNode.tsx` (848 lines):** renders the full
-  instrument rack (synth/bass2/drums/sampler panels + wiring). Split along its
-  per-instrument panel sections (already visually distinct blocks) into
-  `RackNode/SynthPanelSection.tsx`, `RackNode/DrumsPanelSection.tsx`,
-  `RackNode/SamplerPanelSection.tsx`, leaving `RackNode.tsx` as the layout
-  shell that wires them together (the `HardwareModule.tsx` split above is the
-  template: memoized presentational piece out, shared-ref interaction hook
-  out, shell stays thin).
-- **`src/components/SamplerVoicePanel.tsx` (817 lines):** one panel covering
-  pitch/voice, envelope, LFO/modulation and effects-send controls for a
-  sampler voice. Split by control group into `SamplerVoicePanel/PitchSection.tsx`,
-  `EnvelopeSection.tsx`, `ModulationSection.tsx`, `EffectsSection.tsx`, each
-  taking the voice params slice and setter it needs; `SamplerVoicePanel.tsx`
-  keeps the tab/accordion shell.
+- **`src/components/appParts/RackNode.tsx`** and
+  **`src/components/SamplerVoicePanel.tsx`** — **resolved** (2026-12-23): split
+  view from state hook, not by panel section; see "The next-features split".
 - **`src/hooks/useSongStorage.ts`** — **resolved** (#1597 P2): 986 → 360
   lines. Split along exactly this plan into
   `useSongStorage/{save,load,migrate,export}.ts`, plain functions over the
@@ -224,12 +240,8 @@ the render tree that wires the extracted pieces together.
 
 Two shapes worth distinguishing before splitting any of them:
 
-- **Type/declaration files** (`src/importers/rbs/types.ts`) are long but flat.
-  Length there costs little; splitting them churns imports across the repo
-  for no real reviewability gain. Treat as low priority. (`src/types.ts` used
-  to be in this bucket too — it was split anyway, per an explicit ask on the
-  tracking issue, since it also held non-type UI helper tables that didn't
-  belong in a types file regardless of length. `importers/rbs/types.ts` has
-  no such mix, so it stays flat.)
-- **Behavioural modules** (`AISongImporter`, `KnobGPUContext`) are where length
-  actually hurts, and where a split pays for its merge risk.
+- **Type/declaration files** are long but flat. Length there costs little;
+  splitting them churns imports for no real reviewability gain, unless a
+  re-export keeps the path (`src/types.ts`, `importers/rbs/types.ts`).
+- **Behavioural modules** are where length actually hurts, and where a split
+  pays for its merge risk.
