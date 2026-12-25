@@ -66,7 +66,7 @@ describe('openrb-lowpass-processor', () => {
         expect(out[0][0].every((v) => v === 0) && out[0][1].every((v) => v === 0)).toBe(true);
     });
 
-    it('reports a module without the low-pass group as unavailable', async () => {
+    it('reports a module without the low-pass group as unavailable', () => {
         // The smallest valid module: no exports at all.
         const empty = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]).buffer;
         const proc = make();
