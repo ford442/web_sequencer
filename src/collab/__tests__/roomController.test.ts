@@ -152,6 +152,8 @@ describe('sharing', () => {
         c.setName('  Ann\u202e ');
         await c.share();
         const b = await other(c.getSnapshot().links!.viewer);
+        // The name does not wait for the pointer to be on something.
+        await vi.waitFor(() => expect(b.provider.getSnapshot().peers[0]?.name).toBe('Ann'));
         document.body.innerHTML = '<div role="slider" tabindex="0" aria-label="Cutoff"></div>';
         document.querySelector<HTMLElement>('div')!.focus();
         await vi.waitFor(() => expect([...b.provider.presence().values()]).toEqual([{ cursor: null, name: 'Ann', control: 'knob:/Cutoff' }]));

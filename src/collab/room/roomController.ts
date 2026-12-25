@@ -347,6 +347,7 @@ export class RoomController {
                 subscribe: (listener) => provider.subscribe(listener),
             }, { colorOf: (clientId) => this.state.colors.get(clientId) ?? 'white' }),
         );
+        this.announce();
         onChange();
     }
 

@@ -1,5 +1,5 @@
 /**
- * The SHARE button and the room panel behind it (#1597 P3): make a room or join
+ * The panel behind the header's SHARE button (#1597 P3): make a room or join
  * one, copy its links, see who is in it, and leave. What the buttons do is in
  * `roomController.ts`.
  */
@@ -7,6 +7,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAppStateSlice } from '@/contexts/AppStateContext';
 import { AUTOSAVE_PROJECT_ID, projectStore } from '@/services/ProjectStore';
+import { roomPanelStore, setRoomPanelOpen } from '@/stores/roomPanelStore';
+import { useValueStore } from '@/stores/valueStore';
 import { exposeCollabSession } from '../debugHandle';
 import { MAX_NAME_LENGTH } from '../providers/presenceCodec';
 import { roomController, type RoomController, type RoomState } from './roomController';
@@ -245,50 +247,43 @@ function body(controller: RoomController, state: RoomState): ReactNode {
     }
 }
 
+const close = () => setRoomPanelOpen(false);
+
 export default function RoomPanel({ controller = roomController() }: { controller?: RoomController }) {
     const state = useRoom(controller);
-    const [isOpen, setIsOpen] = useState(false);
+    const isOpen = useValueStore(roomPanelStore)?.open ?? false;
+    const inRoom = state.phase === 'open';
+    const label = inRoom ? `ROOM · ${1 + (state.room?.peers.length ?? 0)}` : 'SHARE';
+
+    useEffect(() => roomPanelStore.set((button) => ({ open: button?.open ?? false, label, inRoom })), [label, inRoom]);
+    useEffect(() => () => roomPanelStore.set(null), []);
     // A room link, or something that went wrong, is worth a look; so it opens by itself, once.
     const calling = state.phase === 'invited' || state.error !== null;
-    const [wasCalling, setWasCalling] = useState(false);
-    if (calling !== wasCalling) {
-        setWasCalling(calling);
-        if (calling) setIsOpen(true);
-    }
+    useEffect(() => {
+        if (calling) setRoomPanelOpen(true);
+    }, [calling]);
 
-    const people = state.phase === 'open' ? 1 + (state.room?.peers.length ?? 0) : 0;
+    if (!isOpen) return null;
     return (
-        <div
+        <section
+            aria-label="Room"
             data-testid="room-panel"
-            className="fixed left-4 bottom-[calc(var(--hyphon-bottom-bar-h,2.5rem)+0.5rem)] z-[60] flex flex-col-reverse items-start gap-2"
+            className="fixed right-4 top-[calc(var(--hyphon-header-h,3rem)+0.5rem)] z-[60] w-80 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto p-3 space-y-3 bg-[#111418] border border-zinc-700 rounded-lg shadow-2xl"
             onKeyDown={(event) => {
-                if (event.key === 'Escape') setIsOpen(false);
+                if (event.key === 'Escape') close();
             }}
         >
-            <button
-                type="button"
-                aria-expanded={isOpen}
-                onClick={() => setIsOpen(!isOpen)}
-                className={`${people > 0 ? PRIMARY : PLAIN} px-3 shadow-lg`}
-            >
-                {people > 0 ? `ROOM · ${people}` : 'SHARE'}
-            </button>
-            {isOpen && (
-                <section
-                    aria-label="Room"
-                    className="w-80 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto p-3 space-y-3 bg-[#111418] border border-zinc-700 rounded-lg shadow-2xl"
-                >
-                    <div className="flex items-center">
-                        <h2 className="flex-1 text-xs font-bold tracking-wider text-gray-200">{people > 0 ? 'ROOM' : 'SHARE'}</h2>
-                        <button type="button" className={PLAIN} onClick={() => setIsOpen(false)} aria-label="Close the room panel">×</button>
-                    </div>
-                    {!state.available && (
-                        <p className={NOTE}>This copy of the app has no signalling server set up, so it cannot open rooms.</p>
-                    )}
-                    {state.error && <p role="alert" className="text-[11px] leading-snug text-red-300">{state.error}</p>}
-                    {body(controller, state)}
-                </section>
+            <div className="flex items-center">
+                <h2 className="flex-1 text-xs font-bold tracking-wider text-gray-200">
+                    {state.phase === 'idle' ? 'SHARE' : state.phase === 'invited' ? 'JOIN A ROOM' : 'ROOM'}
+                </h2>
+                <button type="button" className={PLAIN} onClick={close} aria-label="Close the room panel">×</button>
+            </div>
+            {!state.available && (
+                <p className={NOTE}>This copy of the app has no signalling server set up, so it cannot open rooms.</p>
             )}
-        </div>
+            {state.error && <p role="alert" className="text-[11px] leading-snug text-red-300">{state.error}</p>}
+            {body(controller, state)}
+        </section>
     );
 }

@@ -6,6 +6,7 @@ import type { ScaleDefinition } from '../utils/musicTheory'
 import type { SongSnapshot } from '../constants/appDefaults'
 import { midiMapStore, useMidiMapStore } from '../stores/midiMapStore'
 import { useTransportSyncStore } from '../stores/transportSyncStore'
+import { RoomButton } from './RoomButton';
 import { HelpTip } from './help/HelpTip'
 import { TransportSyncControls } from './TransportSyncControls'
 import { MeterControls } from './transport/MeterControls'
@@ -336,6 +337,8 @@ export const TransportToolbar = memo(function TransportToolbar({
                 >
                     3D
                 </button>
+
+                <RoomButton />
 
                 {/* Panic Button */}
                 <button type="button"

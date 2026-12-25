@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppState } from '@/contexts/AppStateContext';
+import { RoomButton } from '@/components/RoomButton';
+import { roomPanelStore } from '@/stores/roomPanelStore';
 import RoomPanel from '../room/RoomPanel';
 import type { RoomApp, RoomController, RoomState } from '../room/roomController';
 
@@ -53,6 +55,8 @@ function fakeController(initial: RoomState) {
     };
 }
 
+/** The panel, and the header's button for it. */
+const show = (controller: RoomController) => <><RoomButton /><RoomPanel controller={controller} /></>;
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 
 beforeEach(() => {
@@ -69,7 +73,7 @@ afterEach(() => {
 describe('RoomPanel', () => {
     it('says what sharing gives away before it shares', () => {
         const { controller, panel } = fakeController(IDLE);
-        render(<RoomPanel controller={panel} />);
+        const view = render(show(panel));
         expect(screen.queryByRole('region')).toBeNull();
         fireEvent.click(button('SHARE'));
         expect(screen.getByRole('region', { name: 'Room' }).textContent).toMatch(/they can see your IP address/);
@@ -77,11 +81,14 @@ describe('RoomPanel', () => {
         expect(controller.share).toHaveBeenCalledTimes(1);
         fireEvent.keyDown(screen.getByTestId('room-panel'), { key: 'Escape' });
         expect(screen.queryByRole('region')).toBeNull();
+        view.unmount();
+        // No panel, no button: the header has none without ?collab=webrtc.
+        expect(roomPanelStore.getSnapshot()).toBeNull();
     });
 
     it('opens by itself for a room link, with the notice above JOIN', () => {
         const { controller, panel } = fakeController({ ...IDLE, phase: 'invited', role: 'viewer' });
-        render(<RoomPanel controller={panel} />);
+        render(show(panel));
         const region = screen.getByRole('region', { name: 'Room' });
         expect(region.textContent).toMatch(/watch and listen/);
         const notice = screen.getByText('they can see your IP address');
@@ -94,7 +101,7 @@ describe('RoomPanel', () => {
 
     it('lists who is here with name, colour and role, and who was sent away', () => {
         const { controller, panel } = fakeController(OPEN);
-        render(<RoomPanel controller={panel} />);
+        render(show(panel));
         fireEvent.click(button('ROOM · 3'));
         const people = within(screen.getByRole('list', { name: 'People in the room' })).getAllByRole('listitem');
         expect(people.map((li) => li.textContent)).toEqual(['Ann (you)', 'Bo', 'Guestviewing']);
@@ -116,7 +123,7 @@ describe('RoomPanel', () => {
         const writeText = vi.fn(() => Promise.resolve());
         vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
         const { panel } = fakeController(OPEN);
-        render(<RoomPanel controller={panel} />);
+        render(show(panel));
         fireEvent.click(button('ROOM · 3'));
         fireEvent.click(button('COPY LINK TO EDIT'));
         expect(await screen.findByRole('button', { name: 'COPIED' })).toBeTruthy();
@@ -129,14 +136,14 @@ describe('RoomPanel', () => {
 
     it('offers a viewer no editor link', () => {
         const { panel } = fakeController({ ...OPEN, role: 'viewer', links: { editor: null, viewer: 'v' } });
-        render(<RoomPanel controller={panel} />);
+        render(show(panel));
         fireEvent.click(button('ROOM · 3'));
         expect(screen.queryByRole('button', { name: 'COPY LINK TO EDIT' })).toBeNull();
     });
 
     it('shows an error when one comes, and stays closed once closed', () => {
         const { panel, set } = fakeController(IDLE);
-        render(<RoomPanel controller={panel} />);
+        render(show(panel));
         set({ ...IDLE, error: 'The room did not open: x' });
         expect(screen.getByRole('alert').textContent).toBe('The room did not open: x');
         fireEvent.click(button('Close the room panel'));
@@ -146,7 +153,7 @@ describe('RoomPanel', () => {
 
     it('cannot share from a build without a signalling server', () => {
         const { panel } = fakeController({ ...IDLE, available: false });
-        render(<RoomPanel controller={panel} />);
+        render(show(panel));
         fireEvent.click(button('SHARE'));
         expect(button('SHARE THIS SONG').hasAttribute('disabled')).toBe(true);
         expect(screen.getByRole('region').textContent).toMatch(/no signalling server/);
@@ -154,11 +161,11 @@ describe('RoomPanel', () => {
 
     it('tells the controller about the app, and saves no song that is not this person’s', async () => {
         const { controller, panel, app } = fakeController(IDLE);
-        const view = render(<RoomPanel controller={panel} />);
+        const view = render(show(panel));
         expect(app().canPlay()).toBe(false);
         await app().saveOwnSong();
         appState.current = { ...appState.current, isInitialized: true, pendingRestore: true, isPlaying: true };
-        view.rerender(<RoomPanel controller={panel} />);
+        view.rerender(show(panel));
         expect(app().canPlay()).toBe(true);
         await app().saveOwnSong();
         expect(appState.current.getSongData).not.toHaveBeenCalled();
