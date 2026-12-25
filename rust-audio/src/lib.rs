@@ -290,8 +290,8 @@ impl Engine {
             simd::distort_blocks(ramp, self.dist_buf.as_mut_ptr(), blocks)
         };
         #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
-        distort_scalar(&mut self.dist_buf, ramp, 0, blocks);
-        distort_scalar(&mut self.dist_buf, ramp, blocks, n);
+        distort_scalar::<false>(&mut self.dist_buf, ramp, 0, blocks);
+        distort_scalar::<false>(&mut self.dist_buf, ramp, blocks, n);
         n
     }
 
@@ -299,7 +299,7 @@ impl Engine {
     pub fn dist_process_scalar(&mut self, frames: usize) -> usize {
         let n = frames.min(MAX_FRAMES);
         let ramp = self.dist.begin_block(n);
-        distort_scalar(&mut self.dist_buf, ramp, 0, n);
+        distort_scalar::<true>(&mut self.dist_buf, ramp, 0, n);
         n
     }
 
@@ -483,9 +483,22 @@ pub fn shape_sample(shape: u32, t: f32, dt: f32) -> f32 {
 /// instruction. A value that has passed through here cannot be computed before
 /// an earlier one that has, so the two cannot be paired. The arithmetic, and so
 /// every output bit, is unchanged.
+///
+/// `black_box` spills to the shadow stack, so it stays out of the shipped paths,
+/// which may write only their buffer and state.
 #[inline(always)]
 fn apart<T>(x: T) -> T {
     core::hint::black_box(x)
+}
+
+/// [`apart`] in the reference path (`REF`), nothing in the shipped one.
+#[inline(always)]
+fn keep<const REF: bool, T>(x: T) -> T {
+    if REF {
+        apart(x)
+    } else {
+        x
+    }
 }
 
 /// An `f64` whose products and sums are each kept [`apart`].
@@ -807,11 +820,11 @@ const DIST_KNEE: f32 = 3.0;
 /// out because that is the wasm instruction's contract and a NaN would not
 /// survive `f32::clamp`. Callers never pass NaN; ±∞ lands on ±3.
 #[inline(always)]
-fn clip_shape(x: f32) -> f32 {
+fn clip_shape<const REF: bool>(x: f32) -> f32 {
     let lo = if x < -DIST_KNEE { -DIST_KNEE } else { x };
     let c = if DIST_KNEE < lo { DIST_KNEE } else { lo };
     let c2 = c * c;
-    apart(c * (27.0 + c2)) / (27.0 + 9.0 * apart(c2))
+    keep::<REF, _>(c * (27.0 + c2)) / (27.0 + 9.0 * keep::<REF, _>(c2))
 }
 
 /// One output sample at `drive` / `mix` (both 0–1):
@@ -828,11 +841,11 @@ fn clip_shape(x: f32) -> f32 {
 /// non-finite input is silenced, not shaped: one stray NaN must not poison the
 /// signal path.
 #[inline(always)]
-fn distort_sample(x: f32, drive: f32, mix: f32) -> f32 {
+fn distort_sample<const REF: bool>(x: f32, drive: f32, mix: f32) -> f32 {
     let x = if x.is_finite() { x } else { 0.0 };
     let g = 1.0 + drive * DIST_GAIN_SPAN;
-    let wet = apart(clip_shape(g * x)) / clip_shape(apart(g));
-    apart((1.0 - mix) * x) + apart(mix) * wet
+    let wet = keep::<REF, _>(clip_shape::<REF>(g * x)) / clip_shape::<REF>(keep::<REF, _>(g));
+    keep::<REF, _>((1.0 - mix) * x) + keep::<REF, _>(mix) * wet
 }
 
 /// A block's drive / mix, linear from where the last block ended to its target:
@@ -850,15 +863,15 @@ pub(crate) struct Ramp {
 /// Shape `buf[from..to]` in place, one sample at a time, at the position each
 /// sample has in the call (`i` counts from the start of the buffer).
 ///
-/// This is the reference and the 0–3 sample tail, so it stays scalar (see
-/// [`apart`]): the index, so the loop is opaque to the vectoriser, and the two
-/// ramps, so they are not paired with each other.
-fn distort_scalar(buf: &mut [f32], r: Ramp, from: usize, to: usize) {
+/// This is the 0–3 sample tail of the shipped path and, with `REF`, the whole
+/// reference path, which stays scalar (see [`apart`]): the index, so the loop is
+/// opaque to the vectoriser, then every pair the compiler could put side by side.
+fn distort_scalar<const REF: bool>(buf: &mut [f32], r: Ramp, from: usize, to: usize) {
     for i in from..to {
-        let k = apart(i) as f32;
-        let drive = apart(r.drive0 + r.dstep * k);
-        let mix = r.mix0 + r.mstep * apart(k);
-        buf[i] = distort_sample(buf[i], drive, mix);
+        let k = core::hint::black_box(i) as f32;
+        let drive = keep::<REF, _>(r.drive0 + r.dstep * k);
+        let mix = r.mix0 + r.mstep * keep::<REF, _>(k);
+        buf[i] = distort_sample::<REF>(buf[i], drive, mix);
     }
 }
 
