@@ -34,6 +34,8 @@ export interface RoomConnector {
 export interface RtcConnectorOptions {
     signalUrl: string;
     iceServers: RTCIceServer[];
+    /** From `makeCertificates`. */
+    certificates?: RTCCertificate[];
     keys: RoomKeys;
     clientId: number;
     handlers: ConnectorHandlers;
@@ -42,11 +44,29 @@ export interface RtcConnectorOptions {
 
 const CHANNEL_LABEL = 'hyphon';
 const ATTEMPT_TIMEOUT_MS = 20_000;
+/** An answer takes one round trip through the relay. */
+const ANSWER_TIMEOUT_MS = 8000;
 const MAX_ATTEMPTS = 4;
 const RETRY_MS = 2000;
 const LOW_BUFFER_BYTES = 256 * 1024;
 const MAX_EARLY_FRAMES = 16;
 const MAX_ICE_QUEUE = 64;
+
+/**
+ * The DTLS certificate for this stay in the room, to have before the first
+ * call. Left to itself, Chromium makes one per connection in the background,
+ * and now and then fails to answer because it is not there yet ("Fingerprint
+ * provided but no identity available").
+ */
+export async function makeCertificates(): Promise<RTCCertificate[]> {
+    try {
+        const algorithm: EcKeyGenParams = { name: 'ECDSA', namedCurve: 'P-256' };
+        return [await RTCPeerConnection.generateCertificate(algorithm)];
+    } catch (err) {
+        console.warn('[collab] could not make a certificate; the browser makes its own', err);
+        return [];
+    }
+}
 
 /** The certificate fingerprints an SDP announces, in one canonical string. */
 export function sdpFingerprints(sdp: string): string {
@@ -102,7 +122,7 @@ class Connection {
     opened = false;
     private readonly pc: RTCPeerConnection;
     private readonly side: LinkSide;
-    private readonly timer: ReturnType<typeof setTimeout>;
+    private timer: ReturnType<typeof setTimeout>;
     private readonly events: ConnectionEvents;
     private channel: PeerChannel | null = null;
     private remoteSet = false;
@@ -111,11 +131,11 @@ class Connection {
     /** Descriptions are applied one after the other. */
     private chain: Promise<void> = Promise.resolve();
 
-    constructor(side: LinkSide, iceServers: RTCIceServer[], events: ConnectionEvents) {
+    constructor(side: LinkSide, config: RTCConfiguration, events: ConnectionEvents) {
         this.side = side;
         this.events = events;
-        this.pc = new RTCPeerConnection({ iceServers });
-        this.timer = setTimeout(() => this.end(), ATTEMPT_TIMEOUT_MS);
+        this.pc = new RTCPeerConnection(config);
+        this.timer = setTimeout(() => this.end(), side === 'offerer' ? ANSWER_TIMEOUT_MS : ATTEMPT_TIMEOUT_MS);
         this.pc.addEventListener('icecandidate', (event) => {
             events.note({ kind: 'ice', candidate: event.candidate ? event.candidate.toJSON() : null });
         });
@@ -150,6 +170,8 @@ class Connection {
     accept(sdp: string): void {
         this.run(async () => {
             if (this.pc.signalingState !== 'have-local-offer') return;
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => this.end(), ATTEMPT_TIMEOUT_MS);
             await this.pc.setRemoteDescription({ type: 'answer', sdp });
             await this.flushIce();
         });
@@ -305,7 +327,8 @@ class RtcConnector implements RoomConnector {
     }
 
     private connect(id: string, peer: RemotePeer, side: LinkSide): Connection {
-        const connection: Connection = new Connection(side, this.options.iceServers, {
+        const { iceServers, certificates } = this.options;
+        const connection: Connection = new Connection(side, { iceServers, certificates }, {
             note: (note) => {
                 if (peer.connection === connection) this.signalling.send(id, note);
             },

@@ -11,7 +11,7 @@ import { createWebrtcProvider, type WebrtcProvider } from '../providers/webrtc';
 import {
     createRoomSecret, decodeRoomSecret, deriveRoomKeys, encodeRoomSecret, type RoomKeys,
 } from '../providers/webrtc/roomKeys';
-import { createRtcConnector, type ConnectorHandlers, type RoomConnector } from '../providers/webrtc/rtcConnector';
+import { createRtcConnector, makeCertificates, type ConnectorHandlers, type RoomConnector } from '../providers/webrtc/rtcConnector';
 import { fitsSongField } from '../remoteShape';
 import { openCollabSession, type CollabSession, type SessionProjectStore } from '../session';
 import type { RoomConfig } from './roomConfig';
@@ -64,6 +64,7 @@ export interface OpenRoomOptions {
 
 export async function openRoom({ pass, config, store, seed, connect }: OpenRoomOptions): Promise<OpenRoom> {
     const { keys, projectId } = pass;
+    const certificates = connect ? [] : await makeCertificates();
     let provider: WebrtcProvider | null = null;
     const session = await openCollabSession({
         projectId,
@@ -73,7 +74,7 @@ export async function openRoom({ pass, config, store, seed, connect }: OpenRoomO
         connect: (doc) => {
             provider = createWebrtcProvider(doc, {
                 keys,
-                connect: connect ?? ((handlers) => createRtcConnector({ ...config, keys, clientId: doc.clientID, handlers })),
+                connect: connect ?? ((handlers) => createRtcConnector({ ...config, certificates, keys, clientId: doc.clientID, handlers })),
             });
             return provider;
         },
