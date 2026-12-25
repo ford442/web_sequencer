@@ -82,18 +82,42 @@ function release(entry: SharedSession): void {
     }, 0);
 }
 
-/** A new pointer gesture or key press is a new undo step (key repeat is not). */
+/**
+ * A new pointer gesture or key press is a new undo step (key repeat is not),
+ * and what one pointer gesture does stays in its step until the pointer is up.
+ */
 function useGestureBoundaries(): void {
     useEffect(() => {
-        const onPointerDown = () => liveProject.beginGesture();
+        let release: ReturnType<typeof setTimeout> | undefined;
+        const releaseNow = () => {
+            clearTimeout(release);
+            liveProject.holdGesture(false);
+        };
+        const onPointerDown = () => {
+            releaseNow();
+            liveProject.beginGesture();
+            liveProject.holdGesture(true);
+        };
+        // After the writes this event itself causes.
+        const onPointerEnd = () => {
+            release = setTimeout(releaseNow, 0);
+        };
         const onKeyDown = (event: KeyboardEvent) => {
             if (!event.repeat) liveProject.beginGesture();
         };
         window.addEventListener('pointerdown', onPointerDown, true);
+        window.addEventListener('pointerup', onPointerEnd, true);
+        window.addEventListener('pointercancel', onPointerEnd, true);
+        // A pointer let go in another window may never say so.
+        window.addEventListener('blur', releaseNow);
         window.addEventListener('keydown', onKeyDown, true);
         return () => {
             window.removeEventListener('pointerdown', onPointerDown, true);
+            window.removeEventListener('pointerup', onPointerEnd, true);
+            window.removeEventListener('pointercancel', onPointerEnd, true);
+            window.removeEventListener('blur', releaseNow);
             window.removeEventListener('keydown', onKeyDown, true);
+            releaseNow();
         };
     }, []);
 }

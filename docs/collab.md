@@ -216,7 +216,8 @@ undo leaves another tab's alone, and the other way round.
 
 A pointer down or key press begins a gesture. Its first edit starts a new step unless it is the
 same kind of edit as the step being captured (painting more cells, turning the same knob), the way
-typing joins one step in a text editor; 500 ms without an edit (`captureTimeout`) also ends a step.
+typing joins one step in a text editor; 500 ms without an edit (`captureTimeout`) also ends a step,
+except while the pointer is still down: a slow drag is one step however long its writes are apart.
 So eight quick clicks on the grid are one step, "paint 8 steps (Open hat)", and a knob drag right
 after them is the next, "Synth A: Cutoff 2500 → 4900". Labels come from the step's fields before its
 first and after its last write (`editLabels.ts`), unless the edit gave one.
