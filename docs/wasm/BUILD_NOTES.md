@@ -89,7 +89,8 @@ profile*, not per build profile — every `build.sh` run emits both, see
 <a id="toolchain-pin"></a>
 ### Toolchain pin
 
-**One place:** `emscripten/toolchain.json#emscripten.version` (**6.0.9**).
+**One place:** [`emscripten/toolchain.json`](../../emscripten/toolchain.json)
+(`emscripten.version`). This section does not repeat the number: read the file.
 
 - Every em++ script — `build.sh`, `build_rubberband.sh`, `build_mix_bus.sh` —
   sources `emscripten/toolchain_env.sh`. It accepts an

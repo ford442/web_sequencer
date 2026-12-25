@@ -446,6 +446,10 @@ describe('repo hygiene (#1596 follow-up P5)', () => {
         expect(agents).toContain(`Emscripten ${pin}`);
         expect(agents).not.toMatch(/Emscripten \*{0,2}6\.0\.(?!13\b)\d+/);
         expect(read('AGENTS.md')).toContain('No worklet-loaded wasm may grow memory or throw');
+        // BUILD_NOTES' pin section points at the file too; its number had gone stale.
+        const pinSection = /### Toolchain pin\n([\s\S]*?)\n#{2,3} /.exec(read('docs/wasm/BUILD_NOTES.md'))?.[1];
+        expect(pinSection).toContain('emscripten/toolchain.json');
+        expect(pinSection).not.toMatch(/\b\d+\.\d+\.\d+\b/);
     });
 });
 
