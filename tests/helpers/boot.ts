@@ -205,7 +205,9 @@ export async function openRackModule(page: Page, track: RackTrackKey) {
  */
 export async function clickControl(target: Locator): Promise<void> {
   await target.waitFor({ state: 'visible', timeout: 15_000 });
-  await target.scrollIntoViewIfNeeded();
+  // Centred, not merely "in view": the minimal scroll (Firefox's scrollIntoViewIfNeeded) leaves
+  // a control under the fixed bottom bar, where a person would simply scroll a little further.
+  await target.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
   const box = await target.boundingBox();
   if (!box) throw new Error('clickControl: target has no bounding box');
 
