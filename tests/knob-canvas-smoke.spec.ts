@@ -5,6 +5,12 @@ import { initializeHyphonAudio } from './helpers/boot';
 const KNOB_BACKGROUND_RGB = [13, 15, 19] as const;
 const NON_BACKGROUND_DELTA_TOLERANCE = 6;
 const PIXEL_SAMPLE_GRID_DIVISOR = 12;
+/**
+ * Share of sample points that must change colour between a knob at 0.15 and at
+ * 0.95. The pointer, the arc and the cap's sheen all turn; anti-aliasing noise
+ * touches far fewer.
+ */
+const MIN_CHANGED_SAMPLE_SHARE = 0.1;
 
 async function sampleKnobCanvasPixels(
     knobCanvas: Locator,
@@ -42,6 +48,38 @@ async function sampleKnobCanvasPixels(
             gridDivisor: options.gridDivisor,
         }
     );
+}
+
+/** RGB of the same grid of points `sampleKnobCanvasPixels` reads, three numbers per point. */
+async function sampleKnobCanvasColours(knobCanvas: Locator, gridDivisor: number): Promise<number[]> {
+    return knobCanvas.evaluate((el, divisor) => {
+        const canvas = el as HTMLCanvasElement;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return [];
+        const colours: number[] = [];
+        const step = Math.max(1, Math.floor(Math.min(canvas.width, canvas.height) / divisor));
+        for (let y = 0; y < canvas.height; y += step) {
+            for (let x = 0; x < canvas.width; x += step) {
+                colours.push(...ctx.getImageData(x, y, 1, 1).data.slice(0, 3));
+            }
+        }
+        return colours;
+    }, gridDivisor);
+}
+
+/** Share of sample points whose colour differs by more than `tolerance`. */
+function changedShare(before: number[], after: number[], tolerance: number): number {
+    const points = before.length / 3;
+    if (points === 0 || after.length !== before.length) return 0;
+    let changed = 0;
+    for (let i = 0; i < before.length; i += 3) {
+        const delta =
+            Math.abs(after[i] - before[i]) +
+            Math.abs(after[i + 1] - before[i + 1]) +
+            Math.abs(after[i + 2] - before[i + 2]);
+        if (delta > tolerance) changed++;
+    }
+    return changed / points;
 }
 
 test('hardware knob renders on forced Canvas2D fallback', async ({ page }) => {
@@ -104,11 +142,9 @@ test('hardware knob canvas tracks live automated value on Canvas2D fallback', as
         )
         .toBeGreaterThan(0);
 
-    const lowSample = await sampleKnobCanvasPixels(cutoffCanvas, {
-        backgroundRgb: KNOB_BACKGROUND_RGB,
-        deltaTolerance: NON_BACKGROUND_DELTA_TOLERANCE,
-        gridDivisor: PIXEL_SAMPLE_GRID_DIVISOR,
-    });
+    // Colours, not a count of painted points: turning a knob moves paint around
+    // without changing how much of the canvas it covers.
+    const lowSample = await sampleKnobCanvasColours(cutoffCanvas, PIXEL_SAMPLE_GRID_DIVISOR);
 
     await page.evaluate(() => {
         const hooks = (window as unknown as {
@@ -119,15 +155,13 @@ test('hardware knob canvas tracks live automated value on Canvas2D fallback', as
 
     await expect
         .poll(
-            async () => {
-                const high = await sampleKnobCanvasPixels(cutoffCanvas, {
-                    backgroundRgb: KNOB_BACKGROUND_RGB,
-                    deltaTolerance: NON_BACKGROUND_DELTA_TOLERANCE,
-                    gridDivisor: PIXEL_SAMPLE_GRID_DIVISOR,
-                });
-                return high !== lowSample;
-            },
+            async () =>
+                changedShare(
+                    lowSample,
+                    await sampleKnobCanvasColours(cutoffCanvas, PIXEL_SAMPLE_GRID_DIVISOR),
+                    NON_BACKGROUND_DELTA_TOLERANCE
+                ),
             { timeout: 10_000 }
         )
-        .toBe(true);
+        .toBeGreaterThan(MIN_CHANGED_SAMPLE_SHARE);
 });
