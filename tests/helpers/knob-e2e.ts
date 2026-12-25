@@ -20,7 +20,9 @@ export async function verticalDragKnob(
 ): Promise<void> {
     // Page-relative mouse coordinates only hit the knob when it is on screen: at the default
     // 1280x720 viewport the rack sits below the fold and the drag lands on whatever is there.
-    await slider.scrollIntoViewIfNeeded();
+    // Centred, not merely "in view": Firefox scrolls just far enough to show the knob, which
+    // leaves it under the fixed bottom bar, and the bar takes the drag.
+    await slider.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
     const box = await slider.boundingBox();
     if (!box) throw new Error('Knob slider has no bounding box');
 
