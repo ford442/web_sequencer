@@ -52,9 +52,9 @@ const g = globalThis as unknown as {
   registerProcessor?: (name: string, ctor: VoiceCtor) => void;
 };
 
-/** A real, empty compiled module: `instanceof WebAssembly.Module` holds. */
-export function emptyModule(): WebAssembly.Module {
-  return new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+/** The bytes of a valid, empty module: what `init-openrb338` carries. */
+export function emptyModuleBytes(): ArrayBuffer {
+  return new Uint8Array([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]).buffer;
 }
 
 /** Register open303-processor against the fakes; call once per test file. */

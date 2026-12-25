@@ -290,8 +290,8 @@ impl Engine {
             simd::distort_blocks(ramp, self.dist_buf.as_mut_ptr(), blocks)
         };
         #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
-        distort_scalar(&mut self.dist_buf, ramp, 0, blocks);
-        distort_scalar(&mut self.dist_buf, ramp, blocks, n);
+        distort_scalar::<false>(&mut self.dist_buf, ramp, 0, blocks);
+        distort_scalar::<false>(&mut self.dist_buf, ramp, blocks, n);
         n
     }
 
@@ -299,7 +299,7 @@ impl Engine {
     pub fn dist_process_scalar(&mut self, frames: usize) -> usize {
         let n = frames.min(MAX_FRAMES);
         let ramp = self.dist.begin_block(n);
-        distort_scalar(&mut self.dist_buf, ramp, 0, n);
+        distort_scalar::<true>(&mut self.dist_buf, ramp, 0, n);
         n
     }
 
@@ -473,6 +473,35 @@ pub fn shape_sample(shape: u32, t: f32, dt: f32) -> f32 {
     }
 }
 
+// ── Keeping the reference paths scalar ──────────────────────────────────────
+
+/// An optimisation barrier. `rflt_process_scalar` and `rdst_process_scalar` are
+/// what the SIMD paths are tested against, so the compiler must not vectorise
+/// them: it would turn them into the code they are the reference for, and the
+/// parity test would compare a path with itself. Rust 1.100 does that even
+/// inside one sample, by pairing neighbouring operations into one lane-wise
+/// instruction. What passes through here is opaque to it: a value that must be
+/// read back after an earlier one has been computed, or a lane index it cannot
+/// know to be the next one. The arithmetic, and so every output bit, is
+/// unchanged.
+///
+/// `black_box` spills to the shadow stack, so it stays out of the shipped paths,
+/// which may write only their buffer and state.
+#[inline(always)]
+fn apart<T>(x: T) -> T {
+    core::hint::black_box(x)
+}
+
+/// [`apart`] in the reference path (`REF`), nothing in the shipped one.
+#[inline(always)]
+fn keep<const REF: bool, T>(x: T) -> T {
+    if REF {
+        apart(x)
+    } else {
+        x
+    }
+}
+
 // ── Rust filter (#1672) ─────────────────────────────────────────────────────
 
 /// Hz.
@@ -629,6 +658,8 @@ impl Block4 {
         let [zz1, zz2] = z;
         let mut y = [0.0f32; 4];
         for l in 0..2 {
+            // Opaque, so the two lanes are not compiled into one `f64x2` (see [`apart`]).
+            let l = apart(l);
             y[l] = ((zz1 * self.yz1a[l] + zz2 * self.yz2a[l])
                 + (x0 * self.t0a[l] + x1 * self.t1a[l])) as f32;
             y[l + 2] = (((zz1 * self.yz1b[l] + zz2 * self.yz2b[l])
@@ -637,6 +668,7 @@ impl Block4 {
         }
         let mut next = [0.0f64; 2];
         for (l, n) in next.iter_mut().enumerate() {
+            let l = apart(l);
             let drive = (x0 * self.g0[l] + x1 * self.g1[l]) + (x2 * self.g2[l] + x3 * self.g3[l]);
             *n = (zz1 * self.sz1[l] + zz2 * self.sz2[l]) + drive;
         }
@@ -766,11 +798,11 @@ const DIST_KNEE: f32 = 3.0;
 /// out because that is the wasm instruction's contract and a NaN would not
 /// survive `f32::clamp`. Callers never pass NaN; ±∞ lands on ±3.
 #[inline(always)]
-fn clip_shape(x: f32) -> f32 {
+fn clip_shape<const REF: bool>(x: f32) -> f32 {
     let lo = if x < -DIST_KNEE { -DIST_KNEE } else { x };
     let c = if DIST_KNEE < lo { DIST_KNEE } else { lo };
     let c2 = c * c;
-    (c * (27.0 + c2)) / (27.0 + 9.0 * c2)
+    keep::<REF, _>(c * (27.0 + c2)) / (27.0 + 9.0 * keep::<REF, _>(c2))
 }
 
 /// One output sample at `drive` / `mix` (both 0–1):
@@ -787,11 +819,11 @@ fn clip_shape(x: f32) -> f32 {
 /// non-finite input is silenced, not shaped: one stray NaN must not poison the
 /// signal path.
 #[inline(always)]
-fn distort_sample(x: f32, drive: f32, mix: f32) -> f32 {
+fn distort_sample<const REF: bool>(x: f32, drive: f32, mix: f32) -> f32 {
     let x = if x.is_finite() { x } else { 0.0 };
     let g = 1.0 + drive * DIST_GAIN_SPAN;
-    let wet = clip_shape(g * x) / clip_shape(g);
-    (1.0 - mix) * x + mix * wet
+    let wet = keep::<REF, _>(clip_shape::<REF>(g * x)) / clip_shape::<REF>(keep::<REF, _>(g));
+    keep::<REF, _>((1.0 - mix) * x) + keep::<REF, _>(mix) * wet
 }
 
 /// A block's drive / mix, linear from where the last block ended to its target:
@@ -809,14 +841,15 @@ pub(crate) struct Ramp {
 /// Shape `buf[from..to]` in place, one sample at a time, at the position each
 /// sample has in the call (`i` counts from the start of the buffer).
 ///
-/// This is the reference and the 0–3 sample tail, so it must stay scalar: the
-/// optimizer would otherwise widen the loop into the very `f32x4` code it is the
-/// reference for, and the parity test would compare a path with itself. `black_box`
-/// on the index makes the loop opaque to the vectoriser and costs nothing that matters.
-fn distort_scalar(buf: &mut [f32], r: Ramp, from: usize, to: usize) {
+/// This is the 0–3 sample tail of the shipped path and, with `REF`, the whole
+/// reference path, which stays scalar (see [`apart`]): the index, so the loop is
+/// opaque to the vectoriser, then every pair the compiler could put side by side.
+fn distort_scalar<const REF: bool>(buf: &mut [f32], r: Ramp, from: usize, to: usize) {
     for i in from..to {
         let k = core::hint::black_box(i) as f32;
-        buf[i] = distort_sample(buf[i], r.drive0 + r.dstep * k, r.mix0 + r.mstep * k);
+        let drive = keep::<REF, _>(r.drive0 + r.dstep * k);
+        let mix = r.mix0 + r.mstep * keep::<REF, _>(k);
+        buf[i] = distort_sample::<REF>(buf[i], drive, mix);
     }
 }
 

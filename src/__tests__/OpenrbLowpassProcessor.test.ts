@@ -66,11 +66,11 @@ describe('openrb-lowpass-processor', () => {
         expect(out[0][0].every((v) => v === 0) && out[0][1].every((v) => v === 0)).toBe(true);
     });
 
-    it('reports a module without the low-pass group as unavailable', async () => {
+    it('reports a module without the low-pass group as unavailable', () => {
         // The smallest valid module: no exports at all.
-        const empty = await WebAssembly.compile(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+        const empty = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]).buffer;
         const proc = make();
-        proc.port.dispatch({ type: 'module', module: empty });
+        proc.port.dispatch({ type: 'module', bytes: empty });
         expect(proc.port.postMessage).toHaveBeenCalledWith(
             expect.objectContaining({ type: 'unavailable' }),
         );
@@ -78,9 +78,10 @@ describe('openrb-lowpass-processor', () => {
     });
 
     it.skipIf(!haveWasm)('plays the module filter on both channels (built module)', async () => {
-        const module = await WebAssembly.compile(readFileSync(WASM));
+        const bytes = new Uint8Array(readFileSync(WASM)).buffer;
+        const module = await WebAssembly.compile(bytes);
         const proc = make({ processorOptions: { cutoffHz: 900, q: 3 } });
-        proc.port.dispatch({ type: 'module', module });
+        proc.port.dispatch({ type: 'module', bytes });
         expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'ready', bitExact: true });
 
         // The reference: the same module driven directly, one filter per channel.

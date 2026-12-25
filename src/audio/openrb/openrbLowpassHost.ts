@@ -28,13 +28,14 @@ import { loadWorkletModule } from '../runtime/workletRegistry';
 import { loadOpenrb338Module, missingOpenrbExports, openrbModuleUrl } from './openrbModule';
 
 /**
- * The shared compiled module (openrbModule.ts), checked for the low-pass
- * export group. `null` when no URL is configured or anything fails (logged).
+ * The shared module (openrbModule.ts), checked for the low-pass export group:
+ * its bytes, which each worklet branch is sent. `null` when no URL is
+ * configured or anything fails (logged).
  */
 export async function loadOpenrbModule(
     url: string | null = openrbModuleUrl(),
     fetchImpl: typeof fetch = (...args) => fetch(...args),
-): Promise<WebAssembly.Module | null> {
+): Promise<ArrayBuffer | null> {
     const result = await loadOpenrb338Module(url, fetchImpl);
     if (!result.ok) {
         if (result.kind !== 'not-bundled') console.warn(`[openrbLowpass] ${result.reason}; openrb low-pass plays RBJ`);
@@ -45,13 +46,13 @@ export async function loadOpenrbModule(
         console.warn(`[openrbLowpass] ${result.url} missing exports: ${missing.join(', ')}; openrb low-pass plays RBJ`);
         return null;
     }
-    return result.module;
+    return result.bytes;
 }
 
 /** One worklet branch, steered by messages. */
 function createBranch(
     context: BaseAudioContext,
-    module: WebAssembly.Module,
+    bytes: ArrayBuffer,
     init: OpenrbLowpassProcessorOptions,
 ): OpenrbLowpassBranch {
     const node = new AudioWorkletNode(context, OPENRB_LOWPASS_PROCESSOR, {
@@ -75,7 +76,7 @@ function createBranch(
         }
     };
     const send = (message: OpenrbLowpassInMessage) => node.port.postMessage(message);
-    send({ type: 'module', module });
+    send({ type: 'module', bytes });
     return {
         node,
         set: (params) => send({ type: 'set', cutoffHz: params.cutoffHz, q: params.q }),
@@ -98,10 +99,10 @@ function createBranch(
  */
 export async function createOpenrbLowpassProvider(
     context: BaseAudioContext,
-    options: { module?: WebAssembly.Module | null } = {},
+    options: { bytes?: ArrayBuffer | null } = {},
 ): Promise<OpenrbLowpassProvider | null> {
-    const module = options.module !== undefined ? options.module : await loadOpenrbModule();
-    if (!module || !context.audioWorklet) return null;
+    const bytes = options.bytes !== undefined ? options.bytes : await loadOpenrbModule();
+    if (!bytes || !context.audioWorklet) return null;
     try {
         await loadWorkletModule(context, processorUrl, OPENRB_LOWPASS_PROCESSOR);
     } catch (error) {
@@ -110,7 +111,7 @@ export async function createOpenrbLowpassProvider(
     }
     return (ctx, request) => {
         try {
-            return createBranch(ctx, module, { cutoffHz: request.frequency, q: request.Q });
+            return createBranch(ctx, bytes, { cutoffHz: request.frequency, q: request.Q });
         } catch (error) {
             console.warn(`[openrbLowpass] ${request.nodeId}: branch failed; plays RBJ:`, error);
             return null;

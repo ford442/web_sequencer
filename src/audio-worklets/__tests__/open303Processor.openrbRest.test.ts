@@ -25,7 +25,7 @@ import {
   OPENRB_WASM,
   REST_FIXTURE_STEPS,
   bootProcessor,
-  emptyModule,
+  emptyModuleBytes,
   importDevlTb303Part,
   installOpen303Processor,
   openRoute,
@@ -81,7 +81,7 @@ describe('open303-processor openrb-338 rest steps (stub module)', () => {
   async function bootOpenrb() {
     const r = openRoute(RATE);
     const { voice, calls } = await bootProcessor(RATE, r.transport);
-    await voice.port.deliver({ type: 'init-openrb338', data: { module: emptyModule() } });
+    await voice.port.deliver({ type: 'init-openrb338', data: { bytes: emptyModuleBytes() } });
     await voice.port.deliver({ type: 'set-303-model', data: { model: 'openrb338-vintage', engine: 'openrb338' } });
     return { ...r, voice, calls };
   }
@@ -239,10 +239,10 @@ describe.skipIf(!existsSync(OPENRB_WASM))('open303-processor openrb-338 rest ste
 
   const totalFrames = Math.ceil((9 * STEP * RATE) / BLOCK) * BLOCK;
 
-  async function playLive(events: Ev[], module: WebAssembly.Module): Promise<Float32Array> {
+  async function playLive(events: Ev[], bytes: ArrayBuffer): Promise<Float32Array> {
     const r = openRoute(RATE);
     const { voice } = await bootProcessor(RATE, r.transport);
-    await voice.port.deliver({ type: 'init-openrb338', data: { module } });
+    await voice.port.deliver({ type: 'init-openrb338', data: { bytes } });
     await voice.port.deliver({ type: 'set-303-model', data: { model: 'openrb338-vintage', engine: 'openrb338' } });
     const out = new Float32Array(totalFrames);
     const time = (frame: number) => frame / RATE;
@@ -295,7 +295,7 @@ describe.skipIf(!existsSync(OPENRB_WASM))('open303-processor openrb-338 rest ste
     const withRests = dispatch(seq, true);
     const x = await referenceInstance(bytes);
     expect(typeof x.openrb303_rest).toBe('function');
-    const live = await playLive(withRests, new WebAssembly.Module(bytes));
+    const live = await playLive(withRests, new Uint8Array(bytes).buffer);
     const expected = reference(x, withRests);
     let firstDiff = -1;
     for (let i = 0; i < live.length && firstDiff < 0; i++) if (!Object.is(live[i], expected[i])) firstDiff = i;
@@ -303,7 +303,7 @@ describe.skipIf(!existsSync(OPENRB_WASM))('open303-processor openrb-338 rest ste
     expect(Math.max(...live.map(Math.abs))).toBeGreaterThan(0.05);
 
     // The rests are heard: without them the same notes render differently.
-    const withoutRests = await playLive(dispatch(seq, false), new WebAssembly.Module(bytes));
+    const withoutRests = await playLive(dispatch(seq, false), new Uint8Array(bytes).buffer);
     expect(withoutRests).not.toEqual(live);
   });
 });

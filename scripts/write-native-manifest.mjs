@@ -199,7 +199,8 @@ export function buildNativeManifest({ repoRoot = defaultRepoRoot(), profile = 'r
       emcc: toolVersion(repoRoot, 'emcc', ['-dumpversion']) ??
         toolVersion(repoRoot, 'emcc', ['--version']) ??
         pinnedEmccVersion(repoRoot),
-      rustc: toolVersion(repoRoot, 'rustc', ['--version']),
+      // Asked inside the crate: rust-audio/rust-toolchain.toml picks the compiler there.
+      rustc: toolVersion(path.join(repoRoot, 'rust-audio'), 'rustc', ['--version']),
       asc: pkg.devDependencies?.assemblyscript ?? null,
       node: process.version,
     },

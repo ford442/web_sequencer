@@ -73,7 +73,7 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
 
-      # Same pin as ci.yml. Needed only for rubberband.wasm below.
+      # Same pin as ci.yml. Needed only for rubberband.wasm and cpp_osc*.wasm below.
       - name: Read Emscripten pin
         # The one pin (BUILD_NOTES#toolchain-pin); build scripts refuse any other emcc.
         id: emsdk-pin
@@ -93,8 +93,10 @@ jobs:
         with:
           path: |
             public/rubberband.wasm
+            public/cpp_osc.wasm
+            public/cpp_osc_scalar.wasm
             .cache/native/
-          key: perf-rubberband-${{ runner.os }}-emcc${{ steps.emsdk-pin.outputs.version }}-${{ hashFiles('emscripten/**', 'rubberband/src/**', 'tools/hyphon_native_exports.mjs', 'tools/check_rubberband_module.mjs', 'package.json') }}
+          key: perf-emcc-wasm-${{ runner.os }}-emcc${{ steps.emsdk-pin.outputs.version }}-${{ hashFiles('emscripten/**', 'rubberband/src/**', 'tools/hyphon_native_exports.mjs', 'tools/check_rubberband_module.mjs', 'tools/check_cpp_osc_module.mjs', 'package.json') }}
 
       # src/wasm/ is gitignored build output. The perf tier does not stub WASM,
       # it builds it: audioExport.perf.test.ts and useAudioEngine.perf.test.tsx
@@ -116,6 +118,10 @@ jobs:
       # no hyphon_native.
       - name: Build Rubber Band WASM (vocalFx.perf.test.ts needs the real module)
         run: pnpm run build:wasm:rubberband
+
+      # cppOscSimd.perf.test.ts times public/cpp_osc.wasm against its scalar twin.
+      - name: Build C++ OSC WASM (cppOscSimd.perf.test.ts needs both builds)
+        run: pnpm run build:wasm:cpp
 
       - name: Run perf tier (isolated fork, warm-up + median policy)
         run: pnpm run test:perf

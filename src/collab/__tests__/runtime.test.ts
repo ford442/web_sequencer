@@ -54,7 +54,7 @@ function fieldStore<T>(field: SongField, initial: T): FieldStore<T> {
 
 const emptySteps = (): Step[] => Array<Step>(16).fill(null);
 
-function createTab() {
+function createTab(historyOptions?: { humanCaptureTimeoutMs?: number }) {
     const pattern = fieldStore<TestPattern>('pattern', { kick: { steps: emptySteps() }, partA: { steps: emptySteps() } });
     const params = fieldStore<TestParams>('params', { synthA: { filterCutoff: 0.42, resonance: 0.1 } });
     const arrangement = fieldStore<TestArrangement>('arrangement', {
@@ -65,7 +65,7 @@ function createTab() {
         lengthSteps: 64,
     });
     const tempo = fieldStore<number>('tempo', 120);
-    const runtime = new ProjectRuntime({ bindings: [pattern.binding, params.binding, arrangement.binding, tempo.binding] });
+    const runtime = new ProjectRuntime({ bindings: [pattern.binding, params.binding, arrangement.binding, tempo.binding], history: historyOptions });
     runtimes.push(runtime);
     return { pattern, params, arrangement, tempo, runtime };
 }
@@ -180,6 +180,35 @@ describe('ProjectRuntime: one tab', () => {
         expect(tab.runtime.history.getSnapshot().entries.map((e) => [e.label, e.done])).toEqual([
             ['Synth A: Cutoff 0.42 → 0.5', true],
         ]);
+    });
+
+    it('keeps a held gesture in one step however slowly it writes, and no longer once let go', async () => {
+        // Real pauses, longer than the capture timeout: Yjs reads a clock fake timers do not reach.
+        const tab = createTab({ humanCaptureTimeoutMs: 20 });
+        const cutoff = (value: number) => tab.params.set((p) => ({ synthA: { ...p.synthA, filterCutoff: value } }));
+        const labels = () => tab.runtime.history.getSnapshot().entries.map((e) => e.label);
+        const later = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+        tab.runtime.beginGesture();
+        tab.runtime.holdGesture(true);
+        for (const value of [0.5, 0.6, 0.7]) {
+            await later();
+            cutoff(value);
+        }
+        tab.runtime.holdGesture(false);
+        expect(labels()).toEqual(['Synth A: Cutoff 0.42 → 0.7']);
+
+        // The same knob again, a while after letting go: a step of its own.
+        await later();
+        tab.runtime.beginGesture();
+        tab.runtime.holdGesture(true);
+        cutoff(0.8);
+        await later();
+        cutoff(0.9);
+        tab.runtime.holdGesture(false);
+        await later();
+        cutoff(1);
+        expect(labels()).toEqual(['Synth A: Cutoff 0.42 → 0.7', 'Synth A: Cutoff 0.7 → 0.9', 'Synth A: Cutoff 0.9 → 1']);
     });
 
     it('jumps to any step of the history', () => {

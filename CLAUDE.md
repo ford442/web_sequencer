@@ -87,9 +87,9 @@ pnpm run deploy
 The project has multiple WASM builds with specific purposes:
 - `build:wasm:oscillators` - AssemblyScript oscillator engines
 - `build:wasm:freezer` - Track freezer/time-stretch prep
-- `build:wasm:rust` - `rust-*` oscillator voices (`rust-audio/` → `public/rust_osc.wasm`, no_std SIMD, AudioWorklet); part of `build:native`, needs `rustup target add wasm32-unknown-unknown` (#1664)
+- `build:wasm:rust` - `rust-*` oscillator voices (`rust-audio/` → `public/rust_osc.wasm`, no_std SIMD, AudioWorklet); part of `build:native`; compiler and wasm32 target pinned in `rust-audio/rust-toolchain.toml` (#1664)
 - `build:wasm:cpp` - `cpp-*` oscillator voices (`emscripten/cpp_osc.cpp` → `public/cpp_osc.wasm`, standalone em++ module, windowed-sinc BLEP + SVF filter in `wasm_simd128.h`, plus a bit-identical scalar twin `public/cpp_osc_scalar.wasm` for engines without WASM SIMD, AudioWorklet); part of `build:native` (#1665, #1667)
-- `build:wasm:dwgs` - `dwgs-*` oscillator voices (`dwgs-audio/` → `public/dwgs_osc.wasm`, Korg-style DWGS: additive harmonic-recipe waves, scalar no_std Rust, AudioWorklet); part of `build:native`, same wasm32 target as `build:wasm:rust` (#1666)
+- `build:wasm:dwgs` - `dwgs-*` oscillator voices (`dwgs-audio/` → `public/dwgs_osc.wasm`, Korg-style DWGS: additive harmonic-recipe waves, scalar no_std Rust, AudioWorklet); part of `build:native`, same pinned toolchain as `build:wasm:rust` (`dwgs-audio/rust-toolchain.toml`, #1666)
 - `build:emcc` - Voice module `hyphon_native` (Emscripten version pinned in `emscripten/toolchain.json`; `-O3 -flto`)
 
 ⚠️ **Important:** Individual WASM rebuilds may be needed after changes. The main `dev` and `build` commands handle this, but specific engine changes may require targeted rebuilds.

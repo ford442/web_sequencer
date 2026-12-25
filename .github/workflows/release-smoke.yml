@@ -53,10 +53,15 @@ jobs:
         with:
           version: ${{ steps.emsdk-pin.outputs.version }}
           no-cache: false
-      - name: Rust wasm32 target
-        # rust-* and dwgs-* oscillator voices (public/rust_osc.wasm #1664, public/dwgs_osc.wasm #1666). The runner
-        # image ships rustup + stable; the crate has no dependencies.
-        run: rustup target add wasm32-unknown-unknown
+      - name: Rust toolchain (pinned)
+        # rust-* and dwgs-* oscillator voices (public/rust_osc.wasm #1664,
+        # public/dwgs_osc.wasm #1666). Both crates pin one release and its wasm32
+        # target in rust-toolchain.toml; fail here if the runner resolves another.
+        working-directory: rust-audio
+        run: |
+          rustup toolchain install
+          rustc --version
+          rustc --version | grep -F "rustc $(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml) "
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

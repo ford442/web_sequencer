@@ -7,9 +7,11 @@ import type { AudioContextProbeResult } from '../src/e2e/audioContextProbe';
  * Constructs the context through the production `createAudioContext` (via the
  * `?e2e=1` probe hook) and compares the factory's record with what the live
  * context exposes. Browser-specific support is a documented fallback, never a
- * failure: sampleRate may be ignored, `renderQuantumSize` / `sinkId` exist only
- * on Chromium. No exact `baseLatency` and no audible-output assertions, and no
- * physical audio device is needed (a dummy/null sink is enough).
+ * failure: sampleRate may be ignored, `sinkId` exists only on Chromium, and
+ * `renderQuantumSize` only on builds that ship it (the Chromium CI runs does
+ * not), so that one is feature-detected, never assumed from the browser name.
+ * No exact `baseLatency` and no audible-output assertions, and no physical audio
+ * device is needed (a dummy/null sink is enough).
  *
  * The context is built and resumed inside a real click listener (user
  * activation), and every context is closed in afterEach.
@@ -90,24 +92,20 @@ test.describe('AudioContext factory negotiation', () => {
     });
   }
 
-  test('default renderSizeHint omits the option', async ({ page, browserName }) => {
+  test('default renderSizeHint omits the option', async ({ page }) => {
     const r = await probeFromClick(page, { sampleRatePref: 'native', extras: { renderSizeHintPref: 'default' } });
     expect(r.requestedRenderSizeHint).toBeNull();
     expect(r.optionFallback).toBeNull();
     expect(r.renderQuantumSize).toBe(r.contextRenderQuantumSize);
-    if (browserName === 'chromium') {
-      expect(r.hasRenderQuantumMember).toBe(true);
-      expect(r.renderQuantumSize).toBe(128);
-    }
+    expect(r.renderQuantumSize).toBe(r.hasRenderQuantumMember ? 128 : null);
   });
 
   for (const pref of ['hardware', 128, 256] as const) {
-    test(`explicit renderSizeHint ${pref}`, async ({ page, browserName }) => {
+    test(`explicit renderSizeHint ${pref}`, async ({ page }) => {
       const r = await probeFromClick(page, { sampleRatePref: 'native', extras: { renderSizeHintPref: pref } });
 
       if (!r.hasRenderQuantumMember) {
-        // Firefox / WebKit: the option must be omitted, never claimed as honoured.
-        expect(browserName).not.toBe('chromium');
+        // No `renderQuantumSize` on the context: the option must be omitted, never claimed as honoured.
         expect(r.requestedRenderSizeHint).toBeNull();
         expect(r.renderQuantumSize).toBeNull();
         expect(r.optionFallback).toBeNull();

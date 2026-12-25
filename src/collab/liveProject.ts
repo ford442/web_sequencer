@@ -28,6 +28,7 @@ export interface LiveProjectRuntime {
     jumpTo(id: string): boolean;
     beginStep(editor: EditorKind): void;
     beginGesture(): void;
+    holdGesture(held: boolean): void;
     stepLabels(editor: EditorKind): string[];
     getHistorySnapshot(): HistorySnapshot;
     subscribeHistory(listener: () => void): () => void;
@@ -101,6 +102,11 @@ export const liveProject = {
      */
     beginGesture(): void {
         runtime?.beginGesture();
+    },
+
+    /** A pointer went down or up: see `ProjectRuntime.holdGesture`. */
+    holdGesture(held: boolean): void {
+        runtime?.holdGesture(held);
     },
 
     beginStep(editor: EditorKind): void {

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadOpenrb338Module, openrbModuleUrl, resetOpenrbModuleCache } from '../../audio/openrb/openrbModule';
 import { OPENRB338_REQUIRED_EXPORTS, OPENRB338_UNAVAILABLE_REASON } from '../../audio-worklets/openrb338';
-import { Openrb338ModuleLink, loadOpenrb338VoiceModule, type Openrb338InitData } from '../Openrb338ModuleLink';
+import { Openrb338ModuleLink, loadOpenrb338VoiceModule, type Openrb338VoiceModule } from '../Openrb338ModuleLink';
 import { Open303Oscillator } from '../Open303Oscillator';
 import { postedRecords } from '../../test/helpers/controlPlaneRecords';
 import { EventType } from '../../shared/rt/eventLayout';
@@ -42,6 +42,11 @@ function moduleExporting(names: readonly string[]): WebAssembly.Module {
 
 const okResponse = () => ({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }) as unknown as Response;
 
+/** What the voice loader resolves to for a usable module. */
+const voiceModule = (module: WebAssembly.Module) => ({ module, bytes: new ArrayBuffer(8), url: URL });
+/** What `init-openrb338` carries for it: never the Module itself. */
+const posted = { bytes: new ArrayBuffer(8), url: URL };
+
 beforeEach(() => resetOpenrbModuleCache());
 afterEach(() => vi.restoreAllMocks());
 
@@ -65,7 +70,7 @@ describe('loadOpenrb338Module', () => {
         const compile = vi.fn(() => Promise.resolve(module));
         const first = await loadOpenrb338Module(URL, fetchImpl, compile);
         const second = await loadOpenrb338Module(URL, fetchImpl, compile);
-        expect(first).toEqual({ ok: true, module, url: URL });
+        expect(first).toEqual({ ok: true, module, bytes: new ArrayBuffer(8), url: URL });
         expect(second).toBe(first);
         expect(fetchImpl).toHaveBeenCalledTimes(1);
         expect(compile).toHaveBeenCalledTimes(1);
@@ -89,14 +94,14 @@ describe('loadOpenrb338Module', () => {
 describe('loadOpenrb338VoiceModule', () => {
     it('passes a module with the voice exports', async () => {
         const module = moduleExporting(OPENRB338_REQUIRED_EXPORTS);
-        expect(await loadOpenrb338VoiceModule(() => Promise.resolve({ ok: true, module, url: URL }))).toEqual({ module });
+        expect(await loadOpenrb338VoiceModule(() => Promise.resolve({ ok: true, ...voiceModule(module) }))).toEqual(voiceModule(module));
     });
 
     it('refuses a module without them (e.g. a low-pass-only build)', async () => {
         const module = moduleExporting(['openrb_lp_version']);
-        const data = await loadOpenrb338VoiceModule(() => Promise.resolve({ ok: true, module, url: URL }));
+        const data = await loadOpenrb338VoiceModule(() => Promise.resolve({ ok: true, ...voiceModule(module) }));
         expect(data.module).toBeNull();
-        expect(data.reason).toContain('openrb303_create');
+        expect(data).toHaveProperty('reason', expect.stringContaining('openrb303_create'));
     });
 
     it('carries the loader reason through', async () => {
@@ -106,7 +111,7 @@ describe('loadOpenrb338VoiceModule', () => {
 });
 
 describe('Open303Oscillator + Openrb338ModuleLink', () => {
-    function setup(data: Openrb338InitData) {
+    function setup(data: Openrb338VoiceModule) {
         const oscillator = new Open303Oscillator();
         const postMessage = vi.fn();
         const port = { postMessage } as unknown as MessagePort;
@@ -124,7 +129,7 @@ describe('Open303Oscillator + Openrb338ModuleLink', () => {
     }
 
     it('loads nothing while the part plays a non-openrb voice', async () => {
-        const { oscillator, load, types } = setup({ module: moduleExporting(['x']) });
+        const { oscillator, load, types } = setup(voiceModule(moduleExporting(['x'])));
         oscillator.setModel303('stock-open303');
         oscillator.setModel303('jc303');
         await Promise.resolve();
@@ -133,12 +138,11 @@ describe('Open303Oscillator + Openrb338ModuleLink', () => {
     });
 
     it('late selection: one load, then init-openrb338, then the model switch', async () => {
-        const module = moduleExporting(['x']);
-        const { oscillator, postMessage, load, types } = setup({ module });
+        const { oscillator, postMessage, load, types } = setup(voiceModule(moduleExporting(['x'])));
         oscillator.setModel303('openrb338-2.0');
         expect(types()).toEqual([]); // nothing until the module is posted
         await vi.waitFor(() => expect(types()).toEqual(['init-openrb338', 'set-303-model']));
-        expect(postMessage).toHaveBeenCalledWith({ type: 'init-openrb338', data: { module } });
+        expect(postMessage).toHaveBeenCalledWith({ type: 'init-openrb338', data: posted });
         const switched = postMessage.mock.calls.map(([m]) => m as { type: string; data?: { model?: string; engine?: string } })
             .find((m) => m.type === 'set-303-model');
         expect(switched?.data).toMatchObject({ model: 'openrb338-2.0', engine: 'openrb338' });
@@ -157,12 +161,12 @@ describe('Open303Oscillator + Openrb338ModuleLink', () => {
         await vi.waitFor(() => expect(types()).toEqual(['init-openrb338', 'set-303-model']));
         expect(postMessage).toHaveBeenCalledWith({
             type: 'init-openrb338',
-            data: { module: null, reason: OPENRB338_UNAVAILABLE_REASON },
+            data: { bytes: null, reason: OPENRB338_UNAVAILABLE_REASON },
         });
     });
 
     it('a superseded selection does not switch back', async () => {
-        const { oscillator, postMessage } = setup({ module: moduleExporting(['x']) });
+        const { oscillator, postMessage } = setup(voiceModule(moduleExporting(['x'])));
         oscillator.setModel303('openrb338-vintage');
         oscillator.setModel303('jc303');
         const sent = () => postMessage.mock.calls.map(([m]) => m as { type: string; data?: { model?: string } });
@@ -172,16 +176,15 @@ describe('Open303Oscillator + Openrb338ModuleLink', () => {
     });
 
     it('marks a slide note-on with the slide arg (a0), which only the openrb voice reads', () => {
-        const { oscillator, postMessage } = setup({ module: null });
+        const { oscillator, postMessage } = setup({ module: null, reason: 'not built' });
         oscillator.noteOn(36, 90, 1.0);
         oscillator.noteOn(43, 120, 1.125, true);
         const ons = postedRecords(postMessage).filter((e) => e.type === EventType.NoteOn);
         expect(ons.map((e) => [e.target, e.a0])).toEqual([[36, 0], [43, OPENRB338_SLIDE_ARG]]);
     });
 
-    it('re-posts the compiled module to a new node without refetching', async () => {
-        const module = moduleExporting(['x']);
-        const load = vi.fn(() => Promise.resolve({ module }));
+    it('re-posts the module to a new node without refetching', async () => {
+        const load = vi.fn(() => Promise.resolve(voiceModule(moduleExporting(['x']))));
         const link = new Openrb338ModuleLink(load);
         const postB = vi.fn();
         const a = { postMessage: vi.fn() } as unknown as MessagePort;
@@ -190,6 +193,6 @@ describe('Open303Oscillator + Openrb338ModuleLink', () => {
         link.detach();
         await new Promise<void>((resolve) => link.ensure(b, () => b, resolve));
         expect(load).toHaveBeenCalledTimes(1);
-        expect(postB).toHaveBeenCalledWith({ type: 'init-openrb338', data: { module } });
+        expect(postB).toHaveBeenCalledWith({ type: 'init-openrb338', data: posted });
     });
 });

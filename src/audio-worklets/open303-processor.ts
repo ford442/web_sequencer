@@ -146,7 +146,7 @@ class Open303Processor extends NativeVoiceProcessor {
                 break;
             }
             case 'init-openrb338':
-                this.engineSelection.attachOpenrb338(msg.data?.module, msg.data?.reason);
+                this.engineSelection.attachOpenrb338(msg.data?.bytes, msg.data?.url, msg.data?.reason);
                 break;
             case 'set-live-ab':
             case 'set-highfid-coeffs':

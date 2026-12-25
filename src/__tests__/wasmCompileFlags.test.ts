@@ -15,8 +15,14 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { releaseSteps } from '../../scripts/release.mjs';
+// @ts-expect-error -- scripts/*.mjs has no project-referenced types
+import * as worldsScript from '../../scripts/native-worlds.mjs';
 
 const REPO_ROOT = join(__dirname, '../..');
+// Audited boundary: scripts/native-worlds.mjs is untyped JS.
+const { defineWorlds } = worldsScript as unknown as {
+    defineWorlds: (repoRoot: string) => { id: string; inputs: { name: string }[] }[];
+};
 const read = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 // Source with line and block comments removed: the kernels' comments name the instructions they avoid.
 const withoutComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
@@ -411,6 +417,21 @@ describe('repo hygiene (#1596 follow-up P5)', () => {
         }
     });
 
+    it('pins one Rust release for every crate, and hashes the pin into its native world', () => {
+        const crates = ['rust-audio', 'dwgs-audio', 'openrb338'];
+        const pins = crates.map((crate) => {
+            const file = read(`${crate}/rust-toolchain.toml`);
+            expect(file, crate).toMatch(/^targets = \["wasm32-unknown-unknown"\]$/m);
+            return /^channel = "(\d+\.\d+\.\d+)"$/m.exec(file)?.[1];
+        });
+        expect(pins[0]).toBeTruthy();
+        expect(new Set(pins).size, pins.join(' / ')).toBe(1);
+        for (const [id, crate] of [['rust-osc', 'rust-audio'], ['dwgs-osc', 'dwgs-audio']]) {
+            const world = defineWorlds(REPO_ROOT).find((w) => w.id === id);
+            expect(world?.inputs.map((input) => input.name)).toContain(`${crate}/rust-toolchain.toml`);
+        }
+    });
+
     it('openrb338 is built with SIMD like every other shipped-capable module', () => {
         expect(read('openrb338/build.sh')).toMatch(/RUSTFLAGS="\$\{RUSTFLAGS:-\} -C target-feature=\+simd128" \\\n\s*cargo build --release --target wasm32-unknown-unknown/);
     });
@@ -425,6 +446,10 @@ describe('repo hygiene (#1596 follow-up P5)', () => {
         expect(agents).toContain(`Emscripten ${pin}`);
         expect(agents).not.toMatch(/Emscripten \*{0,2}6\.0\.(?!13\b)\d+/);
         expect(read('AGENTS.md')).toContain('No worklet-loaded wasm may grow memory or throw');
+        // BUILD_NOTES' pin section points at the file too; its number had gone stale.
+        const pinSection = /### Toolchain pin\n([\s\S]*?)\n#{2,3} /.exec(read('docs/wasm/BUILD_NOTES.md'))?.[1];
+        expect(pinSection).toContain('emscripten/toolchain.json');
+        expect(pinSection).not.toMatch(/\b\d+\.\d+\.\d+\b/);
     });
 });
 

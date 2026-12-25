@@ -215,17 +215,17 @@ export class Open303EngineSelection {
     // ── openrb-338 (optional GPL module, #1537 / #1729) ───────────────────────
 
     /**
-     * `init-openrb338`: the compiled module from the main thread, or `null`
+     * `init-openrb338`: the module's bytes from the main thread, or `null`
      * with the reason it has none (not bundled, fetch / compile failed). The
-     * instance is shared by every 303 part in this worklet scope.
+     * instance for one `url` is shared by every 303 part in this worklet scope.
      */
-    attachOpenrb338(module: unknown, reason?: unknown): void {
-        if (module == null) {
+    attachOpenrb338(bytes: unknown, url?: unknown, reason?: unknown): void {
+        if (bytes == null) {
             this.openrbExports = null;
             this.openrbFailure = typeof reason === 'string' && reason ? reason : OPENRB338_UNAVAILABLE_REASON;
             return;
         }
-        const result = instantiateOpenrb338(module);
+        const result = instantiateOpenrb338(bytes, typeof url === 'string' ? url : undefined);
         if ('exports' in result) {
             this.openrbExports = result.exports;
             wlog('[Open303] openrb-338 module ready');

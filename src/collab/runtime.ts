@@ -186,6 +186,11 @@ export class ProjectRuntime {
         this.gesturePending = true;
     }
 
+    /** While the pointer is down, the gesture's edits stay one step, however slowly they come. */
+    holdGesture(held: boolean): void {
+        this.currentHistory.holdStep(held);
+    }
+
     /** Write any store change not yet in the doc (stores are synchronous, so normally none). */
     syncAll(): void {
         for (const binding of this.bindings) this.onStoreChange(binding);

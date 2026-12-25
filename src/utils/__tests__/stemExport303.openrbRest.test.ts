@@ -92,10 +92,10 @@ function liveEvents(seq: PartSequence): Ev[] {
 /** The `a0` `Open303Oscillator.rest` sends a rest's pair with. */
 const restArg = (slide: boolean | undefined) => (slide ? OPENRB338_SLIDING_REST_ARG : OPENRB338_REST_ARG);
 
-async function playLive(events: Ev[], module: WebAssembly.Module, totalFrames: number): Promise<Float32Array> {
+async function playLive(events: Ev[], bytes: ArrayBuffer, totalFrames: number): Promise<Float32Array> {
   const r = openRoute(RATE);
   const { voice } = await bootProcessor(RATE, r.transport);
-  await voice.port.deliver({ type: 'init-openrb338', data: { module } });
+  await voice.port.deliver({ type: 'init-openrb338', data: { bytes } });
   await voice.port.deliver({ type: 'set-303-model', data: { model: 'openrb338-vintage', engine: 'openrb338' } });
   const frames = Math.ceil(totalFrames / BLOCK) * BLOCK;
   const out = new Float32Array(frames);
@@ -213,7 +213,7 @@ describe.skipIf(!existsSync(OPENRB_WASM))('stem export: openrb-338 rests offline
     });
     expect(report).toMatchObject({ route: '303-offline', renderedBy: 'openrb338-vintage', degraded: false });
 
-    const live = await playLive(liveEvents(sequence), new WebAssembly.Module(bytes), stem.length);
+    const live = await playLive(liveEvents(sequence), new Uint8Array(bytes).buffer, stem.length);
     let firstDiff = -1;
     for (let i = 0; i < stem.length && firstDiff < 0; i++) if (!Object.is(stem[i], live[i])) firstDiff = i;
     expect(firstDiff).toBe(-1);

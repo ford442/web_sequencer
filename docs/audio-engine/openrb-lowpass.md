@@ -58,8 +58,8 @@ VITE_OPENRB338_WASM_URL="/@fs/$PWD/openrb338/pkg/openrb338.wasm" pnpm run dev:fa
 `VITE_OPENRB338_WASM_URL` first, then the bundled URL. With neither (a
 `HYPHON_OPENRB338=0` stub build), nothing is fetched. When there is one, the module is fetched and compiled once
 and checked for the `openrb_lp_*` exports. Each modal low-pass node then gets
-an `openrb-lowpass-processor` worklet, and the compiled module is posted to
-it. Any failure (404, a module without the group, a worklet that will not
+an `openrb-lowpass-processor` worklet, and the module's bytes are posted to
+it (browsers can drop a posted `WebAssembly.Module` at a worklet port). Any failure (404, a module without the group, a worklet that will not
 load) logs one warning and leaves the nodes on RBJ.
 
 ## What openrb mode is

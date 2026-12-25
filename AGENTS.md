@@ -336,8 +336,9 @@ Their exports are declared once, in `emscripten/wasm_export_manifest.json`.
   wasm-bindgen, no allocator) exporting a plain C ABI (`rosc_*` oscillator and
   `rflt_*` filter, declared in `emscripten/wasm_export_manifest.json#rustOsc`).
 - **Build**: `pnpm run build:wasm:rust` → `public/rust_osc.wasm` (the `rust-osc`
-  native world; `build:native` builds it). Needs `rustup target add
-  wasm32-unknown-unknown`. Flags (`+simd128`, fixed memory, stack) come from
+  native world; `build:native` builds it). The compiler and its wasm32 target are
+  pinned in `rust-audio/rust-toolchain.toml` (same release as `dwgs-audio/` and
+  `openrb338/`; rustup installs them on first use). Flags (`+simd128`, fixed memory, stack) come from
   `emscripten/wasm_memory_budget.json#rustOsc`; `tools/check_rust_osc_module.mjs`
   rejects a growable, importing or scalar-only module.
 - **Runtime**: one `rust-osc-processor` AudioWorklet node per synth voice
@@ -656,7 +657,7 @@ Located in `.github/workflows/`:
 1. **CI** (`ci.yml`)
    - Triggers on push/PR to `main`
    - Runs on `ubuntu-latest`
-   - Steps: checkout with submodules → setup pnpm (version from `packageManager`, pnpm 12) → setup Node 22 → setup Emscripten (version read from `emscripten/toolchain.json`) → install dependencies → build WASM → lint (continue-on-error) → test with Vitest (`--pool forks`). Rust: `rustup target add wasm32-unknown-unknown` for `rust-audio` and `dwgs-audio` (the `rust-*` and `dwgs-*` voices); `openrb338` stays opt-in.
+   - Steps: checkout with submodules → setup pnpm (version from `packageManager`, pnpm 12) → setup Node 22 → setup Emscripten (version read from `emscripten/toolchain.json`) → install dependencies → build WASM → lint (continue-on-error) → test with Vitest (`--pool forks`). Rust: `rustup toolchain install` in `rust-audio/`, which installs the release and wasm32 target pinned by the `rust-toolchain.toml` of `rust-audio` and `dwgs-audio` (the `rust-*` and `dwgs-*` voices); `openrb338` stays opt-in.
 
 2. **Diagnostic Build & Test** (`debug_build.yml`)
    - Triggers on push/PR to `main`/`master` and `workflow_dispatch`
@@ -818,7 +819,7 @@ interface Note {
 WASM artifacts are gitignored; a fresh checkout needs a one-time native toolchain install before the first dev session:
 
 1. **Emscripten 6.0.13** (the pin in `emscripten/toolchain.json`, which CI reads): clone to `$HOME/emsdk`, run `./emsdk install 6.0.13 && ./emsdk activate 6.0.13`. On linux-x64 `pnpm run setup:emsdk` installs the same pinned build into `.cache/emsdk` with no git/emsdk checkout (found automatically by `emscripten/toolchain_env.sh`). The build scripts find `$HOME/emsdk` themselves (or set `HYPHON_EMSDK`) and refuse any other version.
-2. **Rust wasm32 target**: `rustup target add wasm32-unknown-unknown` — `build:native` builds `public/rust_osc.wasm` with plain `cargo` (no wasm-pack, no wasm-bindgen); `pnpm run build:wasm:rust` tells you if cargo or the target is missing.
+2. **Rust**: install [rustup](https://rustup.rs); each crate's `rust-toolchain.toml` pins the compiler and its `wasm32-unknown-unknown` target, installed on first use — `build:native` builds `public/rust_osc.wasm` with plain `cargo` (no wasm-pack, no wasm-bindgen); `pnpm run build:wasm:rust` tells you if cargo or the target is missing.
 3. **Git submodules**: `git submodule update --init --recursive` (`third_party/eurorack` + `third_party/stmlib`, for the macro voices; the Open303 DSP is vendored and needs no submodule).
 
 ### First WASM build per workspace

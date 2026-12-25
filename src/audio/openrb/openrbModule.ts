@@ -23,7 +23,8 @@ import { OPENRB338_UNAVAILABLE_REASON } from '../../audio-worklets/openrb338';
 export type OpenrbModuleFailureKind = 'not-bundled' | 'fetch-failed' | 'compile-failed' | 'missing-exports';
 
 export type OpenrbModuleResult =
-    | { ok: true; module: WebAssembly.Module; url: string }
+    /** `bytes` is what a worklet is sent: browsers drop a posted `Module`. */
+    | { ok: true; module: WebAssembly.Module; bytes: ArrayBuffer; url: string }
     | { ok: false; kind: OpenrbModuleFailureKind; reason: string };
 
 /** The module URL this build names, or `null` (the default build). */
@@ -62,7 +63,7 @@ export function loadOpenrb338Module(
             return { ok: false, kind: 'fetch-failed', reason: `openrb338.wasm could not be fetched (${describe(error)})` };
         }
         try {
-            return { ok: true, module: await compile(bytes), url };
+            return { ok: true, module: await compile(bytes), bytes, url };
         } catch (error) {
             console.warn(`[openrb338] ${url} failed to compile:`, error);
             return { ok: false, kind: 'compile-failed', reason: `openrb338.wasm failed to compile (${describe(error)})` };

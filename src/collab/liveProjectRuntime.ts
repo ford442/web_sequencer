@@ -28,6 +28,7 @@ export function startLiveProject(): ProjectRuntime {
         jumpTo: (id) => r.history.jumpTo(id),
         beginStep: (editor) => r.history.beginStep(editor),
         beginGesture: () => r.beginGesture(),
+        holdGesture: (held) => r.holdGesture(held),
         stepLabels: (editor) => r.history.stepLabels(editor),
         getHistorySnapshot: () => r.history.getSnapshot(),
         subscribeHistory: (listener) => r.subscribeHistory(listener),

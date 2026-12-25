@@ -92,6 +92,9 @@ export class ProjectHistory {
     private readonly now: () => number;
     private readonly maxSteps: number;
     private context: EditContext | null = null;
+    private readonly humanCaptureMs: number;
+    /** A pointer is down: see `holdStep`. */
+    private held = false;
     private snapshot: HistorySnapshot = { entries: [], canUndo: false, canRedo: false };
     private dirty = true;
     private readonly labelCache = new WeakMap<StepMeta, { after: SongFieldValues; label: string }>();
@@ -103,6 +106,7 @@ export class ProjectHistory {
         this.now = options.now ?? Date.now;
         this.maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
         const scope = songRootTypes(doc);
+        this.humanCaptureMs = options.humanCaptureTimeoutMs ?? DEFAULT_CAPTURE_MS;
         const make = (kind: EditorKind, captureTimeout: number) => {
             const manager = new Y.UndoManager(scope, {
                 trackedOrigins: new Set([origins[kind]]),
@@ -115,7 +119,7 @@ export class ProjectHistory {
             return manager;
         };
         this.managers = {
-            human: make('human', options.humanCaptureTimeoutMs ?? DEFAULT_CAPTURE_MS),
+            human: make('human', this.humanCaptureMs),
             agent: make('agent', NEVER),
         };
     }
@@ -128,6 +132,17 @@ export class ProjectHistory {
     /** The next change of `editor` starts a new step. */
     beginStep(editor: EditorKind): void {
         this.managers[editor].stopCapturing();
+    }
+
+    /**
+     * While `held` (a pointer is down), what the gesture writes after its first
+     * edit joins that step however long the pauses are: a drag that a busy
+     * machine delivers slowly is still one edit. `beginStep` still ends it, and
+     * letting go gives the capture timeout back.
+     */
+    holdStep(held: boolean): void {
+        this.held = held;
+        if (!held) this.managers.human.captureTimeout = this.humanCaptureMs;
     }
 
     undo(editor: EditorKind = 'human'): boolean {
@@ -244,6 +259,7 @@ export class ProjectHistory {
             if (popped) stackItem.meta.set(META, popped);
         } else {
             const context = this.context;
+            if (this.held && editor === 'human') manager.captureTimeout = NEVER;
             const meta: StepMeta = {
                 id: `s${nextStepId++}`,
                 editor,
@@ -261,6 +277,8 @@ export class ProjectHistory {
     private onUpdated(event: { stackItem: { meta: Map<unknown, unknown> } }): void {
         const meta = metaOf(event.stackItem);
         const context = this.context;
+        // A held gesture that joins a step already there keeps that one open too.
+        if (this.held && meta?.editor === 'human') this.managers.human.captureTimeout = NEVER;
         if (meta && context) {
             // Earliest "before" of each field, latest "after".
             meta.before = { ...context.before, ...meta.before };
