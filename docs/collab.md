@@ -320,7 +320,8 @@ hit them.
 | A full state nobody asked for | Refused: a state is only accepted as the answer to an open request | — |
 | Bytes that are not a Yjs update | `Y.decodeUpdate` throws → violation | — |
 | An update that decodes but breaks Yjs when applied | Applied to a **quarantine copy** of the document first. If that throws, the copy is thrown away and the real document never sees the update | — |
-| Edits signed with *our* Yjs client id | Refused when they go past what we have written ourselves | — |
+| A valid update made to be slow to merge (Yjs resolves conflicts in quadratic time: 96 KB can take 8 s) | The quarantine copy has a deadline, and each peer a budget of merge time | 1.5 s per update; 100 ms/s (burst 4 s) |
+| Edits under *our* Yjs client id | Refused when they go past what we have written ourselves | — |
 | Updates that wait for others that never come (Yjs keeps them) | Capped | 8 MiB waiting |
 | Growing the document without end | Capped | 32 MiB document |
 | An edit from a viewer | Role is per connection, proven by signature → violation | — |
@@ -331,7 +332,8 @@ hit them.
 
 Why the quarantine copy: of 200,000 randomly damaged updates, about 34,000 still passed
 `Y.decodeUpdate`, 480 of those threw in the middle of `Y.applyUpdate`, and 4 left the document
-unusable afterwards. With the copy in front, 176,000 more did neither to the real document.
+unusable afterwards. With the copy in front, 176,000 more did neither to the real document. The copy costs about what the
+update itself costs (0.4 ms for an edit, 19 ms for a whole 236 KB song).
 
 What an **editor** can still do, by design: delete or replace the song, fill it with 32 MiB of
 valid nonsense, and write edits that carry another person's Yjs client id (Yjs edits are not signed

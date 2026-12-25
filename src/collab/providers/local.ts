@@ -22,16 +22,13 @@
  */
 
 import * as Y from 'yjs';
-import type { CollabCursor, CollabPresence, CollabProvider, CollabProviderStatus } from './types';
+import { copyPresence, parsePresence, samePresence } from './presenceCodec';
+import type { CollabPresence, CollabProvider, CollabProviderStatus } from './types';
 
 export const PROTOCOL_VERSION = 1;
 const CHANNEL_PREFIX = 'hyphon-collab:';
 export const PRESENCE_REFRESH_MS = 10_000;
 export const PRESENCE_TIMEOUT_MS = 30_000;
-/** Longest row key a presence message may carry. */
-const MAX_ROW_LENGTH = 64;
-/** Highest step index a presence message may carry. */
-const MAX_STEP = 4095;
 
 type LocalMessage =
     | { v: typeof PROTOCOL_VERSION; t: 'hello'; from: number; sv: Uint8Array }
@@ -65,23 +62,6 @@ function isId(value: unknown): value is number {
     return typeof value === 'number' && Number.isInteger(value);
 }
 
-function parseCursor(value: unknown): CollabCursor | null | undefined {
-    if (value === null) return null;
-    if (typeof value !== 'object') return undefined;
-    const c = value as Record<string, unknown>;
-    if (typeof c.row !== 'string' || c.row.length === 0 || c.row.length > MAX_ROW_LENGTH) return undefined;
-    if (!isId(c.step) || c.step < 0 || c.step > MAX_STEP) return undefined;
-    return { row: c.row, step: c.step };
-}
-
-/** A peer's presence, copied field by field (unknown fields are dropped), or undefined if malformed. */
-function parsePresence(value: unknown): CollabPresence | null | undefined {
-    if (value === null) return null;
-    if (typeof value !== 'object') return undefined;
-    const cursor = parseCursor((value as Record<string, unknown>).cursor ?? null);
-    return cursor === undefined ? undefined : { cursor };
-}
-
 /** The message, or null for anything this version does not speak. */
 function parseMessage(data: unknown): LocalMessage | null {
     if (data === null || typeof data !== 'object') return null;
@@ -103,12 +83,6 @@ function parseMessage(data: unknown): LocalMessage | null {
         default:
             return null;
     }
-}
-
-function samePresence(a: CollabPresence | null, b: CollabPresence | null): boolean {
-    if (a === null || b === null) return a === b;
-    if (a.cursor === null || b.cursor === null) return a.cursor === b.cursor;
-    return a.cursor.row === b.cursor.row && a.cursor.step === b.cursor.step;
 }
 
 /** An update that carries no structs and no deletions. */
@@ -148,7 +122,7 @@ class LocalProvider implements CollabProvider {
     }
 
     setPresence(presence: CollabPresence | null): void {
-        const next = presence ? { cursor: presence.cursor ? { row: presence.cursor.row, step: presence.cursor.step } : null } : null;
+        const next = copyPresence(presence);
         if (samePresence(this.localPresence, next)) return;
         this.localPresence = next;
         this.lastPresencePost = Date.now();

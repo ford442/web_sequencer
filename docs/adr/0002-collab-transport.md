@@ -79,8 +79,8 @@ array of `RTCIceServer` for a deployment that has one.
 
 ## Consequences
 
-- We maintain about a thousand lines of protocol code. They are covered by unit tests against an
-  in-memory channel, a fuzz test, and an end-to-end test with real connections.
+- We maintain the protocol code: about 2,000 lines, comments included. It is covered by unit
+  tests over an in-memory channel, a fuzz test, and an end-to-end test with real connections.
 - Ed25519 in WebCrypto is required (Chrome 137, Firefox 129, Safari 17). An older browser gets a
   message in the panel; the rest of the app is unaffected.
 - A full mesh sends each edit once per peer. At 8 people that is fine for song edits; it is the
