@@ -84,20 +84,24 @@ function optionalExport(x: Openrb338Exports, name: string): RestFn | null {
 export type Openrb338Instantiation = { exports: Openrb338Exports } | { reason: string };
 
 /**
- * One instance per compiled module per AudioWorkletGlobalScope: every 303
- * part (bass1, bass2, lead, the dual-303 layout) takes its own voice handle
- * from it (up to 16), so the tables are built once.
+ * One instance per module URL per AudioWorkletGlobalScope: every 303 part
+ * (bass1, bass2, lead, the dual-303 layout) takes its own voice handle from it
+ * (up to 16), so the tables are built once.
  */
-const instances = new WeakMap<WebAssembly.Module, Openrb338Instantiation>();
+const instances = new Map<string, Openrb338Instantiation>();
 
-/** Instantiate the module (it has no imports) and check the ABI. Never throws. */
-export function instantiateOpenrb338(module: unknown): Openrb338Instantiation {
-    if (!(module instanceof WebAssembly.Module)) return { reason: 'openrb338.wasm: no compiled module received' };
-    const cached = instances.get(module);
+/**
+ * Compile and instantiate the module (it has no imports) and check the ABI.
+ * Never throws. Compiling here, synchronously, is what keeps `init-openrb338`
+ * ahead of the `set-303-model` behind it; the module is some tens of KB.
+ */
+export function instantiateOpenrb338(bytes: unknown, url?: string): Openrb338Instantiation {
+    if (!(bytes instanceof ArrayBuffer)) return { reason: 'openrb338.wasm: no module bytes received' };
+    const cached = url === undefined ? undefined : instances.get(url);
     if (cached) return cached;
     let result: Openrb338Instantiation;
     try {
-        const exports = new WebAssembly.Instance(module, {}).exports;
+        const exports = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports;
         if (supportsOpenrb338(exports)) {
             result = { exports };
         } else {
@@ -109,7 +113,7 @@ export function instantiateOpenrb338(module: unknown): Openrb338Instantiation {
     } catch (e) {
         result = { reason: `openrb338.wasm failed to instantiate (${e instanceof Error ? e.message : String(e)})` };
     }
-    instances.set(module, result);
+    if (url !== undefined) instances.set(url, result);
     return result;
 }
 

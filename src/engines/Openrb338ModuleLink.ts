@@ -6,8 +6,12 @@
  * loads one): then the shared loader (audio/openrb/openrbModule.ts) fetches
  * and compiles the module once per page, and this link posts it to the node:
  *
- *   { type: 'init-openrb338', data: { module } }                 — available
- *   { type: 'init-openrb338', data: { module: null, reason } }   — not bundled / failed
+ *   { type: 'init-openrb338', data: { bytes, url } }             — available
+ *   { type: 'init-openrb338', data: { bytes: null, reason } }    — not bundled / failed
+ *
+ * The bytes, not the compiled module: Chromium, Firefox and WebKit have each
+ * shipped versions that drop a `WebAssembly.Module` posted to an AudioWorklet
+ * port (only `messageerror` fires), which left the voice on stock open303.
  *
  * and only then runs the model switch, so the worklet always sees the module
  * (or the reason it is missing) before `set-303-model`. The worklet
@@ -20,34 +24,42 @@ import { loadOpenrb338Module, missingOpenrbExports, type OpenrbModuleResult } fr
 import { typedPort } from '../shared/rt/workletPort';
 import type { Open303InMessage } from '../shared/rt/open303Protocol';
 
+/** The voice module, or why there is none. */
+export type Openrb338VoiceModule =
+    | { module: WebAssembly.Module; bytes: ArrayBuffer; url: string }
+    | { module: null; reason: string };
+
 /** `init-openrb338` payload. */
-export interface Openrb338InitData {
-    module: WebAssembly.Module | null;
-    reason?: string;
-}
+export type Openrb338InitData =
+    | { bytes: ArrayBuffer; url: string }
+    | { bytes: null; reason: string };
 
 /** The loader, checked for the voice exports: a module, or why there is none. */
 export async function loadOpenrb338VoiceModule(
     load: () => Promise<OpenrbModuleResult> = () => loadOpenrb338Module(),
-): Promise<Openrb338InitData> {
+): Promise<Openrb338VoiceModule> {
     const result = await load();
     if (!result.ok) return { module: null, reason: result.reason };
     const missing = missingOpenrbExports(result.module, OPENRB338_REQUIRED_EXPORTS);
     if (missing.length > 0) {
         return { module: null, reason: `openrb338.wasm lacks the voice exports (${missing.join(', ')})` };
     }
-    return { module: result.module };
+    return { module: result.module, bytes: result.bytes, url: result.url };
+}
+
+function initData(voice: Openrb338VoiceModule): Openrb338InitData {
+    return voice.module ? { bytes: voice.bytes, url: voice.url } : { bytes: null, reason: voice.reason };
 }
 
 export class Openrb338ModuleLink {
     /** The port the module (or its absence) was posted to. */
     private postedTo: MessagePort | null = null;
-    private loading: Promise<Openrb338InitData> | null = null;
+    private loading: Promise<Openrb338VoiceModule> | null = null;
     /** The latest continuation waiting for the load; earlier ones are superseded. */
     private next: (() => void) | null = null;
-    private readonly load: () => Promise<Openrb338InitData>;
+    private readonly load: () => Promise<Openrb338VoiceModule>;
 
-    constructor(load: () => Promise<Openrb338InitData> = () => loadOpenrb338VoiceModule()) {
+    constructor(load: () => Promise<Openrb338VoiceModule> = () => loadOpenrb338VoiceModule()) {
         this.load = load;
     }
 
@@ -68,10 +80,10 @@ export class Openrb338ModuleLink {
         }
         this.next = then;
         this.loading ??= this.load();
-        void this.loading.then((data) => {
+        void this.loading.then((voice) => {
             if (current() !== port) return;
             if (this.postedTo !== port) {
-                typedPort<never, Open303InMessage>(port).postMessage({ type: 'init-openrb338', data });
+                typedPort<never, Open303InMessage>(port).postMessage({ type: 'init-openrb338', data: initData(voice) });
                 this.postedTo = port;
             }
             const run = this.next;

@@ -2,7 +2,7 @@
 // The patch bay's "openrb" low-pass: ReBirth 2.01's PCF low-pass, run by the
 // optional `openrb_lp_*` group of openrb338.wasm (GPL-3.0-only, opt-in build).
 //
-// The main thread compiles the module and posts it (`{ type: 'module' }`).
+// The main thread posts the module's bytes (`{ type: 'module' }`).
 // Until it arrives — or if it fails the ABI check — the processor outputs
 // silence and reports `unavailable`; the node's mode switch then plays the
 // RBJ biquad instead (`src/audio/graph/lowpassMode.ts`).
@@ -49,7 +49,7 @@ class OpenrbLowpassProcessor extends AudioWorkletProcessor {
     private onMessage(message: OpenrbLowpassInMessage): void {
         if (!message || typeof message !== 'object') return;
         if (message.type === 'module') {
-            this.attach(message.module);
+            this.attach(message.bytes);
             return;
         }
         if (message.type === 'set') {
@@ -60,11 +60,11 @@ class OpenrbLowpassProcessor extends AudioWorkletProcessor {
         }
     }
 
-    private attach(module: WebAssembly.Module): void {
+    private attach(bytes: ArrayBuffer): void {
         if (this.exports) return;
         let exports: unknown;
         try {
-            exports = new WebAssembly.Instance(module, {}).exports;
+            exports = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports;
         } catch (error) {
             this.post({ type: 'unavailable', reason: `instantiate failed: ${String(error)}` });
             return;

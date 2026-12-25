@@ -100,10 +100,12 @@ How it plugs in:
 4. **Load** (#1728): `Openrb338ModuleLink` (`src/engines/`) fetches and compiles
    the module once per page through `src/audio/openrb/openrbModule.ts` (shared
    with the low-pass), only when a part first selects an openrb voice, and
-   posts `init-openrb338 { module }` — or `{ module: null, reason }` — to the
-   node before the `set-303-model` that selects it.
-5. **Route** (#1729): `Open303EngineSelection.attachOpenrb338()` instantiates
-   it (one instance per worklet scope, shared by every 303 part) and checks
+   posts `init-openrb338 { bytes, url }` — or `{ bytes: null, reason }` — to the
+   node before the `set-303-model` that selects it. It sends bytes, never the
+   compiled `WebAssembly.Module`: browsers have shipped versions that drop a
+   posted Module at the worklet port, with only a `messageerror` to show for it.
+5. **Route** (#1729): `Open303EngineSelection.attachOpenrb338()` compiles and
+   instantiates it (one instance per worklet scope, shared by every 303 part) and checks
    `supportsOpenrb338()`. `setOpenrb338Model()` gives the part its own voice
    (`openrb303_create`; Vintage ↔ 2.0 is `openrb303_set_mode` on it) and sets
    the `openrb338` engine; switching away quiets and destroys the handle.
@@ -117,7 +119,7 @@ How it plugs in:
 ```
 Voice303Selector ─▶ SynthParams.model303 = 'openrb338-2.0'   (persisted as-is)
                  ─▶ Open303Oscillator.setModel303 ─▶ set-303-model {engine:'openrb338'}
-main:    Openrb338ModuleLink ─▶ init-openrb338 {module: null, reason}   (no request in the default build)
+main:    Openrb338ModuleLink ─▶ init-openrb338 {bytes: null, reason}   (no request in the default build)
 worklet: no module ─▶ post 'openrb338-unavailable' {reason} ─▶ setModel('stock-open303')
 main:    reportTB303ModelFallback(…, 'openrb338') + openrb338Status (selector shows the stub)
 ```

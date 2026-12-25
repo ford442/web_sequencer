@@ -45,7 +45,7 @@ export type Open303InMessage =
   /** `func` is the setter's name prefixed `jc303_` (open303/shared.ts OPEN303_PARAM_IDS). */
   | { type: 'param'; data: { func?: string; value?: number; audioTime?: number } }
   /** The compiled openrb338.wasm, or `module: null` with the reason it is missing. */
-  | { type: 'init-openrb338'; data?: { module?: object | null; reason?: string } }
+  | { type: 'init-openrb338'; data?: { bytes?: ArrayBuffer | null; url?: string; reason?: string } }
   | { type: 'set-live-ab'; data?: { armed?: boolean } }
   /** Diode-ladder coefficients as an object; `null` = canonical. */
   | { type: 'set-highfid-coeffs'; data?: { coefficients?: object | null } }

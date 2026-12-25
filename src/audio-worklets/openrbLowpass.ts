@@ -72,7 +72,7 @@ export function supportsOpenrbLowpass(exports: unknown): exports is OpenrbLowpas
 
 /** Messages the main thread sends the processor. */
 export type OpenrbLowpassInMessage =
-    | { type: 'module'; module: WebAssembly.Module }
+    | { type: 'module'; bytes: ArrayBuffer }
     | { type: 'set'; cutoffHz?: number; q?: number; outputGain?: number };
 
 /** Messages the processor sends back. */
