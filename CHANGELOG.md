@@ -8,7 +8,7 @@
 - **`tools/collab-signal`**: the signalling relay (one file, `ws`), with a systemd unit and nginx block to run it. A production build needs its address in `VITE_COLLAB_SIGNAL_URL`; without it SHARE is off.
 - **Who is on what.** A list of the people in the room with names and colours, and outlines on the steps, knobs, arrangement clips and Song Mode cells they are on (steps only, before). `?collab=local` tabs get the same outlines.
 - **Playing together.** PLAY and STOP reach everybody, and all start on one bar: a `transport` map in the doc, clock offsets measured over the data channel, and `AudioContext.getOutputTimestamp()`. Two browsers on one machine start 0 to 4 ms apart (`tests/collab-webrtc.spec.ts`; the limit is 10).
-- **Bundle.** The provider is a lazy chunk (12.4 KB brotli) with its own row and a "never eager" check in the release gate. The generated session-pack validator is 27.7 KB smaller (raw) with the same verdicts and errors (`scripts/ajvStandalone.ts`), which keeps `dist/assets` within its budget without a raise.
+- **Bundle.** The provider is a lazy chunk (12.6 KB brotli) with its own row and a "never eager" check in the release gate. The generated session-pack validator is 27.7 KB smaller (raw) with the same verdicts and errors (`scripts/ajvStandalone.ts`), which keeps `dist/assets` within its budget without a raise.
 
 ### Seven large modules split along their seams (no behaviour change)
 - `AISongImporter`, `KnobGPUContext`, `useStepHandler`, `RackNode`, `SamplerVoicePanel`, `importers/rbs/types` and `xmExport` are each under the 700-line budget and out of the exception table, so `check:module-size` keeps them there. Paths and exports are unchanged. The map is in `docs/refactoring/module-size-budget.md`.
