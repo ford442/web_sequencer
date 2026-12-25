@@ -15,8 +15,14 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { releaseSteps } from '../../scripts/release.mjs';
+// @ts-expect-error -- scripts/*.mjs has no project-referenced types
+import * as worldsScript from '../../scripts/native-worlds.mjs';
 
 const REPO_ROOT = join(__dirname, '../..');
+// Audited boundary: scripts/native-worlds.mjs is untyped JS.
+const { defineWorlds } = worldsScript as unknown as {
+    defineWorlds: (repoRoot: string) => { id: string; inputs: { name: string }[] }[];
+};
 const read = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 // Source with line and block comments removed: the kernels' comments name the instructions they avoid.
 const withoutComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
@@ -408,6 +414,21 @@ describe('repo hygiene (#1596 follow-up P5)', () => {
             expect(yml, f).not.toContain('dtolnay/rust-toolchain');
             expect(yml, f).not.toMatch(/rust-audio\/(target|src|Cargo)/);
             expect(yml, f).not.toContain('public/rust-wasm/');
+        }
+    });
+
+    it('pins one Rust release for every crate, and hashes the pin into its native world', () => {
+        const crates = ['rust-audio', 'dwgs-audio', 'openrb338'];
+        const pins = crates.map((crate) => {
+            const file = read(`${crate}/rust-toolchain.toml`);
+            expect(file, crate).toMatch(/^targets = \["wasm32-unknown-unknown"\]$/m);
+            return /^channel = "(\d+\.\d+\.\d+)"$/m.exec(file)?.[1];
+        });
+        expect(pins[0]).toBeTruthy();
+        expect(new Set(pins).size, pins.join(' / ')).toBe(1);
+        for (const [id, crate] of [['rust-osc', 'rust-audio'], ['dwgs-osc', 'dwgs-audio']]) {
+            const world = defineWorlds(REPO_ROOT).find((w) => w.id === id);
+            expect(world?.inputs.map((input) => input.name)).toContain(`${crate}/rust-toolchain.toml`);
         }
     });
 

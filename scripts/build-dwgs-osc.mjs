@@ -5,8 +5,8 @@
  *   pnpm run build:wasm:dwgs
  *
  * Needs a Rust toolchain with the wasm32 target, like the Rust OSC (no wasm-pack,
- * no wasm-bindgen — the crate is a no_std cdylib with a plain C ABI):
- *   rustup target add wasm32-unknown-unknown
+ * no wasm-bindgen — the crate is a no_std cdylib with a plain C ABI);
+ * rustup installs both from the crate's rust-toolchain.toml.
  *
  * Every codegen/link flag is set here, from emscripten/wasm_memory_budget.json
  * (`dwgsOsc`), so the fixed memory size has one source of truth. RUSTFLAGS from
@@ -47,7 +47,8 @@ function fail(message) {
 }
 
 function main() {
-  const cargo = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
+  // cwd: the crate's rust-toolchain.toml picks the compiler, and this is the version logged.
+  const cargo = spawnSync('cargo', ['--version'], { cwd: CRATE, encoding: 'utf8' });
   if (cargo.error || cargo.status !== 0) {
     fail(
       'needs `cargo` on PATH (https://rustup.rs), then:\n'

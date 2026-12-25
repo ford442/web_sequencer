@@ -569,7 +569,9 @@ Pieces:
   and a smoke call of the filter).
   It is the `rust-osc` native world; `check-release-dist.mjs` re-checks
   `dist/rust_osc.wasm` and budgets it (`dist-budget.json#native`).
-  Needs `rustup target add wasm32-unknown-unknown`; no wasm-pack.
+  The compiler and its wasm32 target are pinned in `rust-audio/rust-toolchain.toml`
+  (and the same release in `dwgs-audio/` and `openrb338/`); rustup installs them on
+  first use. No wasm-pack.
 - **Worklet** — `src/audio-worklets/rust-osc-processor.ts` instantiates the
   module synchronously from a `WebAssembly.Module` passed in `processorOptions`
   (compiled once on the main thread), so a voice plays from its first block.

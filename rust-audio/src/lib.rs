@@ -473,6 +473,43 @@ pub fn shape_sample(shape: u32, t: f32, dt: f32) -> f32 {
     }
 }
 
+// ── Keeping the reference paths scalar ──────────────────────────────────────
+
+/// An optimisation barrier. `rflt_process_scalar` and `rdst_process_scalar` are
+/// what the SIMD paths are tested against, so the compiler must not vectorise
+/// them: it would turn them into the code they are the reference for, and the
+/// parity test would compare a path with itself. Rust 1.100 does that even
+/// inside one sample, by pairing neighbouring operations into one lane-wise
+/// instruction. A value that has passed through here cannot be computed before
+/// an earlier one that has, so the two cannot be paired. The arithmetic, and so
+/// every output bit, is unchanged.
+#[inline(always)]
+fn apart<T>(x: T) -> T {
+    core::hint::black_box(x)
+}
+
+/// An `f64` whose products and sums are each kept [`apart`].
+#[derive(Clone, Copy)]
+struct Lone(f64);
+
+impl core::ops::Mul for Lone {
+    type Output = Lone;
+    #[inline(always)]
+    fn mul(self, rhs: Lone) -> Lone {
+        // Both: the operand stops this product being hoisted above the previous
+        // one, the result stops it being sunk below the next.
+        Lone(apart(apart(self.0) * rhs.0))
+    }
+}
+
+impl core::ops::Add for Lone {
+    type Output = Lone;
+    #[inline(always)]
+    fn add(self, rhs: Lone) -> Lone {
+        Lone(apart(self.0 + rhs.0))
+    }
+}
+
 // ── Rust filter (#1672) ─────────────────────────────────────────────────────
 
 /// Hz.
@@ -625,20 +662,24 @@ impl Block4 {
     /// `simd::filter_blocks` (each output lane is the same sum, same association).
     #[inline(always)]
     pub fn step(&self, x: [f32; 4], z: [f64; 2]) -> ([f32; 4], [f64; 2]) {
-        let [x0, x1, x2, x3] = [x[0] as f64, x[1] as f64, x[2] as f64, x[3] as f64];
-        let [zz1, zz2] = z;
+        let [x0, x1, x2, x3] = x.map(|v| Lone(v as f64));
+        let [zz1, zz2] = z.map(Lone);
+        let w = Lone;
         let mut y = [0.0f32; 4];
         for l in 0..2 {
-            y[l] = ((zz1 * self.yz1a[l] + zz2 * self.yz2a[l])
-                + (x0 * self.t0a[l] + x1 * self.t1a[l])) as f32;
-            y[l + 2] = (((zz1 * self.yz1b[l] + zz2 * self.yz2b[l])
-                + (x0 * self.t0b[l] + x1 * self.t1b[l]))
-                + (x2 * self.t2b[l] + x3 * self.t3b[l])) as f32;
+            y[l] = ((zz1 * w(self.yz1a[l]) + zz2 * w(self.yz2a[l]))
+                + (x0 * w(self.t0a[l]) + x1 * w(self.t1a[l])))
+            .0 as f32;
+            y[l + 2] = (((zz1 * w(self.yz1b[l]) + zz2 * w(self.yz2b[l]))
+                + (x0 * w(self.t0b[l]) + x1 * w(self.t1b[l])))
+                + (x2 * w(self.t2b[l]) + x3 * w(self.t3b[l])))
+            .0 as f32;
         }
         let mut next = [0.0f64; 2];
         for (l, n) in next.iter_mut().enumerate() {
-            let drive = (x0 * self.g0[l] + x1 * self.g1[l]) + (x2 * self.g2[l] + x3 * self.g3[l]);
-            *n = (zz1 * self.sz1[l] + zz2 * self.sz2[l]) + drive;
+            let drive = (x0 * w(self.g0[l]) + x1 * w(self.g1[l]))
+                + (x2 * w(self.g2[l]) + x3 * w(self.g3[l]));
+            *n = ((zz1 * w(self.sz1[l]) + zz2 * w(self.sz2[l])) + drive).0;
         }
         (y, next)
     }
@@ -770,7 +811,7 @@ fn clip_shape(x: f32) -> f32 {
     let lo = if x < -DIST_KNEE { -DIST_KNEE } else { x };
     let c = if DIST_KNEE < lo { DIST_KNEE } else { lo };
     let c2 = c * c;
-    (c * (27.0 + c2)) / (27.0 + 9.0 * c2)
+    apart(c * (27.0 + c2)) / (27.0 + 9.0 * apart(c2))
 }
 
 /// One output sample at `drive` / `mix` (both 0–1):
@@ -790,8 +831,8 @@ fn clip_shape(x: f32) -> f32 {
 fn distort_sample(x: f32, drive: f32, mix: f32) -> f32 {
     let x = if x.is_finite() { x } else { 0.0 };
     let g = 1.0 + drive * DIST_GAIN_SPAN;
-    let wet = clip_shape(g * x) / clip_shape(g);
-    (1.0 - mix) * x + mix * wet
+    let wet = apart(clip_shape(g * x)) / clip_shape(apart(g));
+    apart((1.0 - mix) * x) + apart(mix) * wet
 }
 
 /// A block's drive / mix, linear from where the last block ended to its target:
@@ -809,14 +850,15 @@ pub(crate) struct Ramp {
 /// Shape `buf[from..to]` in place, one sample at a time, at the position each
 /// sample has in the call (`i` counts from the start of the buffer).
 ///
-/// This is the reference and the 0–3 sample tail, so it must stay scalar: the
-/// optimizer would otherwise widen the loop into the very `f32x4` code it is the
-/// reference for, and the parity test would compare a path with itself. `black_box`
-/// on the index makes the loop opaque to the vectoriser and costs nothing that matters.
+/// This is the reference and the 0–3 sample tail, so it stays scalar (see
+/// [`apart`]): the index, so the loop is opaque to the vectoriser, and the two
+/// ramps, so they are not paired with each other.
 fn distort_scalar(buf: &mut [f32], r: Ramp, from: usize, to: usize) {
     for i in from..to {
-        let k = core::hint::black_box(i) as f32;
-        buf[i] = distort_sample(buf[i], r.drive0 + r.dstep * k, r.mix0 + r.mstep * k);
+        let k = apart(i) as f32;
+        let drive = apart(r.drive0 + r.dstep * k);
+        let mix = r.mix0 + r.mstep * apart(k);
+        buf[i] = distort_sample(buf[i], drive, mix);
     }
 }
 

@@ -1,0 +1,7 @@
+# Pinned so the shipped wasm does not change with the CI runner image (the same
+# release openrb338/ pins). rustup installs it, with the wasm target, on first use.
+# Bumping it: change all three rust-toolchain.toml files together
+# (src/__tests__/wasmCompileFlags.test.ts holds them to one channel).
+[toolchain]
+channel = "1.99.1"
+targets = ["wasm32-unknown-unknown"]
