@@ -5,8 +5,11 @@ Epic [#1597](https://github.com/ford442/web_sequencer/issues/1597). The project 
 tab, another tab, later a remote peer or the co-producer agent. Per-editor undo (P2), presence and
 WebRTC (P3), the agent as a peer (P4) and a relay with transport sync (P5) all build on it.
 
-**Status: P2 — the document is the source of truth.** Every song store is bound to it, undo goes
-through it (one `Y.UndoManager` per local editor), and two tabs on `?collab=local` edit one song.
+**Status: P3 — people on different machines can work on one song.** With `?collab=webrtc`, **SHARE**
+makes a link; whoever opens it edits (or only watches) the song live, over encrypted WebRTC
+connections, and PLAY starts everybody on one bar. P2 made the document the source of truth: every
+song store is bound to it, undo goes through it (one `Y.UndoManager` per local editor), and two tabs
+on `?collab=local` edit one song.
 P1 laid the document, codec, update log and local provider. The audio thread,
 `src/shared/rt/**`, `src/audio/controlPlane/**` and the worklets are untouched.
 
@@ -18,9 +21,13 @@ P1 laid the document, codec, update log and local provider. The audio thread,
 | `src/collab/updateLog.ts` | The `doc.ylog` byte format (no Yjs import) |
 | `src/collab/projectDocCodec.ts` | ProjectStore's session-less save path, loaded on demand |
 | `src/collab/session.ts` | `openCollabSession`: live doc + log persistence + provider |
-| `src/collab/providers/` | The provider interface and the `local` (BroadcastChannel) provider |
-| `src/collab/peerCursors.ts` | Presence on the grid: sends this tab's step cursor, outlines the other tabs' (Yjs-free) |
-| `src/collab/collabQuery.ts`, `CollabBridge.tsx` | The `?collab=local` flag; the lazy bridge that starts the runtime (every page load) and, with the flag, adopts the session's doc |
+| `src/collab/providers/` | The provider interface, the `local` (BroadcastChannel) and `webrtc` providers, the presence format |
+| `src/collab/providers/webrtc/` | What `webrtc.ts` is made of: room keys, frames, one peer's link, limits, the update guard, `RTCPeerConnection`s, the signalling client |
+| `src/collab/remoteShape.ts` | Whether a song field from another machine has a shape the app can take |
+| `src/collab/room/` | A room as the person sees it: panel, controller, links, where to meet (`roomConfig.ts`), the shared transport (`roomRun.ts`, `roomTransport.ts`) |
+| `src/collab/peerCursors.ts` | Presence on the page: sends what this person is on (step, knob, clip, Song Mode cell), outlines what the others are on (Yjs-free) |
+| `src/collab/collabQuery.ts`, `CollabBridge.tsx` | The `?collab=local` / `?collab=webrtc` flag; the lazy bridge that starts the runtime (every page load) and, with the flag, adopts the session's doc or shows the room panel |
+| `tools/collab-signal/` | The signalling relay, a server of its own |
 | `src/collab/binding.ts`, `appBindings.ts` | How a store joins the doc (Yjs-free), and the app's bindings |
 | `src/collab/fields.ts` | One top-level song field in and out of the doc; which fields a transaction changed |
 | `src/collab/runtime.ts` | `ProjectRuntime`: stores ↔ doc, edit scopes (human, agent, load, playback), gestures |
@@ -29,7 +36,28 @@ P1 laid the document, codec, update log and local provider. The audio thread,
 
 ## Trying it
 
-Open the app with `?collab=local` in two tabs. Each tab opens a session on the autosave project,
+**Between machines** (or two browser profiles on one): start the relay and the app,
+
+```bash
+pnpm run collab:signal
+```
+
+```bash
+pnpm run dev:fast
+```
+
+open the app with `?collab=webrtc`, press **SHARE** in the header, and open the link in the other
+browser. A page on another machine needs HTTPS (WebCrypto and AudioWorklet do) and a relay that both
+can reach; how to run one is in [tools/collab-signal](../tools/collab-signal/README.md).
+
+| Setting | When the app is built | For one browser (localStorage) | Default |
+|---------|-----------------------|--------------------------------|---------|
+| The relay | `VITE_COLLAB_SIGNAL_URL` | `hyphon:collab:signal-url` | `ws://localhost:8787` in dev; none in a production build, where SHARE says so and is off |
+| STUN / TURN | `VITE_COLLAB_ICE_SERVERS` (JSON, as in `RTCConfiguration.iceServers`) | `hyphon:collab:ice-servers` | two public STUN servers, no TURN |
+
+There is no query parameter for them: a link must not choose the server its reader connects to.
+
+**Between tabs:** open the app with `?collab=local` in two tabs. Each tab opens a session on the autosave project,
 joins the BroadcastChannel room `project:autosave`, and shows the room's song: paint a step, turn a
 knob or move a clip in one tab and the other follows. Ctrl/Cmd+Z in a tab undoes that tab's own
 edits only. Point at a step (hover, or keyboard focus) in one tab and the other outlines that step in
@@ -219,18 +247,89 @@ apply is dropped with a warning. `whenSynced(timeoutMs)` resolves true once a pe
 false when the tab is alone. The provider interface (`providers/types.ts`) is what the `webrtc` and
 `relay` providers implement next.
 
-## Presence: peer cursors (P3, first slice)
+## The `webrtc` provider
+
+A room is a full mesh: every browser has one ordered, reliable data channel to every other, and sends
+its own edits to each. Nobody passes on anybody else's. The relay is only used to connect.
+
+| Part | Does |
+|------|------|
+| `signalling.ts` | Joins the relay under the room id, and seals SDP and ICE with the room's `signal` key. Joins again by itself (with a growing delay) when the relay goes away; people who are connected stay connected |
+| `rtcConnector.ts` | One `RTCPeerConnection` per person. The newcomer offers. Retries a connection that fails |
+| `peerLink.ts` | The [handshake](#the-handshake-on-a-data-channel), then sealed messages both ways within the limits; measures the clock offset |
+| `wire.ts` | Messages in frames of at most 16 KiB |
+| `updateGuard.ts` | The quarantine copy |
+
+Messages, after `AUTH`:
+
+| Message | Meaning |
+|---------|---------|
+| `syncRequest` | my state vector; send me what I lack. Asked of every editor on connecting, now and then after that, and when an update arrives that builds on something we do not have |
+| `state` | the answer to it, and accepted only as one |
+| `update` | my edits of the last few milliseconds, merged |
+| `presence` | what I show the others |
+| `ping` / `pong` | the clock offset: eight quick ones, then one every 5 s; the sample with the shortest round trip wins |
+| `bye` | leaving |
+
+**Two roles.** An *editor* has the signing key. A *viewer* has a document that is read-only here (an
+edit is put back, with a word about why) and whose updates every honest peer refuses, so a modified
+app gains nothing.
+
+**Your own song.** The person who shares keeps their project: the room edits their song, and it is
+autosaved as before. Whoever joins gets the room's song beside their own, which stays where it was and
+comes back on **LEAVE**. The room's song is saved under `room-<room id>`, so a reload goes on with it.
+Reloading rejoins the room; opening a link never connects before **JOIN**.
+
+## Presence: who is on what
 
 `CollabProvider` carries presence beside the doc: `setPresence(state | null)`, `presence()` (the other
-peers' state by doc client id) and the same `subscribe`. The first state is one grid cursor.
-`peerCursors.ts` reads this tab's from the step under the pointer or keyboard focus (`data-row` /
-`data-step` on each `.svg-step`) and outlines each peer's step with `data-peer-cursor` and a
-`--peer-color` picked from its client id, the way the playhead marks the current step, so no grid
-component re-renders when a peer moves. It runs only with a provider (`?collab=local`).
+peers' state by doc client id) and the same `subscribe`.
 
-Not yet: names or avatars, a peer list, cursors on knobs, clips or the song view, and the `webrtc`
-provider. A step a peer points at that is not on screen (another view) shows nothing; a grid that
-remounts shows a peer's cursor again when that peer next moves.
+| Field | Holds |
+|-------|-------|
+| `cursor` | the step under the pointer or keyboard focus: `{ row, step }`, or null |
+| `control` | what it is when it is not a step: `knob:<module>/<label>`, `clip:<id>` (arrangement) or `cell:<row>:<measure>` (Song Mode) |
+| `name` | the name typed in the room panel, at most 32 characters |
+
+`peerCursors.ts` reads this tab's from the page and outlines each peer's with `data-peer-cursor` and
+`--peer-color`, the way the playhead marks the current step, so no component re-renders when a peer
+moves. The panel lists who is in the room in the same colours (eight, never two alike in one room).
+
+What a peer points at in a view that is not open here shows nothing until it is. Two sliders with the
+same name in one module cannot be told apart, so neither is marked.
+
+## Playing together
+
+PLAY and STOP in one browser are PLAY and STOP in all of them, unless somebody unticks *Play and stop
+together*. A viewer follows the room; their own PLAY and STOP are only theirs.
+
+The doc's `transport` map holds one value, `run`: whether it plays, the tempo, swing and bar length,
+and which step was heard at what time on whose clock (`roomRun.ts`). It is not song data: never
+undone, and in no saved song. Whoever presses PLAY writes a run that starts 400 ms later, so that the others hear of
+it in time. Everybody else, and anybody who joins later, comes in on the next bar they can still make.
+
+To land on the same moment, a browser needs three things:
+
+1. **The writer's clock.** `ping`/`pong` give the offset between the two `performance.now()`s, with an
+   error of at most half the shortest round trip.
+2. **When its own sound is heard.** `AudioContext.getOutputTimestamp()` ties the audio clock to
+   `performance.now()` at the output, so the device's latency is accounted for (`outputClock.ts`).
+3. **An exact start.** The clock worklet is told the audio time of its first step (`ClockStart`).
+
+Measured in `tests/collab-webrtc.spec.ts`, with two browser processes on one machine: 0 to 4 ms apart
+(the limit is 10).
+
+After the start each browser runs on its own audio clock. No two run exactly alike (20 parts per
+million is 12 ms in ten minutes), and nothing corrects that until the next PLAY. Tempo changes reach
+everybody through the song. When the person whose clock the run is on leaves, somebody who is playing
+writes it again on theirs. A browser that follows an external MIDI clock does not follow the room.
+Song Mode on or off is each person's own.
+
+## What a room does not carry
+
+Sampler audio, recorded or imported audio clips and the background image stay on the machine they are
+on: the steps and clips arrive, silent, and the panel says so before sharing. Nobody can be thrown out
+of a room; make a new one. The saved songs of old rooms (`room-…`) are not cleaned up yet.
 
 ## Threat model: rooms between machines
 
@@ -369,7 +468,9 @@ pressed.
 
 - **P2** — done: store bridges, `Y.UndoManager` per editor origin, history panel, `useUndoRedo.ts`
   retired, the doc authoritative (see above). Acceptance: `tests/collab-undo.spec.ts`.
-- **P3** — WebRTC provider, awareness and presence UI, and the threat model in this file. Started:
-  presence in the provider interface and peer cursors on the step grid over `local` (above).
+- **P3** — done: the `webrtc` provider, the relay, rooms, presence on steps, knobs and the song view,
+  and the threat model. Acceptance: `tests/collab-webrtc.spec.ts`, `webrtcFuzz.test.ts`,
+  `signalServer.test.ts`.
 - **P4** — the co-producer as a peer (`CollabHost`, `agent:<id>` origins, agent notes).
-- **P5** — relay provider, read-only mode, bar-aligned transport sync.
+- **P5** — started: bar-aligned transport and the viewer role (above). Open: a relay that keeps the
+  document, so that a room outlives the people in it, and samples in rooms.
