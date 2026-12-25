@@ -3,7 +3,7 @@
  * labelled history, and two "tabs" (two runtimes, each with its own stores)
  * kept in one room by the local provider.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { DocBinding, SongField } from '../binding';
 import { createLocalProvider } from '../providers/local';
@@ -359,5 +359,94 @@ describe('preserveIdentity', () => {
     it('treats a key the doc dropped (undefined) as unchanged', () => {
         const prev = { note: 'C4', chord: undefined };
         expect(preserveIdentity(prev, { note: 'C4' })).toBe(prev);
+    });
+});
+
+describe('ProjectRuntime: a doc shared with other machines', () => {
+    const writeTempo = (doc: Y.Doc, value: unknown) => doc.transact(() => doc.getMap('mixer').set('tempo', value), 'peer');
+
+    async function room(options: Parameters<ProjectRuntime['adopt']>[1]) {
+        const host = createTab();
+        paint(host, 'kick', [0, 4]);
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(host.runtime.doc));
+        const tab = createTab();
+        const updates: Uint8Array[] = [];
+        doc.on('update', (update: Uint8Array, origin: unknown) => {
+            if (origin !== 'peer') updates.push(update);
+        });
+        const release = tab.runtime.adopt(doc, options);
+        await Promise.resolve();
+        return { tab, doc, updates, release };
+    }
+
+    it('shows a field only when it fits, and repairs the doc with the next edit here', async () => {
+        const fits = (field: SongField, value: unknown) => field !== 'tempo' || typeof value === 'number';
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { tab, doc, updates } = await room({ fits });
+        expect(painted(tab, 'kick')).toEqual([0, 4]);
+        expect(updates).toEqual([]);
+        writeTempo(doc, 'x');
+        expect(tab.tempo.get()).toBe(120);
+        expect(warn).toHaveBeenCalledOnce();
+        // Not echoed over the peer's value either.
+        expect(doc.getMap('mixer').get('tempo')).toBe('x');
+        writeTempo(doc, 90);
+        expect(tab.tempo.get()).toBe(90);
+        writeTempo(doc, { deep: [1] });
+        gesture(tab, () => tab.tempo.set(95));
+        expect(doc.getMap('mixer').get('tempo')).toBe(95);
+        warn.mockRestore();
+    });
+
+    it('a store that throws on a value does not stop the rest of the update', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { tab, doc } = await room({ fits: () => true });
+        const broken = tab.tempo.binding.apply.bind(tab.tempo.binding);
+        tab.tempo.binding.apply = (values) => {
+            if (values.tempo === 13) throw new Error('unlucky');
+            broken(values);
+        };
+        expect(() => doc.transact(() => {
+            doc.getMap('mixer').set('tempo', 13);
+            const arrangement = doc.getMap('arrangement').get('arrangement') as Y.Map<unknown>;
+            arrangement.set('lengthSteps', 128);
+        }, 'peer')).not.toThrow();
+        expect(tab.arrangement.get().lengthSteps).toBe(128);
+        expect(warn).toHaveBeenCalledOnce();
+        warn.mockRestore();
+    });
+
+    it('a viewer follows the doc and never writes into it', async () => {
+        const onRefused = vi.fn();
+        const { tab, doc, updates, release } = await room({ fits: () => true, readOnly: { onRefused } });
+        expect(painted(tab, 'kick')).toEqual([0, 4]);
+        paint(tab, 'kick', [1, 2, 3]);
+        tab.tempo.set(200);
+        expect(painted(tab, 'kick')).toEqual([0, 1, 2, 3, 4]);
+        await Promise.resolve();
+        expect(painted(tab, 'kick')).toEqual([0, 4]);
+        expect(tab.tempo.get()).toBe(120);
+        expect(onRefused).toHaveBeenCalledOnce();
+        tab.runtime.edit('agent', () => tab.tempo.set(70));
+        tab.runtime.edit('load', () => tab.tempo.set(71));
+        await Promise.resolve();
+        expect(tab.tempo.get()).toBe(120);
+        expect(updates).toEqual([]);
+        expect(tab.runtime.history.getSnapshot().entries).toEqual([]);
+
+        writeTempo(doc, 99);
+        expect(tab.tempo.get()).toBe(99);
+        // What the transport sets while playing stays.
+        tab.runtime.edit('playback', () => tab.params.set({ synthA: { filterCutoff: 0.9, resonance: 0 } }));
+        await Promise.resolve();
+        expect(tab.params.get().synthA.filterCutoff).toBe(0.9);
+
+        release();
+        tab.tempo.set(150);
+        await Promise.resolve();
+        expect(tab.tempo.get()).toBe(150);
+        expect(tab.runtime.readField('tempo')).toBe(150);
+        expect(updates).toEqual([]);
     });
 });
