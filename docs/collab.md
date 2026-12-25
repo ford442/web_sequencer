@@ -232,6 +232,131 @@ Not yet: names or avatars, a peer list, cursors on knobs, clips or the song view
 provider. A step a peer points at that is not on screen (another view) shows nothing; a grid that
 remounts shows a peer's cursor again when that peer next moves.
 
+## Threat model: rooms between machines
+
+This section was written before the `webrtc` provider and is what its code is checked against. The
+transport decision is [ADR 0002](adr/0002-collab-transport.md).
+
+### What is protected, and from whom
+
+| Asset | Must hold |
+|-------|-----------|
+| The song | Only people with the room link can read it. Only people with the **editor** link can change it. |
+| The app | Nothing a peer sends can crash it, hang it, or corrupt the document it holds. |
+| The person's own project | Joining a room never overwrites the song they had, and never sends it to the room. |
+| Undo | A peer cannot add to, or remove from, this tab's undo history. |
+
+| Who | Can do | Trust |
+|-----|--------|-------|
+| **Signalling server** (and anyone on the path to it) | Drop, delay, reorder, replay and misroute messages; see IP addresses, the room id, timing and sizes | None. It must never see song content, names, SDP or ICE in clear |
+| **STUN / TURN server** | See the address of whoever joins; TURN also carries encrypted packets | None |
+| **Someone without the link** who knows or guesses a room id | Connect to the signalling server and join that room id | None. Must get no further than a failed handshake |
+| **Viewer** (has the view-only link) | Read the song and see everyone's presence; send anything at all | Must not be able to change the song |
+| **Editor** (has the editor link) | Change the whole song, like anyone at the keyboard | Trusted with the song, **not** with the app: bad data is still refused |
+
+Out of scope: a compromised browser or extension, somebody reading the screen, traffic analysis, and
+taking back access from one person (make a new room instead).
+
+### Who can join: the room secret
+
+Sharing a song makes three random values in the browser: a 32-byte **view secret**, and an Ed25519
+signing key and its public key. They travel only in the link's fragment, which browsers do not send
+to servers or put in `Referer`:
+
+```
+…/?collab=webrtc#room=e.<view secret ‖ public key ‖ signing key>     editor link
+…/?collab=webrtc#room=v.<view secret ‖ public key>                   view-only link
+```
+
+Everything else is HKDF-SHA-256 of the view secret, with the public key as salt and one label per
+use (so a link with a swapped public key is simply a different room):
+
+| Label | Gives | Seen by |
+|-------|-------|---------|
+| `room-id` | 128-bit room id | the signalling server |
+| `signal` | AES-256-GCM key for SDP and ICE | room members |
+| `hello` | AES-256-GCM key for the first message on a data channel | room members |
+| `session` | the input for each connection's own keys | room members |
+
+The view-only link cannot be turned into the editor link: the signing key is not derived from
+anything a viewer has.
+
+**The link is the key.** Whoever gets it is in: it stays in the browser history and in whatever chat
+it was pasted into. There is no list of accounts to check against. The panel says so where the link
+is copied.
+
+### The handshake on a data channel
+
+DTLS already encrypts the channel. The handshake adds what DTLS does not know: that the other end
+has the room secret, that it is the end we negotiated with, and whether it may edit.
+
+1. Each side sends `HELLO` (random 32-byte nonce, doc client id, role) sealed with the `hello` key.
+2. Both compute a transcript hash over the room id, both DTLS certificate fingerprints, and both
+   HELLOs. HKDF of the `session` secret with that hash as salt gives one AES-256-GCM key per
+   direction.
+3. Every later frame is sealed with that key and a counter as IV. A frame that is replayed,
+   reordered, dropped or altered does not decrypt, and the connection ends.
+4. The first sealed frame is `AUTH`: an editor signs the transcript with the room's signing key. No
+   valid signature means viewer, whatever HELLO claimed.
+
+The signature covers both certificates, so a viewer sitting between two editors cannot pass one's
+signature to the other.
+
+### What a malicious peer can send, and what happens
+
+A **violation** closes the connection, blocks that peer for as long as this tab is in the room, and
+shows the reason in the panel. Honest senders pace themselves below the same limits, so they never
+hit them.
+
+| Attack | Defence | Limit |
+|--------|---------|-------|
+| Join without the secret | HELLO does not decrypt → closed | 15 s to finish the handshake |
+| Oversized message | Refused at the first fragment, before anything is buffered | frame 16 KiB; message 8 MiB |
+| Flood of messages or bytes | Token bucket per peer, counted before decryption | 200 frames/s (burst 2,000); 1 MiB/s (burst 24 MiB) |
+| Presence spam | Own bucket; the UI redraws at most once a frame | 30/s (burst 60); 1 KiB each |
+| Oversized or malformed presence | Fixed fields, checked one by one, unknown ones dropped (the `local.ts` bounds) | row 64, control 128, name 32 characters; step 0–4095 |
+| Presence in someone else's name | A peer has one presence, tied to its connection | — |
+| Asking for the whole song again and again (each answer costs us the upload) | Own bucket | 1 every 5 s (burst 4) |
+| A full state nobody asked for | Refused: a state is only accepted as the answer to an open request | — |
+| Bytes that are not a Yjs update | `Y.decodeUpdate` throws → violation | — |
+| An update that decodes but breaks Yjs when applied | Applied to a **quarantine copy** of the document first. If that throws, the copy is thrown away and the real document never sees the update | — |
+| Edits signed with *our* Yjs client id | Refused when they go past what we have written ourselves | — |
+| Updates that wait for others that never come (Yjs keeps them) | Capped | 8 MiB waiting |
+| Growing the document without end | Capped | 32 MiB document |
+| An edit from a viewer | Role is per connection, proven by signature → violation | — |
+| Well-formed edits with the wrong shapes (`tempo: "x"`, a pattern that is a string) | Each field is checked before it reaches a store; one that does not fit is not shown, and the document keeps it until someone edits that field | tempo 30–300, meter and step count as the app allows |
+| Reading slowly, so our send queue grows | Connection closed | 16 MiB queued |
+| Joining many times | New connections have a bucket, and there is a room size | 8 people; 1 connection every 6 s (burst 16) |
+| Lying about its clock, to start us at a silly time | A start further away than 5 s, or in the past, is moved to the next bar from now | ± 5 s |
+
+Why the quarantine copy: of 200,000 randomly damaged updates, about 34,000 still passed
+`Y.decodeUpdate`, 480 of those threw in the middle of `Y.applyUpdate`, and 4 left the document
+unusable afterwards. With the copy in front, 176,000 more did neither to the real document.
+
+What an **editor** can still do, by design: delete or replace the song, fill it with 32 MiB of
+valid nonsense, and write edits that carry another person's Yjs client id (Yjs edits are not signed
+one by one; "who did this" is a hint, not proof). The answers are undo, the copy each person had
+before joining, and a new room.
+
+### What the signalling server can see and do
+
+It sees sockets (so IP addresses), the room id, which socket sends how many bytes to which, and
+when. It does not see the view secret, the document, names, SDP or ICE candidates: `data` is
+AES-GCM ciphertext bound to the room and to the sending and receiving peer ids, so a message moved
+to another room or receiver does not open.
+
+It can refuse service, and it can put its own socket in a room; that socket fails the handshake. It
+forwards only to the one socket a message names, never broadcasts content, never logs a payload, a
+room id or an address, and has its own limits (below) so that one client cannot use it as a general
+relay or exhaust its memory.
+
+### Your IP address
+
+A direct connection shows your IP address to the other people in the room, and joining shows it to
+the signalling and STUN servers. That cannot be avoided without a TURN server. The panel says this
+**before** anything connects: opening a room link does nothing on the network until **Join** is
+pressed.
+
 ## Next
 
 - **P2** — done: store bridges, `Y.UndoManager` per editor origin, history panel, `useUndoRedo.ts`

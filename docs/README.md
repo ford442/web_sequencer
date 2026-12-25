@@ -23,6 +23,7 @@ For a quick-start overview see the root [README.md](../README.md).
 | [note-fx.md](note-fx.md) | Note FX chain (arp / ratchet / chord / euclid / humanize): pure steps → events, identical live and offline, automation, freeze to pattern |
 | [PERFORMANCE_BUDGET.md](PERFORMANCE_BUDGET.md) | Audio-thread budget, auto-degrade order, offline 303 metrics |
 | [adr/0001-wam2-host.md](adr/0001-wam2-host.md) | WAM2 host Phase A loading/security model (SDK 0.0.12, allowlist, CSP) |
+| [adr/0002-collab-transport.md](adr/0002-collab-transport.md) | Collaboration between machines: in-repo WebRTC provider, signalling relay, STUN/TURN |
 
 ---
 
