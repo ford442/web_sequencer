@@ -3,8 +3,8 @@
  * as wide as the lanes in view and as tall as all audio lanes, drawn with the
  * piano roll's quad renderers (WebGPU, Canvas2D fallback).
  *
- * The canvas is `position: sticky`, so it stays over the visible part of the
- * lanes while the timeline scrolls under it, and the scene is drawn for the
+ * The canvases sit in a `position: sticky` box, so they stay over the visible part of
+ * the lanes while the timeline scrolls under it, and the scene is drawn for the
  * scroll offset. A canvas the width of the whole song would not fit a GPU
  * texture at any real song length.
  *
@@ -91,7 +91,7 @@ export const AudioWaveformCanvas = memo(function AudioWaveformCanvas({
         peakCache.request(new Set(clips.filter((c) => media[c.mediaId]).map((c) => c.mediaId)));
     }, [clips, media]);
 
-    const canvasStyle = { left: headerWidth, width, height };
+    const drawnBy = (on: boolean) => ({ width, height, visibility: on ? 'visible' : 'hidden' }) as const;
     return (
         <div
             aria-hidden="true"
@@ -100,8 +100,10 @@ export const AudioWaveformCanvas = memo(function AudioWaveformCanvas({
             className="absolute pointer-events-none"
             style={{ top, left: headerWidth, width: laneWidth, height }}
         >
-            <canvas ref={gpuRef} className="sticky" style={{ ...canvasStyle, display: backend === 'canvas2d' ? 'none' : 'block' }} />
-            {backend === 'canvas2d' && <canvas ref={cpuRef} className="sticky block" style={canvasStyle} />}
+            <div className="sticky" style={{ left: headerWidth, width, height }}>
+                <canvas ref={gpuRef} className="absolute inset-0" style={drawnBy(backend === 'webgpu')} />
+                <canvas ref={cpuRef} className="absolute inset-0" style={drawnBy(backend !== 'webgpu')} />
+            </div>
         </div>
     );
 });

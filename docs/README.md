@@ -43,7 +43,7 @@ For a quick-start overview see the root [README.md](../README.md).
 | [OFFLINE_303_OVERSAMPLE.md](audio-engine/OFFLINE_303_OVERSAMPLE.md) | Phase-1 offline 303 oversampling + worker pool |
 | [HIGHFID_CPU_303.md](audio-engine/HIGHFID_CPU_303.md) | Phase-2 diode-ladder highfid-cpu offline reference |
 | [GPU_HIGHFID_303.md](audio-engine/GPU_HIGHFID_303.md) | Phase-3 WGSL gpu-highfid offline authenticity tier |
-| [webgpu-session.md](audio-engine/webgpu-session.md) | Session WebGPU probe: one device, power preference, device-loss recovery, canvas helper, HUD hard-fail, WebGL viz deferred |
+| [webgpu-session.md](audio-engine/webgpu-session.md) | Session WebGPU probe: one device, power preference, device-loss recovery, canvas helper, graphics quality and pixel ratio, HUD hard-fail, WebGL viz deferred |
 | [openrb338-licensing.md](audio-engine/openrb338-licensing.md) | openrb-338 licence decision: what may and may not ship with GPL-3.0-only code, options and recommended strategy |
 | [jc303-prophecy.md](audio-engine/jc303-prophecy.md) | Current per-voice Open303/JC303 switching and Prophecy integration notes |
 | [drumkit.md](audio-engine/drumkit.md) | Analog 808/909 drum kit WASM worklet, C handles, and Web Audio fallback |

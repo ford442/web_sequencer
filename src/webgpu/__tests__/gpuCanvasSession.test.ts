@@ -105,4 +105,72 @@ describe('startGpuCanvasSession', () => {
         await vi.waitFor(() => expect(onUnavailable).toHaveBeenCalledWith('pipeline failed'));
         stop();
     });
+
+    describe('with an async create()', () => {
+        /** A session per device, each finished by hand. */
+        function pendingBuilds() {
+            const log: string[] = [];
+            const finish: Record<string, () => void> = {};
+            const create = vi.fn((device: GPUDevice) => new Promise<{ start(): void; dispose(): void }>((resolve) => {
+                finish[device.label] = () => resolve({
+                    start: () => log.push(`start ${device.label}`),
+                    dispose: () => log.push(`dispose ${device.label}`),
+                });
+            }));
+            return { log, finish, create };
+        }
+
+        it('starts the session, then reports it active, once it has compiled', async () => {
+            stubDevices([makeDevice('first')]);
+            const { log, finish, create } = pendingBuilds();
+            const stop = startGpuCanvasSession(canvas, { create, onActive: () => log.push('active') });
+            await vi.waitFor(() => expect(create).toHaveBeenCalled());
+            expect(log).toEqual([]);
+            finish.first();
+            await vi.waitFor(() => expect(log).toEqual(['start first', 'active']));
+            stop();
+            expect(log).toEqual(['start first', 'active', 'dispose first']);
+        });
+
+        it('disposes a session that finishes after its device was lost, without starting it', async () => {
+            const first = makeDevice('first');
+            stubDevices([first, makeDevice('second')]);
+            const { log, finish, create } = pendingBuilds();
+            const stop = startGpuCanvasSession(canvas, {
+                create, onActive: (device) => log.push(`active ${device.label}`), onLost: () => log.push('lost'),
+            });
+            await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+            first.lose();
+            await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+            finish.second();
+            await vi.waitFor(() => expect(log).toContain('active second'));
+            finish.first();
+            await vi.waitFor(() => expect(log).toContain('dispose first'));
+            expect(log).toEqual(['lost', 'start second', 'active second', 'dispose first']);
+            stop();
+        });
+
+        it('disposes a session that finishes after the canvas stopped', async () => {
+            stubDevices([makeDevice('first')]);
+            const { log, finish, create } = pendingBuilds();
+            const onUnavailable = vi.fn();
+            const stop = startGpuCanvasSession(canvas, { create, onUnavailable });
+            await vi.waitFor(() => expect(create).toHaveBeenCalled());
+            stop();
+            finish.first();
+            await vi.waitFor(() => expect(log).toEqual(['dispose first']));
+            expect(onUnavailable).not.toHaveBeenCalled();
+        });
+
+        it('reports a rejected compile as unavailable', async () => {
+            stubDevices([makeDevice('first')]);
+            const onUnavailable = vi.fn();
+            const stop = startGpuCanvasSession(canvas, {
+                create: () => Promise.reject(new Error('bad shader')),
+                onUnavailable,
+            });
+            await vi.waitFor(() => expect(onUnavailable).toHaveBeenCalledWith('bad shader'));
+            stop();
+        });
+    });
 });

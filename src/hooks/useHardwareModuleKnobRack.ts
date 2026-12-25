@@ -9,6 +9,7 @@ import {
 import { notifyDetentCross, snappedDetentIndex } from '../components/knobDetentFeedback';
 import { findHitKnobIndexFromCanvases } from '../utils/touchHitTesting';
 import { automationStore } from '../stores/automationStore';
+import { onKnobRepaint } from '../components/knobGpu/knobRepaint';
 import { smoothToward, getRecordingBufferValue } from '../utils/knobAutomationCurve';
 import type { KnobAutomationOverlayState } from '../components/knobAutomationOverlay';
 import type { AutomationTarget } from '../types';
@@ -511,13 +512,12 @@ export function useHardwareModuleKnobRack({
         }
     }, [getCanvasValueAt, renderCanvasAt, knobMaterial]);
 
-    useEffect(() => {
-        return KnobGPUContext.onStatusChange(() => {
-            for (let i = 0; i < controlsRef.current.length; i++) {
-                renderCanvasAt(i);
-            }
-        });
-    }, [renderCanvasAt]);
+    // Knobs a GPU slot drives are skipped by renderCanvasAt.
+    useEffect(() => onKnobRepaint(() => {
+        for (let i = 0; i < controlsRef.current.length; i++) {
+            renderCanvasAt(i);
+        }
+    }), [renderCanvasAt]);
 
     return {
         containerRef,

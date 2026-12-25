@@ -84,7 +84,7 @@ leaving the slack behind.
 - `vite.config.ts` pins `react`/`react-dom`/`scheduler` to their own
   `vendor-react` chunk (long-term cache stability across deploys).
 - `three`/`@react-three/*` were already isolated automatically — nothing
-  outside `Studio3D.tsx` imports `three`, and `Studio3D` is the app's one
+  outside `Studio3D.tsx` and `studio3d/` imports `three`, and `Studio3D` is the app's one
   `React.lazy()` split point.
 - `onnxruntime-web` (`src/services/Supertonic.ts`,
   `src/engines/rubberband/alignment/ctcForcedAligner.ts`) now loads via a
@@ -115,6 +115,21 @@ tail of legitimately-core modules, not one droppable outlier. Closing the
 rest of the gap needs component-level work (e.g. lazy-loading inactive
 `note-selector` effect tabs), not another import-graph fix, and was left for
 a follow-up.
+
+### Graphics cost (`?perf=gfx`)
+
+Add `?perf=gfx` to the URL to see what the canvases cost while you use the page:
+animation-frame callbacks, WebGPU submits, WebGL draw calls and frame-callback
+script time per second, and the p50 / p95 gap between animated frames. One row
+per scene (`3d`, `playing`, `curve-editor`, `idle`) and quality level.
+`__HYPHON_GFX_PERF__.report()` returns the rows, `.reset()` starts over. The probe
+(`src/perf/gfxProbe.ts`, a lazy chunk) requests no frames itself.
+
+The gap between frames cannot go below the display's refresh interval, so a fast
+GPU reads the same on `high` and `low`; the difference shows once it misses frames.
+
+What to expect: **0 submits per second** with the curve editor open and nothing
+moving (`tests/gfx-perf.spec.ts`), and 0 draws in the 3D Studio with reduced motion.
 
 ### ONNX Runtime loading
 

@@ -3,28 +3,44 @@
  * Lifecycle for one canvas drawn on the shared GPUDevice.
  *
  * A canvas consumer supplies `create(device, surface)` — build pipelines and
- * buffers, start a frame loop, return something that can `dispose()` it all.
- * This module owns the rest: probing, configuring the canvas, tearing down
- * when the device is lost, and calling `create` again with the replacement
- * device when the probe restores one. Nothing built on a lost device is ever
- * reused, and no consumer keeps a dead `GPUDevice` around.
+ * buffers, return something that can `start()` drawing and `dispose()` it all.
+ * It may be async, so pipelines compile off the main thread
+ * (`create*PipelineAsync`); the consumer keeps its fallback on screen until
+ * `onActive`. This module owns the rest: probing, configuring the canvas,
+ * tearing down when the device is lost, and calling `create` again with the
+ * replacement device when the probe restores one. Nothing built on a lost
+ * device is ever reused, and no consumer keeps a dead `GPUDevice` around.
  */
 import { onWebGpuDeviceChange, probeWebGPU, type WebGpuProbe } from '../engines/backends/webgpuProbe';
 import { configureCanvas, unconfigureCanvas, type ConfiguredCanvas } from './configureCanvas';
 
 export interface GpuCanvasSession {
+    /**
+     * Called once, just before `onActive`: draw the first frame here. A session
+     * whose device went away while it compiled is disposed without starting.
+     */
+    start?(): void;
     dispose(): void;
 }
 
 export interface GpuCanvasSessionOptions {
-    /** Build everything for `device`; called again after every device restore. */
-    create: (device: GPUDevice, surface: ConfiguredCanvas) => GpuCanvasSession | null;
+    /**
+     * Build everything for `device`; called again after every device restore.
+     * A result that arrives after the canvas stopped, or after its device was
+     * lost, is disposed and never becomes active.
+     */
+    create: (
+        device: GPUDevice,
+        surface: ConfiguredCanvas,
+    ) => GpuCanvasSession | null | Promise<GpuCanvasSession | null>;
     alphaMode?: GPUCanvasAlphaMode;
     colorSpace?: PredefinedColorSpace;
     /** WebGPU unavailable, recovery failed, or `create` threw: show the fallback. */
     onUnavailable?: (reason: string) => void;
     /** A session is running on `device` (first start or after a restore). */
     onActive?: (device: GPUDevice) => void;
+    /** The device was lost and a new one may follow: show the fallback meanwhile. */
+    onLost?: () => void;
     /** Defaults to the shared probe; injectable for tests. */
     probe?: () => Promise<WebGpuProbe>;
 }
@@ -32,17 +48,22 @@ export interface GpuCanvasSessionOptions {
 /** Start drawing `canvas` on the shared device. Returns the stop function. */
 export function startGpuCanvasSession(canvas: HTMLCanvasElement, options: GpuCanvasSessionOptions): () => void {
     let stopped = false;
-    let current: { device: GPUDevice; surface: ConfiguredCanvas; session: GpuCanvasSession } | null = null;
+    /** The live build: `session` is null while `create` is still compiling. */
+    let current: { device: GPUDevice; surface: ConfiguredCanvas; session: GpuCanvasSession | null } | null = null;
+
+    const dispose = (session: GpuCanvasSession | null) => {
+        try {
+            session?.dispose();
+        } catch (err) {
+            console.error('[webgpu] canvas session dispose threw', err);
+        }
+    };
 
     const teardown = () => {
         if (!current) return;
         const { surface, session } = current;
         current = null;
-        try {
-            session.dispose();
-        } catch (err) {
-            console.error('[webgpu] canvas session dispose threw', err);
-        }
+        dispose(session);
         unconfigureCanvas(surface);
     };
 
@@ -51,7 +72,7 @@ export function startGpuCanvasSession(canvas: HTMLCanvasElement, options: GpuCan
         options.onUnavailable?.(reason);
     };
 
-    const build = (probe: WebGpuProbe) => {
+    const build = async (probe: WebGpuProbe) => {
         if (stopped) return;
         if (!probe.ok || !probe.device) {
             unavailable(probe.reason ?? 'WebGPU unavailable');
@@ -69,27 +90,36 @@ export function startGpuCanvasSession(canvas: HTMLCanvasElement, options: GpuCan
             unavailable('canvas has no webgpu context');
             return;
         }
+        const mine: NonNullable<typeof current> = { device, surface, session: null };
+        current = mine;
         try {
-            const session = options.create(device, surface);
-            if (!session) {
-                unconfigureCanvas(surface);
-                options.onUnavailable?.('GPU session declined to start');
+            const session = await options.create(device, surface);
+            if (current !== mine) {
+                // Stopped, or the device went away, while the pipelines compiled.
+                dispose(session);
                 return;
             }
-            current = { device, surface, session };
+            if (!session) {
+                unavailable('GPU session declined to start');
+                return;
+            }
+            mine.session = session;
+            session.start?.();
             options.onActive?.(device);
         } catch (err) {
-            unconfigureCanvas(surface);
-            options.onUnavailable?.(err instanceof Error ? err.message : String(err));
+            // A build that was already replaced has nothing to report.
+            if (current === mine) unavailable(err instanceof Error ? err.message : String(err));
         }
     };
 
     const unsubscribe = onWebGpuDeviceChange((change) => {
         if (stopped) return;
         if (change.type === 'lost') {
-            if (current?.device === change.device) teardown();
+            if (current?.device !== change.device) return;
+            teardown();
+            options.onLost?.();
         } else if (change.type === 'restored') {
-            build(change.probe);
+            void build(change.probe);
         } else {
             unavailable(change.probe.reason ?? 'WebGPU unavailable');
         }

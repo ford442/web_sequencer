@@ -16,10 +16,11 @@ import { KNOB_MATERIAL, type KnobMaterial } from './knobMaterial';
 import { getPrefersReducedMotion, shouldAnimateKnob } from './knobMotion';
 import { engineDegradationStore } from '../stores/engineDegradationStore';
 import { onWebGpuDeviceChange, probeWebGPU, type WebGpuDeviceChange } from '../engines/backends/webgpuProbe';
-import { configureCanvas, preferredCanvasFormat, unconfigureCanvas } from '../webgpu/configureCanvas';
+import { preferredCanvasFormat, type ConfiguredCanvas } from '../webgpu/configureCanvas';
 import { reportKnobFallback, resolveKnobFallback, type KnobGpuStatus } from './knobGpu/knobFallback';
 import { drawKnobFrame, type KnobSlot } from './knobGpu/knobFrame';
 import { KnobPipelineCache } from './knobGpu/knobPipelines';
+import { createKnobSurface, releaseKnobSurface } from './knobGpu/knobSurface';
 import { watchKnobEnvironment } from './knobGpu/knobEnvironment';
 
 export { buildKnobShaderCode } from './knobGpu/knobShader';
@@ -264,16 +265,17 @@ class KnobGPUContextClass {
         this.bumpSnapshot();
 
         // ensureInit/doInit and attachSlot catch internally and report degradation.
-        void this.ensureInit().then((success) => {
+        void this.ensureInit().then(async (success) => {
             if (!this.pendingIds.has(id) && !this.registrations.has(id)) return;
             this.pendingIds.delete(id);
 
             if (!success || !this.device || !this.pipelines) {
-                this.setStatus('degraded');
+                // Recovering: the device was lost while it compiled, and its replacement attaches every knob.
+                if (this.status !== 'recovering') this.setStatus('degraded');
                 return;
             }
 
-            if (this.attachSlot(id, canvas, getValue, material)) {
+            if (await this.attachSlot(id)) {
                 this.setStatus('active');
                 resolveKnobFallback();
                 this.consecutiveRenderFailures = 0;
@@ -307,42 +309,44 @@ class KnobGPUContextClass {
         slot.inViewport = true;
     }
 
-    private attachSlot(
-        id: number,
-        canvas: HTMLCanvasElement,
-        getValue: () => number,
-        material: KnobMaterial = KNOB_MATERIAL,
-    ): boolean {
-        if (!this.device || !this.pipelines) return false;
+    /**
+     * Give knob `id` a GPU canvas once its material's pipeline has compiled;
+     * until then it stays on Canvas2D. False when it could not attach (the
+     * status says so) or when the knob or the device went away meanwhile.
+     */
+    private async attachSlot(id: number): Promise<boolean> {
+        const { device, pipelines } = this;
+        const reg = this.registrations.get(id);
+        if (!device || !pipelines || !reg) return false;
+        let surface: ConfiguredCanvas | null = null;
         try {
-            const pipeline = this.pipelines.get(material);
-            const surface = configureCanvas(canvas, {
-                device: this.device,
-                format: this.pipelines.format,
-                alphaMode: 'premultiplied',
-            });
-            if (!surface) return false;
+            const pipeline = await pipelines.load(reg.material);
+            if (this.pipelines !== pipelines || this.registrations.get(id) !== reg) return false;
+            if (this.slots.has(id)) return true;
 
-            const uniformBuffer = this.device.createBuffer({
+            surface = createKnobSurface(reg.canvas, device, pipelines.format);
+            if (!surface) throw new Error('canvas has no webgpu context');
+
+            const uniformBuffer = device.createBuffer({
                 size: 32,
                 usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
             });
 
-            const bindGroup = this.device.createBindGroup({
+            const bindGroup = device.createBindGroup({
                 layout: pipeline.getBindGroupLayout(0),
                 entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
             });
 
-            const reg = this.registrations.get(id);
             const slot: KnobSlot = {
-                canvas,
+                canvas: reg.canvas,
                 surface,
-                getValue,
+                getValue: reg.getValue,
                 uniformBuffer,
                 pipeline,
                 bindGroup,
                 dirty: true,
-                animated: reg?.animated ?? false,
+                shown: false,
+                animated: reg.animated,
                 inViewport: true,
                 observer: null,
             };
@@ -353,10 +357,21 @@ class KnobGPUContextClass {
             this.bumpSnapshot();
             return true;
         } catch (err) {
+            if (surface) releaseKnobSurface(reg.canvas, surface);
+            if (this.pipelines !== pipelines) return false;
             const reason = err instanceof Error ? err.message : String(err);
+            this.setStatus('degraded');
             reportKnobFallback(`slot attach failed: ${reason}`);
             return false;
         }
+    }
+
+    /** Free what a slot holds and hand its knob back to Canvas2D. */
+    private releaseSlot(slot: KnobSlot): void {
+        slot.observer?.disconnect();
+        slot.observer = null;
+        slot.uniformBuffer?.destroy?.();
+        releaseKnobSurface(slot.canvas, slot.surface);
     }
 
     unregister(handle: SlotHandle | null): void {
@@ -368,11 +383,7 @@ class KnobGPUContextClass {
 
         const slot = this.slots.get(handle.id);
         if (slot) {
-            slot.observer?.disconnect();
-            slot.observer = null;
-            if (slot.uniformBuffer && typeof slot.uniformBuffer.destroy === 'function') {
-                slot.uniformBuffer.destroy();
-            }
+            this.releaseSlot(slot);
             this.slots.delete(handle.id);
         }
 
@@ -470,12 +481,9 @@ class KnobGPUContextClass {
             return false;
         }
 
-        let attached = 0;
-        for (const [id, reg] of this.registrations) {
-            if (this.attachSlot(id, reg.canvas, reg.getValue, reg.material)) attached++;
-        }
+        const attached = await Promise.all([...this.registrations.keys()].map((id) => this.attachSlot(id)));
 
-        if (attached > 0) {
+        if (attached.includes(true)) {
             this.setStatus('active');
             resolveKnobFallback();
             // consecutiveRecoveries resets on the first clean frame, not here: a
@@ -493,9 +501,7 @@ class KnobGPUContextClass {
     private teardownDevice(): void {
         for (const slot of this.slots.values()) {
             try {
-                slot.observer?.disconnect();
-                slot.uniformBuffer?.destroy?.();
-                unconfigureCanvas(slot.surface);
+                this.releaseSlot(slot);
             } catch { /* noop */ }
         }
         this.slots.clear();
@@ -509,6 +515,8 @@ class KnobGPUContextClass {
         if (this.recoverScheduled) return;
         this.recoverScheduled = true;
         this.consecutiveRecoveries++;
+        // Off the GPU before the status changes: that is what makes the knobs repaint on Canvas2D.
+        this.teardownDevice();
         this.setStatus('degraded');
         reportKnobFallback(reason);
         // Render failures on a device the probe still considers live. After
@@ -526,7 +534,8 @@ class KnobGPUContextClass {
     }
 
     private async ensureInit(): Promise<boolean> {
-        if (this.device) return true;
+        // Not `device`: that is set while the pipelines still compile.
+        if (this.pipelines) return true;
         if (this.initPromise) return this.initPromise;
 
         this.initPromise = this.doInit();
@@ -544,7 +553,9 @@ class KnobGPUContextClass {
             this.device = probe.device;
             // Compile the default material now, so a shader failure degrades here rather than per slot.
             const pipelines = new KnobPipelineCache(probe.device, preferredCanvasFormat());
-            pipelines.get(KNOB_MATERIAL);
+            await pipelines.load(KNOB_MATERIAL);
+            // Lost while it compiled: the restored device starts its own init.
+            if (this.device !== probe.device) return false;
             this.pipelines = pipelines;
 
             return true;

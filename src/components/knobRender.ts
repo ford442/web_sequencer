@@ -12,6 +12,7 @@ import {
 import type { KnobMaterial } from './knobMaterial';
 import { drawKnobAutomationOverlay, type KnobAutomationOverlayState } from './knobAutomationOverlay';
 import { buildKnobCapLayers } from './knobCapRender';
+import { canvasPixelRatio } from '../webgpu/devicePixelRatio';
 
 export {
     getPrefersReducedMotion,
@@ -372,6 +373,11 @@ function getCapStaticLayer(
     return layer;
 }
 
+/** Forget the pre-drawn cap layers: a GPU process crash empties them like any other canvas. */
+export function dropKnobLayerCache(): void {
+    capStaticCache.clear();
+}
+
 /** Render a holographic knob face on a canvas (2D fallback when WebGPU is unavailable).
  * Canvas2D has no time-based decoration — it is inherently the static-frame path
  * shared with prefers-reduced-motion / idle GPU knobs (locked time uniform).
@@ -384,7 +390,7 @@ export function renderKnob2D(
 ): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = canvasPixelRatio();
     const rect = canvas.getBoundingClientRect();
     const targetW = Math.max(1, Math.floor(rect.width * dpr));
     const targetH = Math.max(1, Math.floor(rect.height * dpr));

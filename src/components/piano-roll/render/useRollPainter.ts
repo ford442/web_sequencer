@@ -8,8 +8,9 @@
  * a React component and an idle roll submits nothing.
  *
  * Backend: WebGPU through `startGpuCanvasSession` (a lost device is rebuilt
- * on the restored one), Canvas2D on a second canvas when the probe fails
- * (`useQuadCanvas`, shared with the arrangement's waveforms).
+ * on the restored one), Canvas2D on a second canvas until that is ready and
+ * when the probe fails (`useQuadCanvas`, shared with the arrangement's
+ * waveforms).
  */
 import { useMemo, type RefObject } from 'react';
 import type { TrackKey } from '@/types';

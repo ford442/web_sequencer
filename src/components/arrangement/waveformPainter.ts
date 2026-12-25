@@ -39,6 +39,10 @@ export class WaveformPainter implements QuadPainter {
         this.dirty = true;
     }
 
+    invalidate(): void {
+        this.dirty = true;
+    }
+
     setView(width: number, height: number, scrollLeft: number): void {
         const v = this.view;
         if (v.width === width && v.height === height && v.scrollLeft === scrollLeft) return;

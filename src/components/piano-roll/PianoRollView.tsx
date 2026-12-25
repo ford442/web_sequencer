@@ -376,8 +376,8 @@ export const PianoRollView = memo((props: PianoRollViewProps) => {
             <div ref={scrollerRef} className="relative flex-1 min-h-0 overflow-auto" onScroll={syncScroll}>
                 <div style={{ width: size.width, height: size.height }}>
                     <div ref={stickyRef} className="sticky top-0 left-0 overflow-hidden">
-                        <canvas ref={gpuCanvasRef} aria-hidden="true" className="absolute inset-0 w-full h-full" style={{ display: backend === 'canvas2d' ? 'none' : 'block' }} />
-                        <canvas ref={canvas2dRef} aria-hidden="true" className="absolute inset-0 w-full h-full" style={{ display: backend === 'canvas2d' ? 'block' : 'none' }} />
+                        <canvas ref={gpuCanvasRef} aria-hidden="true" className="absolute inset-0 w-full h-full" style={{ visibility: backend === 'webgpu' ? 'visible' : 'hidden' }} />
+                        <canvas ref={canvas2dRef} aria-hidden="true" className="absolute inset-0 w-full h-full" style={{ visibility: backend === 'webgpu' ? 'hidden' : 'visible' }} />
                         <div aria-hidden="true" className="absolute left-0 top-0 overflow-hidden pointer-events-none" style={{ width: DEFAULT_LAYOUT.keysWidth, height: `calc(100% - ${DEFAULT_LAYOUT.laneHeight}px)` }}>
                             <div ref={labelsRef}>
                                 {KEY_LABEL_PITCHES.map((pitch) => (

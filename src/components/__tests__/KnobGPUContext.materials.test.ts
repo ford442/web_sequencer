@@ -7,7 +7,7 @@ import { resetWebGpuProbe } from '../../engines/backends/webgpuProbe';
 /** Per-material pipelines (#1581): chassis knobs share one extra pipeline; default knobs are untouched. */
 describe('KnobGPUContext per-material pipelines', () => {
     let createShaderModule: ReturnType<typeof vi.fn>;
-    let createRenderPipeline: ReturnType<typeof vi.fn>;
+    let createRenderPipelineAsync: ReturnType<typeof vi.fn>;
     let setPipeline: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
@@ -18,7 +18,7 @@ describe('KnobGPUContext per-material pipelines', () => {
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
         vi.stubGlobal('GPUBufferUsage', { UNIFORM: 1, COPY_DST: 2 });
         createShaderModule = vi.fn((desc: { code: string }) => ({ code: desc.code }));
-        createRenderPipeline = vi.fn((desc: { vertex: { module: { code: string } } }) => ({
+        createRenderPipelineAsync = vi.fn((desc: { vertex: { module: { code: string } } }) => Promise.resolve({
             code: desc.vertex.module.code,
             getBindGroupLayout: vi.fn(),
         }));
@@ -26,7 +26,7 @@ describe('KnobGPUContext per-material pipelines', () => {
         const device = {
             lost: new Promise<GPUDeviceLostInfo>(() => undefined),
             createShaderModule,
-            createRenderPipeline,
+            createRenderPipelineAsync,
             createBuffer: vi.fn().mockReturnValue({ destroy: vi.fn() }),
             createBindGroup: vi.fn().mockReturnValue({}),
             createCommandEncoder: vi.fn().mockReturnValue({
@@ -75,7 +75,7 @@ describe('KnobGPUContext per-material pipelines', () => {
 
         await vi.waitFor(() => expect(slotPipelines()).toHaveLength(5));
 
-        expect(createRenderPipeline).toHaveBeenCalledTimes(2);
+        expect(createRenderPipelineAsync).toHaveBeenCalledTimes(2);
         const codes = createShaderModule.mock.calls.map(([desc]) => (desc as { code: string }).code);
         expect(codes.filter((c) => c.includes('Holographic Scanlines'))).toHaveLength(1);
         expect(codes.filter((c) => c.includes('Premultiplied "over"'))).toHaveLength(1);
@@ -91,6 +91,6 @@ describe('KnobGPUContext per-material pipelines', () => {
         KnobGPUContext.register(document.createElement('canvas'), () => 0.1);
         KnobGPUContext.register(document.createElement('canvas'), () => 0.9, KNOB_MATERIAL);
         await vi.waitFor(() => expect(slotPipelines()).toHaveLength(2));
-        expect(createRenderPipeline).toHaveBeenCalledTimes(1);
+        expect(createRenderPipelineAsync).toHaveBeenCalledTimes(1);
     });
 });

@@ -1,5 +1,7 @@
 import React, { useRef, useEffect, memo } from 'react';
 import type { AlignmentResult } from '../engines/rubberband/PhonemeAligner';
+import { fillWaveform } from '../audio/media/waveformColumns';
+import { startCanvasRedraw } from '../webgpu/canvasRedraw';
 
 interface WaveformDisplayProps {
     buffer: AudioBuffer | null;
@@ -12,203 +14,135 @@ interface WaveformDisplayProps {
     onLoadSample?: () => void;
 }
 
+/** Slice lines, labels and highlights, over the waveform. */
+function drawSlices(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    { phonemes }: AlignmentResult,
+    duration: number,
+    activeSlice: number,
+    focusedSlice: number,
+): void {
+    // Highlight Active Slice
+    if (activeSlice >= 0 && activeSlice < phonemes.length) {
+        const p = phonemes[activeSlice];
+        const startX = (p.start / duration) * width;
+        const endX = (p.end / duration) * width;
+
+        ctx.fillStyle = 'rgba(147, 51, 234, 0.3)'; // purple-600 with opacity
+        ctx.fillRect(startX, 0, endX - startX, height);
+
+        ctx.strokeStyle = '#d8b4fe'; // purple-300
+        ctx.lineWidth = 2;
+        ctx.strokeRect(startX, 0, endX - startX, height);
+    }
+
+    // Keyboard Focus Highlight
+    if (focusedSlice >= 0 && focusedSlice < phonemes.length) {
+        const p = phonemes[focusedSlice];
+        const startX = (p.start / duration) * width;
+        const endX = (p.end / duration) * width;
+
+        ctx.fillStyle = 'rgba(129, 140, 248, 0.2)'; // indigo-400 with opacity
+        ctx.fillRect(startX, 0, endX - startX, height);
+
+        ctx.strokeStyle = '#818cf8'; // indigo-400
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(startX, 2, endX - startX, height - 4);
+        ctx.setLineDash([]);
+    }
+
+    // Draw Lines & Text
+    ctx.textAlign = 'left';
+    ctx.font = '9px monospace';
+
+    phonemes.forEach((p, idx) => {
+        const x = (p.start / duration) * width;
+
+        // Line
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        ctx.lineWidth = 1;
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+
+        // Label (only if wide enough)
+        const endX = (p.end / duration) * width;
+        if (endX - x > 10) {
+            ctx.fillStyle = idx === activeSlice ? '#fff' : 'rgba(255,255,255,0.5)';
+            ctx.fillText(p.phoneme, x + 2, height - 2);
+        }
+    });
+}
+
 export const WaveformDisplay: React.FC<WaveformDisplayProps> = memo(({ buffer, alignment, sliceHighlightRef, onAlignmentChange, onAutoSlice, autoSliceSensitivity = 50, onAutoSliceSensitivityChange, onLoadSample }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    /** Transparent layer above the waveform, so a slice highlight never redraws it. */
+    const slicesCanvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     // ⚡ Bolt: Cache DOMRect to prevent forced synchronous layout
     const cachedCanvasRectRef = useRef<DOMRect | null>(null);
-    const cachedContainerRectRef = useRef<DOMRect | null>(null);
     const activeSliceRef = useRef<number>(-1);
 
     // Custom Slicing State
-    const [dragState] = React.useState<{ index: number, isStart: boolean } | null>(null);
-    const [hoverState] = React.useState<{ index: number, isStart: boolean } | null>(null);
     const [focusedSliceIndex, setFocusedSliceIndex] = React.useState<number>(0);
     // State for drag interactions
     const isDraggingRef = useRef(false);
     const draggedMarkerIndexRef = useRef<number>(-1);
 
-    // Setup ResizeObserver to maintain cached rects
+    // Setup ResizeObserver to maintain the cached rect
     useEffect(() => {
         const canvas = canvasRef.current;
-        const container = containerRef.current;
-        if (!canvas || !container) return;
+        if (!canvas) return;
 
         cachedCanvasRectRef.current = canvas.getBoundingClientRect();
-        cachedContainerRectRef.current = container.getBoundingClientRect();
 
         const observer = new ResizeObserver(() => {
             cachedCanvasRectRef.current = canvas.getBoundingClientRect();
-            cachedContainerRectRef.current = container.getBoundingClientRect();
         });
 
         observer.observe(canvas);
-        observer.observe(container);
 
         return () => observer.disconnect();
     }, []);
 
 
     // Keep latest props in ref to access them inside the imperative callback without stale closures
-    const propsRef = useRef<{ buffer: AudioBuffer | null, alignment: AlignmentResult | null, onAlignmentChange?: (alignment: AlignmentResult) => void, focusedSliceIndex: number }>({ buffer, alignment, onAlignmentChange, focusedSliceIndex });
-    useEffect(() => { propsRef.current = { buffer, alignment, onAlignmentChange, focusedSliceIndex }; }, [buffer, alignment, onAlignmentChange, focusedSliceIndex]);
+    const propsRef = useRef<{ buffer: AudioBuffer | null, alignment: AlignmentResult | null }>({ buffer, alignment });
+    useEffect(() => { propsRef.current = { buffer, alignment }; }, [buffer, alignment]);
 
+    // The waveform: drawn again only for another sample, size or pixel ratio.
     useEffect(() => {
-        const draw = () => {
-            const canvas = canvasRef.current;
-            const container = containerRef.current;
-            if (!canvas || !container) return;
-
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return;
-
-            const { buffer, alignment, focusedSliceIndex } = propsRef.current;
-            const activeSlice = activeSliceRef.current;
-
-            // Handle High DPI
-            const dpr = window.devicePixelRatio || 1;
-            const rect = cachedContainerRectRef.current || container.getBoundingClientRect();
-
-            // Only resize if dimensions changed to avoid clearing canvas unnecessarily
-            if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
-                canvas.width = rect.width * dpr;
-                canvas.height = rect.height * dpr;
-                canvas.style.width = `${rect.width}px`;
-                canvas.style.height = `${rect.height}px`;
-            }
-
-            ctx.scale(dpr, dpr);
-            const width = rect.width;
-            const height = rect.height;
-
-            // Clear
-            ctx.clearRect(0, 0, width, height);
+        const canvas = canvasRef.current;
+        if (!canvas || !buffer) return;
+        return startCanvasRedraw(canvas, (ctx, width, height) => {
             ctx.fillStyle = '#111827'; // gray-900
             ctx.fillRect(0, 0, width, height);
+            fillWaveform(ctx, buffer, '#6b7280'); // gray-500
+        }).stop;
+    }, [buffer]);
 
-            if (!buffer) {
-                ctx.setTransform(1, 0, 0, 1, 0, 0); // Reset transform
-                return;
-            }
-
-            // Draw Waveform
-            const data = buffer.getChannelData(0);
-            const step = Math.ceil(data.length / width);
-            const amp = height / 2;
-
-            ctx.beginPath();
-            ctx.strokeStyle = '#6b7280'; // gray-500
-            ctx.lineWidth = 1;
-
-            for (let i = 0; i < width; i++) {
-                let min = 1.0;
-                let max = -1.0;
-                // Simple downsampling
-                for (let j = 0; j < step; j++) {
-                    const datum = data[i * step + j];
-                    if (datum < min) min = datum;
-                    if (datum > max) max = datum;
-                }
-                ctx.moveTo(i, amp + min * amp);
-                ctx.lineTo(i, amp + max * amp);
-            }
-            ctx.stroke();
-
-            // Draw Alignment Markers
-            if (alignment) {
-                const duration = buffer.duration;
-
-                // Highlight Active Slice
-                if (activeSlice >= 0 && activeSlice < alignment.phonemes.length) {
-                    const p = alignment.phonemes[activeSlice];
-                    const startX = (p.start / duration) * width;
-                    const endX = (p.end / duration) * width;
-
-                    ctx.fillStyle = 'rgba(147, 51, 234, 0.3)'; // purple-600 with opacity
-                    ctx.fillRect(startX, 0, endX - startX, height);
-
-                    ctx.strokeStyle = '#d8b4fe'; // purple-300
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(startX, 0, endX - startX, height);
-                }
-
-                // Keyboard Focus Highlight
-                if (document.activeElement === container && focusedSliceIndex >= 0 && focusedSliceIndex < alignment.phonemes.length) {
-                    const p = alignment.phonemes[focusedSliceIndex];
-                    const startX = (p.start / duration) * width;
-                    const endX = (p.end / duration) * width;
-
-                    ctx.fillStyle = 'rgba(129, 140, 248, 0.2)'; // indigo-400 with opacity
-                    ctx.fillRect(startX, 0, endX - startX, height);
-
-                    ctx.strokeStyle = '#818cf8'; // indigo-400
-                    ctx.lineWidth = 2;
-                    ctx.setLineDash([4, 4]);
-                    ctx.strokeRect(startX, 2, endX - startX, height - 4);
-                    ctx.setLineDash([]);
-                }
-
-                // Draw Lines & Text
-                ctx.textAlign = 'left';
-                ctx.font = '9px monospace';
-                ctx.fillStyle = '#9ca3af'; // gray-400
-
-                alignment.phonemes.forEach((p, idx) => {
-                    const x = (p.start / duration) * width;
-
-                    // Line
-                    ctx.beginPath();
-                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-                    ctx.lineWidth = 1;
-                    ctx.moveTo(x, 0);
-                    ctx.lineTo(x, height);
-                    ctx.stroke();
-
-                    // Label (only if wide enough)
-                    const endX = (p.end / duration) * width;
-                    if (endX - x > 10) {
-                        ctx.fillStyle = idx === activeSlice ? '#fff' : 'rgba(255,255,255,0.5)';
-                        ctx.fillText(p.phoneme, x + 2, height - 2);
-                    }
-                });
-            }
-
-            // Draw hover state if present (and we have an alignment to show)
-            if (alignment && hoverState && !dragState) {
-                const duration = buffer.duration;
-                const p = alignment.phonemes[hoverState.index];
-                const time = hoverState.isStart ? p.start : p.end;
-                const x = (time / duration) * width;
-
-                ctx.beginPath();
-                ctx.strokeStyle = '#22d3ee'; // cyan-400
-                ctx.lineWidth = 2;
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x, height);
-                ctx.stroke();
-            }
-
-            // Reset transform for next frame
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-        };
+    // The slices over it: drawn again whenever they, or which one plays or has focus, change.
+    useEffect(() => {
+        const canvas = slicesCanvasRef.current;
+        const redraw = canvas && buffer ? startCanvasRedraw(canvas, (ctx, width, height) => {
+            if (!alignment) return;
+            const focused = document.activeElement === containerRef.current ? focusedSliceIndex : -1;
+            drawSlices(ctx, width, height, alignment, buffer.duration, activeSliceRef.current, focused);
+        }) : null;
 
         // Assign imperative handle
         sliceHighlightRef.current = (slice: number) => {
-             // Only redraw if slice changed
-             if (activeSliceRef.current !== slice) {
-                 activeSliceRef.current = slice;
-                 requestAnimationFrame(draw);
-             }
+            // Only redraw if slice changed
+            if (activeSliceRef.current === slice) return;
+            activeSliceRef.current = slice;
+            redraw?.request();
         };
-
-        // Initial draw (and whenever props change)
-        requestAnimationFrame(draw);
-
-        // Handle resize
-        const handleResize = () => requestAnimationFrame(draw);
-        window.addEventListener('resize', handleResize);
-        return () => window.removeEventListener('resize', handleResize);
-    }, [buffer, alignment, sliceHighlightRef, hoverState, dragState, focusedSliceIndex]);
+        return () => redraw?.stop();
+    }, [buffer, alignment, sliceHighlightRef, focusedSliceIndex]);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (!buffer || !alignment || !onAlignmentChange) return;
@@ -510,6 +444,7 @@ return (
                 aria-description="Use Left/Right arrows to move slices, Ctrl+Left/Right to select slice, Space/Enter to split slice, Delete to remove."
             >
                 <canvas ref={canvasRef} className="w-full h-full block" role="img" aria-label="Waveform display" />
+                <canvas ref={slicesCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true" />
             </div>
         )}
         {/* Auto-Slice Overlay Button */}

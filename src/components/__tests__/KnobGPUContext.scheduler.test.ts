@@ -11,7 +11,7 @@ describe('KnobGPUContext idle-static scheduler', () => {
     let mockDevice: {
         lost: Promise<GPUDeviceLostInfo>;
         createShaderModule: ReturnType<typeof vi.fn>;
-        createRenderPipeline: ReturnType<typeof vi.fn>;
+        createRenderPipelineAsync: ReturnType<typeof vi.fn>;
         createBuffer: ReturnType<typeof vi.fn>;
         createBindGroup: ReturnType<typeof vi.fn>;
         createCommandEncoder: ReturnType<typeof vi.fn>;
@@ -46,7 +46,7 @@ describe('KnobGPUContext idle-static scheduler', () => {
                 lostResolve = resolve;
             }),
             createShaderModule: vi.fn(),
-            createRenderPipeline: vi.fn().mockReturnValue({
+            createRenderPipelineAsync: vi.fn().mockResolvedValue({
                 getBindGroupLayout: vi.fn(),
             }),
             createBuffer: vi.fn().mockReturnValue({ destroy: vi.fn() }),
@@ -242,7 +242,7 @@ describe('KnobGPUContext idle-static scheduler', () => {
         expect(ctx.device).toBe(mockDevice);
         expect(ctx.slots.size).toBe(2);
         // Pipelines and uniform buffers were rebuilt on the new device.
-        expect(mockDevice.createRenderPipeline).toHaveBeenCalled();
+        expect(mockDevice.createRenderPipelineAsync).toHaveBeenCalled();
         expect(mockDevice.createBuffer).toHaveBeenCalledTimes(2);
     });
 

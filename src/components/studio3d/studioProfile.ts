@@ -1,0 +1,66 @@
+/**
+ * What the 3D Studio draws at each graphics quality, and how `auto` finds the
+ * resolution a machine can hold. Pure, so both are tested without a GPU.
+ */
+import type { GraphicsQuality } from '../../webgpu/graphicsQuality';
+
+export interface StudioProfile {
+    /** Render resolution, in canvas pixels per CSS pixel. `auto` moves between the two. */
+    minDpr: number;
+    maxDpr: number;
+    /** Real shadows from the key light; the soft ones under the panels are always there. */
+    shadows: boolean;
+    /** Texture size of the soft shadows, which are drawn once and kept. */
+    contactShadowSize: number;
+    stars: number;
+}
+
+/** Past 2 canvas pixels per CSS pixel the scene looks the same and costs more. */
+const MAX_DPR = 2;
+const MIN_AUTO_DPR = 0.75;
+export const DPR_STEP = 0.25;
+
+export function studioProfile(quality: GraphicsQuality, deviceRatio: number): StudioProfile {
+    const full = Math.min(deviceRatio, MAX_DPR);
+    switch (quality) {
+        case 'high':
+            return { minDpr: full, maxDpr: full, shadows: true, contactShadowSize: 512, stars: 5000 };
+        case 'low': {
+            const dpr = Math.min(deviceRatio, 1);
+            return { minDpr: dpr, maxDpr: dpr, shadows: false, contactShadowSize: 256, stars: 1500 };
+        }
+        case 'auto':
+            return { minDpr: Math.min(MIN_AUTO_DPR, full), maxDpr: full, shadows: false, contactShadowSize: 512, stars: 3000 };
+    }
+}
+
+/** Where `auto` stands. `ceiling` is the highest resolution not yet found too slow. */
+export interface AdaptiveDpr {
+    dpr: number;
+    ceiling: number;
+    /** The last change was a step up, so a slowdown now is that step's doing. */
+    raised: boolean;
+}
+
+/** Start in the middle of the range, rounded up to a step. */
+export function startDpr({ minDpr, maxDpr }: StudioProfile): AdaptiveDpr {
+    const middle = Math.ceil((minDpr + maxDpr) / 2 / DPR_STEP) * DPR_STEP;
+    return { dpr: Math.min(maxDpr, middle), ceiling: maxDpr, raised: false };
+}
+
+/** Frames keep up: one step sharper, unless that was already too slow. */
+export function raiseDpr(state: AdaptiveDpr): AdaptiveDpr {
+    const dpr = Math.min(state.ceiling, state.dpr + DPR_STEP);
+    return dpr === state.dpr ? state : { ...state, dpr, raised: true };
+}
+
+/**
+ * Frames are late: one step coarser. When the step up just before caused it,
+ * that resolution is not tried again, so the picture settles instead of
+ * going back and forth.
+ */
+export function lowerDpr(state: AdaptiveDpr, { minDpr }: StudioProfile): AdaptiveDpr {
+    const dpr = Math.max(minDpr, state.dpr - DPR_STEP);
+    if (dpr === state.dpr) return state;
+    return { dpr, ceiling: state.raised ? dpr : state.ceiling, raised: false };
+}
