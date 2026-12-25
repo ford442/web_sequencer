@@ -31,6 +31,12 @@ import {
   parseGpuPowerPreference,
   setStoredGpuPowerPreference,
 } from '../webgpu/powerPreference';
+import {
+  GRAPHICS_QUALITIES,
+  getGraphicsQuality,
+  parseGraphicsQuality,
+  setGraphicsQuality,
+} from '../webgpu/graphicsQuality';
 import { transportSyncStore, syncStateLabel } from '../stores/transportSyncStore';
 import { getWamHost } from '../audio/wam/WamHost';
 
@@ -173,6 +179,13 @@ if (typeof window !== 'undefined' && !document.getElementById(CONTAINER_ID)) {
     const gpuPowerApply = activeGpuPower != null && activeGpuPower !== storedGpuPower
       ? `<button type="button" id="hud-gpu-apply" aria-label="Apply GPU power preference and restart the GPU device" style="margin-top:4px" ${gpuRestartPending ? 'disabled' : ''}>Apply (restart GPU device)</button>`
       : '';
+    // Graphics quality (#1795): every canvas redraws at once, nothing to apply.
+    const graphicsQuality = getGraphicsQuality();
+    const graphicsQualityButtons = GRAPHICS_QUALITIES.map((quality) => {
+      const active = quality === graphicsQuality;
+      const style = active ? 'background:#0ea5e9;border-color:#0ea5e9;' : '';
+      return `<button type="button" aria-label="${quality} graphics quality" aria-pressed="${active}" class="hud-gfx-quality-btn" data-gfx-quality="${quality}" style="${style}">${quality}</button>`;
+    }).join('');
     const latencySection = `<div class="subheader">Latency mode</div>
       <div class="row" style="gap:4px">${modeButtons}</div>
       <div class="subheader">Sample rate</div>
@@ -181,7 +194,9 @@ if (typeof window !== 'undefined' && !document.getElementById(CONTAINER_ID)) {
       <div class="row" style="gap:4px">${renderSizeButtons}</div>` : ''}${reinitError ? `
       <div style="font-size:10px;color:#f87171">${reinitError.replace(/</g, '&lt;')}</div>` : ''}${restartNote}
       <div class="subheader">GPU power</div>
-      <div class="row" style="gap:4px">${gpuPowerButtons}</div>${gpuPowerApply}`;
+      <div class="row" style="gap:4px">${gpuPowerButtons}</div>${gpuPowerApply}
+      <div class="subheader">Graphics quality</div>
+      <div class="row" style="gap:4px">${graphicsQualityButtons}</div>`;
 
     const sinkSection = supportsSetSinkId()
       ? `<div class="subheader">Audio output</div>
@@ -435,6 +450,12 @@ if (typeof window !== 'undefined' && !document.getElementById(CONTAINER_ID)) {
       const pref = parseGpuPowerPreference(target.getAttribute('data-gpu-power'));
       if (pref) {
         setStoredGpuPowerPreference(pref);
+        render();
+      }
+    } else if (target.classList.contains('hud-gfx-quality-btn')) {
+      const quality = parseGraphicsQuality(target.getAttribute('data-gfx-quality'));
+      if (quality) {
+        setGraphicsQuality(quality);
         render();
       }
     } else if (target.id === 'hud-gpu-apply') {

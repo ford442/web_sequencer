@@ -7,7 +7,7 @@
  * differ per call site:
  *
  * - **Backing-store size.** `canvas.width/height` track the CSS box ×
- *   `devicePixelRatio`. Changing the size after `configure()` without
+ *   `canvasPixelRatio()`. Changing the size after `configure()` without
  *   reconfiguring leaves the swapchain at the old size, which Chromium
  *   composites 1:1 from the bottom-left (the knob drawn up/right of its hit
  *   box). `syncCanvasSize` resizes *and* reconfigures.
@@ -17,16 +17,15 @@
  *   the CSS/Canvas2D colours around it.
  */
 
+import { canvasPixelRatio } from './devicePixelRatio';
+
 export interface CanvasBufferSize {
     w: number;
     h: number;
 }
 
-/** Backing-store size for `canvas`: CSS box × DPR, at least 1×1. */
-export function canvasBufferSize(
-    canvas: HTMLCanvasElement,
-    dpr: number = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-): CanvasBufferSize {
+/** Backing-store size for `canvas`: CSS box × pixel ratio, at least 1×1. */
+export function canvasBufferSize(canvas: HTMLCanvasElement, dpr: number = canvasPixelRatio()): CanvasBufferSize {
     const cssW = canvas.clientWidth > 0 ? canvas.clientWidth : canvas.width;
     const cssH = canvas.clientHeight > 0 ? canvas.clientHeight : canvas.height;
     return {

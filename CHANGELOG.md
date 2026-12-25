@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Graphics: one quality setting, sharp canvases on any display, no idle GPU work (#1795)
+- **Engine HUD → Graphics quality**: `auto | high | low`, applied at once, for the 3D Studio and every 2D canvas. `auto` starts in the middle and follows the frame rate.
+- **GPU knobs run now.** They asked for a WebGPU context on a canvas that already had a 2D one, always got `null`, and stayed on Canvas2D without saying so. They draw on a canvas of their own, so on machines with WebGPU the knobs look different: lit brushed-metal caps from the shader. Without WebGPU, while shaders compile and after a lost device it is the Canvas2D knob as before.
+- **3D Studio.** The metal floor reflects a few soft boxes rendered at start (nothing downloaded), the lights are bright enough for three's physical units, panels cast real shadows on `high`, contact shadows are drawn once, and with reduced motion or in a hidden tab nothing is drawn until something changes. The chunk is 212 KB smaller (raw): only the three.js classes in use are shipped.
+- **Pixel ratio.** Knobs, LEDs, waveforms, roll and curve editor redraw at every change of display or zoom, not only the first.
+- **Curve editor** draws when a point, its size or the device changes, not 60 times a second.
+- **Waveforms** draw from a peak pyramid; the playing slice is a layer of its own, so it no longer rescans the sample.
+- **Pipelines compile asynchronously** for knobs, roll and curve editor.
+- **`?perf=gfx`** reports frame callbacks, GPU submits, WebGL draws and script time per scene (`docs/PERFORMANCE_BUDGET.md`).
+
 ### Collab: work on one song from different machines (#1785, #1597 P3 and P5 groundwork)
 - **Rooms.** With `?collab=webrtc`, **SHARE** in the header gives a link to edit and a link to view. Whoever opens one sees what joining means (the others can see your IP address) and connects only after **JOIN**. Edits go directly between the browsers over WebRTC data channels; undo stays per person; leaving brings back the song you had. Samples, recorded audio and the background image stay on their machine.
 - **Encrypted, and guarded.** The link's fragment is the key: AES-GCM for everything, with keys bound to each connection, and an Ed25519 signature that only an editor link can make. The relay sees ciphertext. What a peer sends is limited in size and rate, tried on a copy of the document first, and checked for shape before it reaches a store; a peer that breaks a rule is dropped. Threat model in `docs/collab.md`, transport decision in `docs/adr/0002-collab-transport.md`.

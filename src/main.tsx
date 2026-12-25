@@ -105,6 +105,11 @@ if (
   }
 }
 
+// ?perf=gfx: frame callbacks, GPU submits and script time per scene (docs/PERFORMANCE_BUDGET.md).
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('perf') === 'gfx') {
+  void import('./perf/gfxProbe').then((probe) => probe.startGfxProbe())
+}
+
 // Playwright E2E hooks (?e2e=1) — read-only automation store introspection.
 if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('e2e')) {
   const w = window as unknown as {

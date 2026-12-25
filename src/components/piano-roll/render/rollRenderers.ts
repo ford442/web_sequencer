@@ -7,8 +7,8 @@
  *   is one instance buffer, the playhead a second one-instance buffer, two
  *   draw calls per frame. Built by `createGpuRollRenderer` from inside a
  *   `startGpuCanvasSession`, so a lost device is replaced by a fresh pipeline.
- * - **Canvas2D** — the fallback when the probe fails: the same quads as
- *   `fillRect`s.
+ * - **Canvas2D** — until that pipeline has compiled, and when the probe
+ *   fails: the same quads as `fillRect`s.
  *
  * The arrangement's waveforms (#1629) draw on the same renderers, over the
  * lanes behind them: `transparent` clears to nothing instead of the roll's
@@ -76,8 +76,12 @@ function nextCapacity(count: number): number {
     return n;
 }
 
-/** Build the instanced-quad pipeline for `surface` on `device`. */
-export function createGpuRollRenderer(device: GPUDevice, surface: ConfiguredCanvas, options: QuadRendererOptions = {}): RollRenderer {
+/** Build the instanced-quad pipeline for `surface` on `device`, compiled off the main thread. */
+export async function createGpuRollRenderer(
+    device: GPUDevice,
+    surface: ConfiguredCanvas,
+    options: QuadRendererOptions = {},
+): Promise<RollRenderer> {
     const clearValue = options.transparent ? { r: 0, g: 0, b: 0, a: 0 } : { r: 0.02, g: 0.024, b: 0.03, a: 1 };
     const module = device.createShaderModule({ label: 'piano-roll-quads', code: ROLL_QUAD_WGSL });
     const bindGroupLayout = device.createBindGroupLayout({
@@ -96,7 +100,7 @@ export function createGpuRollRenderer(device: GPUDevice, surface: ConfiguredCanv
         color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
         alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
     };
-    const pipeline = device.createRenderPipeline({
+    const pipeline = await device.createRenderPipelineAsync({
         label: 'piano-roll-quads',
         layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] }),
         vertex: { module, entryPoint: 'vs', buffers: [instanceLayout] },
@@ -212,8 +216,7 @@ export function createCanvas2dRollRenderer(canvas: HTMLCanvasElement, options: Q
     return {
         kind: 'canvas2d',
         draw({ scene, playhead, layout }) {
-            const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-            const { w, h } = canvasBufferSize(canvas, dpr);
+            const { w, h } = canvasBufferSize(canvas);
             if (canvas.width !== w) canvas.width = w;
             if (canvas.height !== h) canvas.height = h;
             ctx.setTransform(w / Math.max(1, layout.width), 0, 0, h / Math.max(1, layout.height), 0, 0);

@@ -1,6 +1,7 @@
 /** Page events that change what the shared knob loop has to draw. */
 
 import { subscribeReducedMotion } from '../knobMotion';
+import { subscribeDevicePixelRatio } from '../../webgpu/devicePixelRatio';
 
 export interface KnobEnvironmentHandlers {
     onHidden: () => void;
@@ -16,13 +17,8 @@ export function watchKnobEnvironment({ onHidden, onVisible, onRepaint }: KnobEnv
         else onVisible();
     });
 
-    // media query for resolution changes when dragging across monitors
-    const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-    if (typeof mq.addEventListener === 'function') {
-        mq.addEventListener('change', onRepaint);
-    } else {
-        window.addEventListener('resize', onRepaint);
-    }
+    // Another monitor, page zoom, or a lower quality setting.
+    subscribeDevicePixelRatio(onRepaint);
 
     // Policy change: all knobs need a static (or newly animated) frame.
     subscribeReducedMotion(onRepaint);

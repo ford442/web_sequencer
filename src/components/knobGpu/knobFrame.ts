@@ -2,8 +2,10 @@
 
 import { getPrefersReducedMotion, resolveKnobTimeUniform } from '../knobMotion';
 import { syncCanvasSize, type ConfiguredCanvas } from '../../webgpu/configureCanvas';
+import { showKnobSurface } from './knobSurface';
 
 export interface KnobSlot {
+    /** The Canvas2D canvas React owns; hidden once the GPU one below has drawn. */
     canvas: HTMLCanvasElement;
     /** Swapchain + its configured size (shared `configureCanvas` helper). */
     surface: ConfiguredCanvas;
@@ -13,6 +15,8 @@ export interface KnobSlot {
     pipeline: GPURenderPipeline;
     bindGroup: GPUBindGroup;
     dirty: boolean;
+    /** The GPU canvas has drawn and replaced the Canvas2D one. */
+    shown: boolean;
     /** Drag / hover / keyboard-focus — only this knob advances the time uniform. */
     animated: boolean;
     inViewport: boolean;
@@ -33,7 +37,7 @@ export function drawKnobFrame(
     nowSeconds: number,
 ): { submitted: boolean; failures: number } {
     const encoder = device.createCommandEncoder();
-    let hasPass = false;
+    const drawn: KnobSlot[] = [];
     let submitted = false;
     let failures = 0;
     const reduced = getPrefersReducedMotion();
@@ -63,16 +67,21 @@ export function drawKnobFrame(
             pass.setBindGroup(0, slot.bindGroup);
             pass.draw(3);
             pass.end();
-            hasPass = true;
+            drawn.push(slot);
         } catch {
             failures++;
         }
     }
 
-    if (hasPass) {
+    if (drawn.length > 0) {
         try {
             device.queue.submit([encoder.finish()]);
             submitted = true;
+            for (const slot of drawn) {
+                if (slot.shown) continue;
+                slot.shown = true;
+                showKnobSurface(slot.canvas, slot.surface);
+            }
         } catch {
             failures++;
         }

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { engineDegradationStore } from '../../stores/engineDegradationStore';
 import { startGpuCanvasSession, type GpuCanvasSession } from '../../webgpu/gpuCanvasSession';
 import { syncCanvasSize, type ConfiguredCanvas } from '../../webgpu/configureCanvas';
+import { subscribeDevicePixelRatio } from '../../webgpu/devicePixelRatio';
 import type { AutomationLanePoint } from '../../types';
 
 // The compute shader takes the list of points and interpolation mode,
@@ -117,11 +118,16 @@ interface CurveInputs {
   totalSteps: number;
 }
 
-function createCurveSession(
+interface CurveSession extends GpuCanvasSession {
+  /** Draw once, on the next frame. Nothing else submits: a curve nobody edits costs no GPU work. */
+  invalidate(): void;
+}
+
+async function createCurveSession(
   device: GPUDevice,
   surface: ConfiguredCanvas,
-  inputsRef: React.MutableRefObject<CurveInputs>,
-): GpuCanvasSession {
+  inputsRef: React.RefObject<CurveInputs>,
+): Promise<CurveSession> {
   const computeModule = device.createShaderModule({ label: 'curve-editor-compute', code: COMPUTE_SHADER_CODE });
   const renderModule = device.createShaderModule({ label: 'curve-editor-render', code: VERTEX_FRAGMENT_SHADER });
 
@@ -143,17 +149,18 @@ function createCurveSession(
     ],
   });
 
-  const computePipeline = device.createComputePipeline({
-    layout: device.createPipelineLayout({ bindGroupLayouts: [computeLayout] }),
-    compute: { module: computeModule, entryPoint: 'main' },
-  });
-
-  const renderPipeline = device.createRenderPipeline({
-    layout: device.createPipelineLayout({ bindGroupLayouts: [renderLayout] }),
-    vertex: { module: renderModule, entryPoint: 'vs_main' },
-    fragment: { module: renderModule, entryPoint: 'fs_main', targets: [{ format: surface.format }] },
-    primitive: { topology: 'line-strip' },
-  });
+  const [computePipeline, renderPipeline] = await Promise.all([
+    device.createComputePipelineAsync({
+      layout: device.createPipelineLayout({ bindGroupLayouts: [computeLayout] }),
+      compute: { module: computeModule, entryPoint: 'main' },
+    }),
+    device.createRenderPipelineAsync({
+      layout: device.createPipelineLayout({ bindGroupLayouts: [renderLayout] }),
+      vertex: { module: renderModule, entryPoint: 'vs_main' },
+      fragment: { module: renderModule, entryPoint: 'fs_main', targets: [{ format: surface.format }] },
+      primitive: { topology: 'line-strip' },
+    }),
+  ]);
 
   const uniformBuffer = device.createBuffer({
     size: 16, // 4 u32s
@@ -196,11 +203,11 @@ function createCurveSession(
   const uniformDataFloat = new Float32Array(uniformData.buffer);
   const pointsData = new Float32Array(MAX_INPUT_POINTS * 4);
   const pointsDataUint = new Uint32Array(pointsData.buffer);
+  /** The frame already asked for, 0 when none is. */
   let animationFrameId = 0;
-  let disposed = false;
 
   const renderFrame = () => {
-    if (disposed) return;
+    animationFrameId = 0;
     const { points: currentPoints, interpolation: currentInterp, totalSteps: currentTotalSteps } = inputsRef.current;
 
     let interpMode = 0;
@@ -244,15 +251,14 @@ function createCurveSession(
     renderPass.draw(NUM_POINTS);
     renderPass.end();
     device.queue.submit([commandEncoder.finish()]);
-
-    animationFrameId = requestAnimationFrame(renderFrame);
   };
 
-  renderFrame();
-
   return {
+    start: renderFrame,
+    invalidate() {
+      if (animationFrameId === 0) animationFrameId = requestAnimationFrame(renderFrame);
+    },
     dispose() {
-      disposed = true;
       cancelAnimationFrame(animationFrameId);
       uniformBuffer.destroy();
       pointsBuffer.destroy();
@@ -267,14 +273,20 @@ export const useWebGPUCurveEditor = (
   points: AutomationLanePoint[],
   interpolation: string,
   totalSteps: number,
-  _width: number,
-  _height: number
+  width: number,
+  height: number
 ) => {
   const inputsRef = useRef<CurveInputs>({ points, interpolation, totalSteps });
+  const sessionRef = useRef<CurveSession | null>(null);
 
+  // Draw again only when something drawn has changed: the curve, the canvas
+  // size, the pixel ratio (below) or the device (a new session starts itself).
   useEffect(() => {
     inputsRef.current = { points, interpolation, totalSteps };
-  }, [points, interpolation, totalSteps]);
+    sessionRef.current?.invalidate();
+  }, [points, interpolation, totalSteps, width, height]);
+
+  useEffect(() => subscribeDevicePixelRatio(() => sessionRef.current?.invalidate()), []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -282,7 +294,19 @@ export const useWebGPUCurveEditor = (
     return startGpuCanvasSession(canvas, {
       // Drawn over the SVG grid: the clear must stay transparent.
       alphaMode: 'premultiplied',
-      create: (device, surface) => createCurveSession(device, surface, inputsRef),
+      create: async (device, surface) => {
+        const session = await createCurveSession(device, surface, inputsRef);
+        return {
+          start() {
+            sessionRef.current = session;
+            session.start?.();
+          },
+          dispose() {
+            if (sessionRef.current === session) sessionRef.current = null;
+            session.dispose();
+          },
+        };
+      },
       onActive: () => engineDegradationStore.resolve('webgpu-curve-editor'),
       onUnavailable: (reason) => {
         engineDegradationStore.report({

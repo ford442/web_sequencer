@@ -46,7 +46,7 @@ describe('HardwareModule - WebGPU Optimization', () => {
         mockDevice = {
             lost: new Promise<GPUDeviceLostInfo>(() => {}),
             createShaderModule: vi.fn(),
-            createRenderPipeline: vi.fn().mockReturnValue({
+            createRenderPipelineAsync: vi.fn().mockResolvedValue({
                 getBindGroupLayout: vi.fn()
             }),
             createBuffer: vi.fn().mockReturnValue({ destroy: vi.fn(), mapAsync: vi.fn(), unmap: vi.fn(), getMappedRange: vi.fn() }),

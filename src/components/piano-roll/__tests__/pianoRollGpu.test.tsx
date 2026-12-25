@@ -24,7 +24,7 @@ function makeDevice(label: string) {
         createShaderModule: vi.fn(() => ({})),
         createBindGroupLayout: vi.fn(() => ({})),
         createPipelineLayout: vi.fn(() => ({})),
-        createRenderPipeline: vi.fn(() => ({})),
+        createRenderPipelineAsync: vi.fn(() => Promise.resolve({})),
         createBindGroup: vi.fn(() => ({})),
         createBuffer: vi.fn(() => ({ destroy: vi.fn() })),
         createCommandEncoder: vi.fn(() => ({
@@ -131,7 +131,7 @@ describe('piano roll on WebGPU', () => {
         render(<PianoRollView {...props()} />);
         await waitFor(() => expect(screen.getByTestId('piano-roll')).toHaveAttribute('data-backend', 'webgpu'));
         const [first] = devices;
-        expect(first.createRenderPipeline).toHaveBeenCalledTimes(1);
+        expect(first.createRenderPipelineAsync).toHaveBeenCalledTimes(1);
         expect(first.createShaderModule).toHaveBeenCalledWith(expect.objectContaining({ code: ROLL_QUAD_WGSL }));
         await waitFor(() => expect(first.queue.submit).toHaveBeenCalled());
         const draw = first.passes[0].draws[0];
@@ -146,8 +146,41 @@ describe('piano roll on WebGPU', () => {
 
         await restartWebGpuDevice('test: forced device loss');
         const [, second] = devices;
-        await waitFor(() => expect(second.createRenderPipeline).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(second.createRenderPipelineAsync).toHaveBeenCalledTimes(1));
         await waitFor(() => expect(second.queue.submit).toHaveBeenCalled());
         expect(screen.getByTestId('piano-roll')).toHaveAttribute('data-backend', 'webgpu');
+    });
+
+    it('shows the Canvas2D roll until the pipeline has compiled, and while a lost device is replaced', async () => {
+        const [first, second] = devices;
+        const hold = (device: ReturnType<typeof makeDevice>) => {
+            let release!: () => void;
+            const compiled = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            device.createRenderPipelineAsync = vi.fn(async () => {
+                await compiled;
+                return {};
+            });
+            return release;
+        };
+        const releaseFirst = hold(first);
+        const releaseSecond = hold(second);
+        const visible = () => [...screen.getByTestId('piano-roll').querySelectorAll('canvas')].map((c) => c.style.visibility);
+
+        render(<PianoRollView {...props()} />);
+        await waitFor(() => expect(first.createRenderPipelineAsync).toHaveBeenCalled());
+        expect(visible()).toEqual(['hidden', 'visible']);
+        releaseFirst();
+        await waitFor(() => expect(visible()).toEqual(['visible', 'hidden']));
+        expect(first.queue.submit).toHaveBeenCalled();
+
+        first.destroy();
+        await waitFor(() => expect(visible()).toEqual(['hidden', 'visible']));
+        void restartWebGpuDevice('test: forced device loss');
+        await waitFor(() => expect(second.createRenderPipelineAsync).toHaveBeenCalled());
+        expect(visible()).toEqual(['hidden', 'visible']);
+        releaseSecond();
+        await waitFor(() => expect(visible()).toEqual(['visible', 'hidden']));
     });
 });

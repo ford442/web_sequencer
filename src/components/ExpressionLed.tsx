@@ -5,6 +5,7 @@
 
 import React, { useRef, useEffect, memo } from 'react';
 import { useLevelMeter, type LevelReading } from '../hooks/useLevelMeter';
+import { canvasPixelRatio, subscribeDevicePixelRatio } from '../webgpu/devicePixelRatio';
 import { expressionLedStore, type ExpressionLedTarget } from '../stores/expressionLedStore';
 
 interface ExpressionLedProps {
@@ -30,7 +31,7 @@ function drawExpressionLed(
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = canvasPixelRatio();
     const px = Math.max(1, Math.floor(size * dpr));
     if (canvas.width !== px || canvas.height !== px) {
         canvas.width = px;
@@ -114,7 +115,9 @@ export const ExpressionLed: React.FC<ExpressionLedProps> = memo(({
     }, [analyserNode, target, fallbackColor, size]);
 
     useEffect(() => {
-        drawExpressionLed(canvasRef.current, fallbackColor, 0, size);
+        const draw = () => drawExpressionLed(canvasRef.current, fallbackColor, 0, size);
+        draw();
+        return subscribeDevicePixelRatio(draw);
     }, [fallbackColor, size]);
 
     return (

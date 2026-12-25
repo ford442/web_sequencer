@@ -18,6 +18,7 @@ import { KnobAutomationRing, KnobAutomationValue } from './KnobAutomationChrome'
 import { KnobDragHud } from './KnobDragHud';
 import { formatDragValue, formatKnobValue, formatNormalizedPercent } from './knobValueFormat';
 import { knobValueToNormalized, renderKnob2D } from './knobRender';
+import { onKnobRepaint } from './knobGpu/knobRepaint';
 import { useKnobInteraction } from '../hooks/useKnobInteraction';
 
 export type HardwareKnobMode = 'classic' | 'holographic' | 'vertical' | 'horizontal' | 'numeric';
@@ -223,9 +224,10 @@ export const HardwareKnob: React.FC<HardwareKnobProps> = memo(({
         };
     }, [isHolographic, material]);
 
+    // Canvas2D fallback: skipped while a GPU slot drives this knob.
     useEffect(() => {
         if (!isHolographic) return;
-        return KnobGPUContext.onStatusChange(() => {
+        return onKnobRepaint(() => {
             const canvas = canvasRef.current;
             if (!canvas) return;
             const h = gpuHandleRef.current;
