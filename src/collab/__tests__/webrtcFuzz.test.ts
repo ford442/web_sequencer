@@ -53,6 +53,21 @@ function songDoc(): Y.Doc {
 /** Content without the key order, which depends on who wrote first. */
 const json = (doc: Y.Doc) => [doc.getMap('patterns').toJSON(), doc.getText('t').toJSON(), doc.getMap('arrangement').toJSON()];
 
+/**
+ * The document as somebody who opens it later gets it. Not compared with `doc`
+ * itself: an edit in an impossible place ("after X, before what is ahead of X")
+ * lands in one that depends on what else was there.
+ */
+function reload(doc: Y.Doc): Y.Doc {
+    const again = new Y.Doc();
+    Y.applyUpdate(again, Y.encodeStateAsUpdate(doc));
+    for (const { store } of [doc, again]) expect([store.pendingStructs, store.pendingDs]).toEqual([null, null]);
+    const [has, had] = [again, doc].map((d) => Y.decodeStateVector(Y.encodeStateVector(d)));
+    expect(has).toEqual(had);
+    json(again);
+    return again;
+}
+
 interface Room {
     hub: RoomHub;
     victim: WebrtcProvider;
@@ -84,9 +99,8 @@ async function expectHealthy({ victimDoc, friendDoc, victim, friend }: Room): Pr
     });
     expect(victim.peers()).toContain(friendDoc.clientID);
     expect(friend.getSnapshot().drops).toEqual([]);
-    const again = new Y.Doc();
-    Y.applyUpdate(again, Y.encodeStateAsUpdate(victimDoc));
-    expect(json(again)).toEqual(json(victimDoc));
+    const again = reload(victimDoc);
+    expect(again.getMap('patterns').toJSON()).toMatchObject({ check: n, friend: n });
 }
 
 async function enter(room: Room): Promise<HostilePeer> {
@@ -243,10 +257,9 @@ function slowUpdate(n: number): Bytes {
     return new Uint8Array(out);
 }
 
-const reasonOf = (fn: () => void): string => {
+const reasonOf = (admit: () => boolean): string => {
     try {
-        fn();
-        return 'admitted';
+        return admit() ? 'admitted' : 'incomplete';
     } catch (err) {
         if (err instanceof PeerViolation) return err.reason;
         throw err;
@@ -286,22 +299,63 @@ describe('UpdateGuard', () => {
         guard.destroy();
     });
 
-    it('caps what waits for updates that never come, and the document itself', () => {
+    it('does not take an update that builds on edits it does not have', () => {
         const doc = new Y.Doc();
-        const guard = new UpdateGuard(doc, { mergeMs: 1000, pendingBytes: 2000, docBytes: 20_000 });
+        const guard = new UpdateGuard(doc);
         const from = new Y.Doc();
         const updates: Uint8Array[] = [];
         from.on('update', (u: Uint8Array) => updates.push(u));
-        from.getText('t').insert(0, 'a');
-        from.getText('t').insert(1, 'b'.repeat(3000));
-        // The first is withheld.
-        expect(reasonOf(() => guard.admit(updates[1], 'peer'))).toBe('too-much-data');
-        expect(doc.store.pendingStructs).toBeNull();
-        expect(reasonOf(() => guard.admit(updates[0], 'peer'))).toBe('admitted');
-        expect(reasonOf(() => guard.admit(updates[1], 'peer'))).toBe('admitted');
+        const text = from.getText('t');
+        text.insert(0, 'a');
+        text.insert(1, 'b');
+        text.delete(1, 1);
+        const other = new Y.Doc();
+        Y.applyUpdate(other, updates[0]);
+        other.getText('t').insert(1, 'c');
+        // The next by the same person, a deletion, somebody else's next to it, and two with a hole between them.
+        const early = [updates[1], updates[2], Y.encodeStateAsUpdate(other, Y.encodeStateVector(from)), Y.mergeUpdates([updates[1], updates[2]])];
+        const before = Y.encodeStateAsUpdate(doc);
+        for (const update of early) expect(guard.admit(update, 'peer')).toBe(false);
+        expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+        expect(guard.admit(updates[0], 'peer')).toBe(true);
+        for (const update of early) expect(guard.admit(update, 'peer')).toBe(true);
+        expect(doc.getText('t').toJSON()).toBe('ac');
+        guard.destroy();
+    });
+
+    it('takes nothing that leaves edits waiting in the document, or stops it from loading again', () => {
+        const base = Y.encodeStateAsUpdate(songDoc());
+        const outcomes = new Map<string, number>();
+        fc.assert(fc.property(
+            fc.array(fc.array(fc.tuple(fc.nat(), fc.integer({ min: -3, max: 3 })), { minLength: 1, maxLength: 3 }), { minLength: 1, maxLength: 5 }),
+            (updates) => {
+                const doc = songDoc();
+                const guard = new UpdateGuard(doc);
+                for (const hits of updates) {
+                    const update = ownBytes(base);
+                    for (const [at, by] of hits) update[at % update.length] += by;
+                    const outcome = reasonOf(() => guard.admit(update, 'peer'));
+                    outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
+                    reload(doc);
+                }
+                guard.destroy();
+            },
+        ), { numRuns: 1500 });
+        // The run saw each of these often.
+        for (const outcome of ['admitted', 'incomplete', 'malformed']) expect(outcomes.get(outcome)).toBeGreaterThan(50);
+    });
+
+    it('caps the document', () => {
+        const doc = new Y.Doc();
+        const guard = new UpdateGuard(doc, { mergeMs: 1000, docBytes: 20_000 });
+        const from = new Y.Doc();
+        const updates: Uint8Array[] = [];
+        from.on('update', (u: Uint8Array) => updates.push(u));
+        from.getText('t').insert(0, 'a'.repeat(3000));
         from.getText('t').insert(0, 'c'.repeat(19_000));
-        expect(reasonOf(() => guard.admit(updates[2], 'peer'))).toBe('too-much-data');
-        expect(doc.getText('t').length).toBe(3001);
+        expect(reasonOf(() => guard.admit(updates[0], 'peer'))).toBe('admitted');
+        expect(reasonOf(() => guard.admit(updates[1], 'peer'))).toBe('too-much-data');
+        expect(doc.getText('t').length).toBe(3000);
         guard.destroy();
     });
 

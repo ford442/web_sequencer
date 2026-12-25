@@ -6,6 +6,11 @@
  * `Y.applyUpdate`, which leaves a document half changed; and a small update
  * can be built so that merging it takes minutes. Both happen to the copy,
  * which is thrown away, and never to the document.
+ *
+ * Nor does the document take an update that builds on edits it does not have.
+ * Yjs would keep it for later, inside the document and everything saved from
+ * it; damaged ones kept like that made documents that read differently, or
+ * threw, when they were loaded again.
  */
 
 import * as Y from 'yjs';
@@ -15,11 +20,34 @@ const GUARD = 'hyphon:guard';
 
 export interface UpdateLimits {
     mergeMs: number;
-    pendingBytes: number;
     docBytes: number;
 }
 
+type DecodedUpdate = ReturnType<typeof Y.decodeUpdate>;
+
 class MergeDeadline extends Error {}
+
+/** Whether `doc`, with `update`, has every edit that `update` refers to. */
+function hasAllItBuildsOn(doc: Y.Doc, { structs, ds }: DecodedUpdate): boolean {
+    const ends = new Map<number, number>();
+    const endOf = (client: number) => ends.get(client) ?? Y.getState(doc.store, client);
+    for (const struct of structs) {
+        if (struct instanceof Y.Skip) continue;
+        const { client, clock } = struct.id;
+        if (clock > endOf(client)) return false;
+        ends.set(client, Math.max(endOf(client), clock + struct.length));
+    }
+    const has = (id: unknown) => !(id instanceof Y.ID) || id.clock < endOf(id.client);
+    for (const struct of structs) {
+        if (struct instanceof Y.Item && !(has(struct.origin) && has(struct.rightOrigin) && has(struct.parent))) return false;
+    }
+    for (const [client, deletes] of ds.clients) {
+        if (deletes.some(({ clock, len }) => clock + len > endOf(client))) return false;
+    }
+    return true;
+}
+
+const waitsForMore = ({ store }: Y.Doc) => store.pendingStructs !== null || store.pendingDs !== null;
 
 /**
  * Apply `update` to `doc`, giving up after `ms`. Yjs asks the struct store for
@@ -64,9 +92,14 @@ export class UpdateGuard {
      * Apply a peer's update to the document with `origin`, or throw
      * `PeerViolation` and leave the document as it was. `mergeTime` is that
      * peer's budget, in milliseconds.
+     *
+     * False, and nothing applied, when the update builds on edits that the
+     * document does not have: another peer's, still on their way. The sender
+     * has them, so its whole state is what to ask for.
      */
-    admit(update: Uint8Array, origin: unknown, mergeTime?: TokenBucket): void {
-        this.checkOwnEdits(update);
+    admit(update: Uint8Array, origin: unknown, mergeTime?: TokenBucket): boolean {
+        const decoded = this.decode(update);
+        if (!hasAllItBuildsOn(this.doc, decoded)) return false;
         const copy = this.syncedCopy();
         const before = this.now();
         try {
@@ -79,7 +112,8 @@ export class UpdateGuard {
         }
         try {
             if (mergeTime && !mergeTime.take(this.now() - before)) throw new PeerViolation('slow-update', 'merge time used up');
-            this.checkPending(copy);
+            // Edits that wait for each other, which no editor makes.
+            if (waitsForMore(copy) && !waitsForMore(this.doc)) throw new PeerViolation('bad-update', 'incomplete');
             this.checkSize(copy, update);
         } catch (err) {
             this.dropCopy();
@@ -91,6 +125,7 @@ export class UpdateGuard {
         } finally {
             this.admitting = null;
         }
+        return true;
     }
 
     destroy(): void {
@@ -98,27 +133,22 @@ export class UpdateGuard {
         this.dropCopy();
     }
 
-    /** Structs under this tab's client id can only come from this tab. */
-    private checkOwnEdits(update: Uint8Array): void {
-        let structs: ReturnType<typeof Y.decodeUpdate>['structs'];
+    private decode(update: Uint8Array): DecodedUpdate {
+        let decoded: DecodedUpdate;
         try {
-            structs = Y.decodeUpdate(update).structs;
+            decoded = Y.decodeUpdate(update);
         } catch (err) {
             throw new PeerViolation('malformed', err instanceof Error ? err.message : 'not a Yjs update');
         }
+        // Structs under this tab's client id can only come from this tab.
         const self = this.doc.clientID;
         const written = Y.getState(this.doc.store, self);
-        for (const struct of structs) {
+        for (const struct of decoded.structs) {
             if (struct.id.client === self && struct.id.clock + struct.length > written) {
                 throw new PeerViolation('forged-edit');
             }
         }
-    }
-
-    private checkPending(copy: Y.Doc): void {
-        const { pendingStructs, pendingDs } = copy.store;
-        const bytes = (pendingStructs?.update.byteLength ?? 0) + (pendingDs?.byteLength ?? 0);
-        if (bytes > this.limits.pendingBytes) throw new PeerViolation('too-much-data', `${bytes} bytes waiting`);
+        return decoded;
     }
 
     private checkSize(copy: Y.Doc, update: Uint8Array): void {

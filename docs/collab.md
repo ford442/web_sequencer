@@ -322,7 +322,7 @@ hit them.
 | An update that decodes but breaks Yjs when applied | Applied to a **quarantine copy** of the document first. If that throws, the copy is thrown away and the real document never sees the update | — |
 | A valid update made to be slow to merge (Yjs resolves conflicts in quadratic time: 96 KB can take 8 s) | The quarantine copy has a deadline, and each peer a budget of merge time | 1.5 s per update; 100 ms/s (burst 4 s) |
 | Edits under *our* Yjs client id | Refused when they go past what we have written ourselves | — |
-| Updates that wait for others that never come (Yjs keeps them) | Capped | 8 MiB waiting |
+| An edit that builds on edits we do not have (Yjs would keep it waiting inside the document) | Not applied. We ask that peer for its whole state instead, which has both if it is honest | One request at a time, 1 every 6 s (burst 3) |
 | Growing the document without end | Capped | 32 MiB document |
 | An edit from a viewer | Role is per connection, proven by signature → violation | — |
 | Well-formed edits with the wrong shapes (`tempo: "x"`, a pattern that is a string) | Each field is checked before it reaches a store; one that does not fit is not shown, and the document keeps it until someone edits that field | tempo 30–300, meter and step count as the app allows |
@@ -335,10 +335,16 @@ Why the quarantine copy: of 200,000 randomly damaged updates, about 34,000 still
 unusable afterwards. With the copy in front, 176,000 more did neither to the real document. The copy costs about what the
 update itself costs (0.4 ms for an edit, 19 ms for a whole 236 KB song).
 
+Why nothing may wait in the document: the copy alone was not enough. Of 17,753 damaged updates that
+it let through, 27 left a document that worked in this tab and threw when it was loaded again, so a
+saved project would not have opened. Every one of them had edits waiting for others. Without those,
+0 of 42,900 did (`webrtcFuzz.test.ts`).
+
 What an **editor** can still do, by design: delete or replace the song, fill it with 32 MiB of
 valid nonsense, and write edits that carry another person's Yjs client id (Yjs edits are not signed
-one by one; "who did this" is a hint, not proof). The answers are undo, the copy each person had
-before joining, and a new room.
+one by one; "who did this" is a hint, not proof). They can also make two people's copies differ, by
+sending each a different edit under one id or an edit in an impossible place. The answers are undo,
+the copy each person had before joining, and a new room.
 
 ### What the signalling server can see and do
 

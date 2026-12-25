@@ -18,7 +18,7 @@ import * as Y from 'yjs';
 import { copyPresence, parsePresence, samePresence } from './presenceCodec';
 import type { CollabPresence, CollabProvider, CollabProviderStatus } from './types';
 import { utf8, type Bytes } from './webrtc/bytes';
-import { LIMITS, PeerViolation, TokenBucket, type ViolationReason } from './webrtc/limits';
+import { LIMITS, PeerViolation, TokenBucket, senderRate, type ViolationReason } from './webrtc/limits';
 import { PeerLink, type ChannelBinding, type LinkPeer, type PeerChannel } from './webrtc/peerLink';
 import type { ConnectorHandlers, ConnectorStatus, RoomConnector } from './webrtc/rtcConnector';
 import type { RoomKeys, RoomRole } from './webrtc/roomKeys';
@@ -83,6 +83,9 @@ interface LiveLink {
     mergeTime: TokenBucket;
     /** A sync request of ours it has not answered yet. */
     asked: boolean;
+    /** Runs when the next request may go out, if one is due. */
+    askAgain: ReturnType<typeof setTimeout> | null;
+    askBucket: TokenBucket;
 }
 
 const EMPTY_UPDATE = Y.encodeStateAsUpdate(new Y.Doc());
@@ -233,6 +236,8 @@ class WebrtcRoom implements WebrtcProvider {
                     if (this.live.has(peer.clientId) || this.blockedClients.has(peer.clientId)) return false;
                     live = {
                         key, link, peer, presence: null, asked: false,
+                        askAgain: null,
+                        askBucket: new TokenBucket(senderRate(LIMITS.syncRequests), this.now),
                         mergeTime: new TokenBucket(LIMITS.mergeTime, this.now),
                     };
                     this.live.set(peer.clientId, live);
@@ -254,6 +259,7 @@ class WebrtcRoom implements WebrtcProvider {
     }
 
     private onClosed(key: string, live: LiveLink | null, violation: ViolationReason | null): void {
+        if (live?.askAgain) clearTimeout(live.askAgain);
         if (live && this.live.get(live.peer.clientId) === live) this.live.delete(live.peer.clientId);
         if (this.status === 'disconnected') return;
         if (!violation) {
@@ -278,12 +284,12 @@ class WebrtcRoom implements WebrtcProvider {
                 if (from.peer.role !== 'editor') throw new PeerViolation('read-only');
                 if (!from.asked) throw new PeerViolation('malformed', 'a state nobody asked for');
                 from.asked = false;
-                this.guard.admit(payload, this, from.mergeTime);
-                this.markSynced();
+                if (this.guard.admit(payload, this, from.mergeTime)) this.markSynced();
                 return;
             case MESSAGE.update:
                 if (from.peer.role !== 'editor') throw new PeerViolation('read-only');
-                this.guard.admit(payload, this, from.mergeTime);
+                // It builds on somebody else's edit that is not here yet. Its sender has both.
+                if (!this.guard.admit(payload, this, from.mergeTime)) this.askForState(from);
                 return;
             case MESSAGE.presence:
                 this.onPresence(from, payload);
@@ -314,8 +320,18 @@ class WebrtcRoom implements WebrtcProvider {
     }
 
     private askForState(from: LiveLink): void {
-        // Viewers have nothing to give, and one request is enough at a time.
-        if (from.peer.role !== 'editor' || from.asked) return;
+        // Viewers have nothing to give, and one request is enough at a time:
+        // the answer has everything the peer sent before it.
+        if (from.peer.role !== 'editor' || from.asked || from.askAgain) return;
+        const wait = from.askBucket.waitMs();
+        if (wait > 0) {
+            from.askAgain = setTimeout(() => {
+                from.askAgain = null;
+                this.askForState(from);
+            }, wait);
+            return;
+        }
+        from.askBucket.take();
         from.asked = true;
         from.link.send(MESSAGE.syncRequest, () => Y.encodeStateVector(this.doc));
     }

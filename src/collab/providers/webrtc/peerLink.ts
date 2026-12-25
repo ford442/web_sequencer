@@ -8,7 +8,7 @@
  */
 
 import { concatBytes, ownBytes, randomBytes, utf8, type Bytes } from './bytes';
-import { LIMITS, PeerViolation, SENDER_SHARE, TokenBucket, type Rate, type ViolationReason } from './limits';
+import { LIMITS, PeerViolation, TokenBucket, senderRate, type ViolationReason } from './limits';
 import { SealedStream, deriveAesKey, openRandom, sealRandom, type RoomKeys, type RoomRole } from './roomKeys';
 import { MESSAGE, Reassembler, decodeTimes, encodeTimes, frames, messageCap, type MessageType } from './wire';
 
@@ -66,7 +66,6 @@ const PING_EVERY_MS = 5000;
 const CLOCK_SAMPLES = 16;
 
 const other = (side: LinkSide): LinkSide => (side === 'offerer' ? 'answerer' : 'offerer');
-const senderRate = (rate: Rate): Rate => ({ burst: rate.burst * SENDER_SHARE, perSecond: rate.perSecond * SENDER_SHARE });
 
 interface QueuedMessage {
     type: MessageType;

@@ -32,8 +32,6 @@ export const LIMITS = {
     mergeMs: 1500,
     /** Merge time a peer may use, in milliseconds. */
     mergeTime: { burst: 4000, perSecond: 100 },
-    /** Updates held back by Yjs until the ones they build on arrive. */
-    pendingBytes: 8 * MIB,
     docBytes: 32 * MIB,
     /** Our own queue towards a peer that reads slowly. */
     queuedBytes: 16 * MIB,
@@ -44,7 +42,8 @@ export const LIMITS = {
 } as const;
 
 /** Honest senders keep to this share of the receiver's limits. */
-export const SENDER_SHARE = 0.8;
+const SENDER_SHARE = 0.8;
+export const senderRate = (rate: Rate): Rate => ({ burst: rate.burst * SENDER_SHARE, perSecond: rate.perSecond * SENDER_SHARE });
 
 export class TokenBucket {
     private tokens: number;

@@ -99,6 +99,27 @@ describe('webrtc provider', () => {
         expect(hub.sent.slice(before).filter((f) => f.byteLength > 45).length).toBeLessThanOrEqual(2 + 6);
     });
 
+    it('an edit on top of one that has not arrived brings both', async () => {
+        const hub = createRoomHub();
+        const a = join(hub);
+        const c = join(hub);
+        a.doc.getText('t').insert(0, 'a');
+        await linked(a.provider, c.provider);
+        await vi.waitFor(() => expect(text(c.doc)).toBe('a'));
+        // Somebody whom only C is connected to; C does not pass others' edits on.
+        const b = new Y.Doc();
+        for (const n of ['1', '2']) {
+            Y.applyUpdate(b, Y.encodeStateAsUpdate(c.doc));
+            b.getText('t').insert(b.getText('t').length, `b${n}`);
+            Y.applyUpdate(c.doc, Y.encodeStateAsUpdate(b), c.provider);
+            c.doc.getText('t').insert(c.doc.getText('t').length, `c${n}`);
+            await vi.waitFor(() => expect(text(a.doc)).toBe(text(c.doc)));
+        }
+        expect(text(a.doc)).toBe('ab1c1b2c2');
+        expect(a.doc.store.pendingStructs).toBeNull();
+        expect(a.provider.getSnapshot().drops).toEqual([]);
+    });
+
     it('carries a document larger than one frame', async () => {
         const hub = createRoomHub();
         const a = join(hub);
