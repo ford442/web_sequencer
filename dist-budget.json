@@ -8,13 +8,13 @@
   ],
   "_procedure": "To raise a budget: change the value in this file in its own reviewed commit, and state in the commit message what grew and why the growth is justified. Never raise a row to make an unrelated PR go green. The compressed rows are the wire cost and are the ones that matter; the raw rows below them are kept because they also bound what a slow device must parse.",
   "compressed": {
-    "_comment": "Brotli-compressed budgets — the actual wire cost. Measured on the build that introduced them and set ~8% above measured, so the rows ratchet: a real improvement should be banked by lowering the number, not left as slack. agentHookChunkMaxBytes raised 2026-12-14, 40,000 -> 43,800: the lazy AgentBridge chunk (?agent=1 / ?e2e=1 only, never eager) measures 40,533 B brotli (280,541 B raw), 533 B over; set ~8% above. Since 5df954a it grew 15,142 B raw: the generated co-producer toolValidators.js +7,342 and songEdits.ts +7,030 (new and wider edit tools); no other module in it is shared with another chunk, so there is nothing to move. Lowered 2026-12-21, 43,800 -> 43,500: the compacted validators take the chunk from 280,593 / 40,548 B (raw / brotli) to 253,122 / 40,232 B; set ~8% above. collabWebrtcChunkMaxBytes is new (2026-12-25, #1785): the WebRTC room provider (openRoom: channels, keys, protocol, checks on what peers send, bar-aligned transport), fetched on SHARE or JOIN and never eager, measures 12,603 B brotli (39,667 B raw); set ~6% above.",
+    "_comment": "Brotli-compressed budgets — the actual wire cost. Measured on the build that introduced them and set ~8% above measured, so the rows ratchet: a real improvement should be banked by lowering the number, not left as slack. agentHookChunkMaxBytes raised 2026-12-14, 40,000 -> 43,800: the lazy AgentBridge chunk (?agent=1 / ?e2e=1 only, never eager) measures 40,533 B brotli (280,541 B raw), 533 B over; set ~8% above. Since 5df954a it grew 15,142 B raw: the generated co-producer toolValidators.js +7,342 and songEdits.ts +7,030 (new and wider edit tools); no other module in it is shared with another chunk, so there is nothing to move. Lowered 2026-12-21, 43,800 -> 43,500: the compacted validators take the chunk from 280,593 / 40,548 B (raw / brotli) to 253,122 / 40,232 B; set ~8% above. collabWebrtcChunkMaxBytes is new (2026-12-25, #1785): the WebRTC room provider (openRoom: channels, keys, protocol, checks on what peers send, bar-aligned transport), fetched on SHARE or JOIN and never eager, measures 13,144 B brotli (41,398 B raw); set ~6% above.",
     "entryChunkMaxBytes": 262000,
     "vendorReactChunkMaxBytes": 61000,
     "vendorOnnxChunkMaxBytes": 108000,
     "largestWorkletChunkMaxBytes": 36000,
     "agentHookChunkMaxBytes": 43500,
-    "collabWebrtcChunkMaxBytes": 13400,
+    "collabWebrtcChunkMaxBytes": 13900,
     "assetsDirMaxBytes": 2000000
   },
   "native": {

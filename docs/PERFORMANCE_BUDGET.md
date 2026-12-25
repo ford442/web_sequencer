@@ -36,7 +36,7 @@ total would absorb.
 | Entry chunk | < 262 KB br | 242.3 KB |
 | `vendor-react` chunk | < 61 KB br | 56.7 KB |
 | `vendor-onnx` chunk | < 108 KB br | 100.0 KB |
-| Collab WebRTC chunk (lazy; loaded by SHARE or JOIN) | < 13.4 KB br | 12.6 KB (`openRoom`, 2026-12-25) |
+| Collab WebRTC chunk (lazy; loaded by SHARE or JOIN) | < 13.9 KB br | 13.1 KB (`openRoom`, 2026-12-25) |
 | Largest worklet chunk | < 31 KB br | 28.5 KB (`rubberband-processor`) |
 | `dist/assets/` total, excluding `.wasm` | < 990 KB br | 975.6 KB (2026-11-17, with session packs) |
 

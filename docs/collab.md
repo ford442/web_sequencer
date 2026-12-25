@@ -255,7 +255,7 @@ its own edits to each. Nobody passes on anybody else's. The relay is only used t
 | Part | Does |
 |------|------|
 | `signalling.ts` | Joins the relay under the room id, and seals SDP and ICE with the room's `signal` key. Joins again by itself (with a growing delay) when the relay goes away; people who are connected stay connected |
-| `rtcConnector.ts` | One `RTCPeerConnection` per person. The newcomer offers. Retries a connection that fails |
+| `rtcConnector.ts` | One `RTCPeerConnection` per person. The newcomer offers. Retries a connection that fails, or a call nobody answers |
 | `peerLink.ts` | The [handshake](#the-handshake-on-a-data-channel), then sealed messages both ways within the limits; measures the clock offset |
 | `wire.ts` | Messages in frames of at most 16 KiB |
 | `updateGuard.ts` | The quarantine copy |
@@ -314,14 +314,20 @@ To land on the same moment, a browser needs three things:
    error of at most half the shortest round trip.
 2. **When its own sound is heard.** `AudioContext.getOutputTimestamp()` ties the audio clock to
    `performance.now()` at the output, so the device's latency is accounted for (`outputClock.ts`).
-3. **An exact start.** The clock worklet is told the audio time of its first step (`ClockStart`).
+   In the first moments of an `AudioContext` that relation jumps by up to tens of milliseconds, so
+   a browser follows the room only once its audio has run for 1.2 s (`outputSettled`).
+3. **An exact start.** The clock worklet is told the audio time of its first step (`ClockStart`), and
+   is corrected (`nudge`) if the output skips before that step is heard.
 
-Measured in `tests/collab-webrtc.spec.ts`, with two browser processes on one machine: 0 to 4 ms apart
-(the limit is 10).
+Measured with two browser processes on one machine: 0 to 4 ms apart, also for somebody who joins later.
+`tests/collab-webrtc.spec.ts` holds both to 10 ms.
 
-After the start each browser runs on its own audio clock. No two run exactly alike (20 parts per
-million is 12 ms in ten minutes), and nothing corrects that until the next PLAY. Tempo changes reach
-everybody through the song. When the person whose clock the run is on leaves, somebody who is playing
+After the start each browser runs on its own audio clock, and holds it to the run. No two clocks run
+exactly alike (20 parts per million is 12 ms in ten minutes), and an output that skips a buffer is late
+from then on. When five steps in a row agree on an error of more than 3 ms, the steps still to come move
+by at most 15 ms at a time; more than 100 ms off, the browser comes in again on the next bar. On a
+machine so busy that the audio itself drops out, browsers are tens of milliseconds apart or more until
+it recovers. Tempo changes reach everybody through the song. When the person whose clock the run is on leaves, somebody who is playing
 writes it again on theirs. A browser that follows an external MIDI clock does not follow the room.
 Song Mode on or off is each person's own.
 
