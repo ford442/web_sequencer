@@ -9,7 +9,7 @@ const PEER = 'peer-0001';
 
 class FakePeerConnection extends EventTarget {
     static made: FakePeerConnection[] = [];
-    static generateCertificate = vi.fn(async (_algorithm: unknown) => 'the certificate');
+    static generateCertificate = vi.fn((_algorithm: unknown) => Promise.resolve('the certificate'));
     readonly config: RTCConfiguration;
     signalingState = 'stable';
     connectionState = 'new';
@@ -23,14 +23,16 @@ class FakePeerConnection extends EventTarget {
     }
 
     createDataChannel = () => Object.assign(new EventTarget(), { readyState: 'connecting' });
-    createOffer = async () => ({ type: 'offer', sdp: 'offer' });
-    setLocalDescription = async (description: { sdp: string }) => {
+    createOffer = () => Promise.resolve({ type: 'offer', sdp: 'offer' });
+    setLocalDescription = (description: { sdp: string }) => {
         this.localDescription = description;
         this.signalingState = 'have-local-offer';
+        return Promise.resolve();
     };
-    setRemoteDescription = async (description: { sdp: string }) => {
+    setRemoteDescription = (description: { sdp: string }) => {
         this.remoteDescription = description;
         this.signalingState = 'stable';
+        return Promise.resolve();
     };
     close() {
         this.signalingState = 'closed';

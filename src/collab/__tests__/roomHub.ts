@@ -106,8 +106,8 @@ export interface HostilePeer {
     /** Resolves once the victim's side of the handshake is through. */
     ready: Promise<void>;
     closed: () => boolean;
-    /** Sealed properly, then sent. */
-    message(type: MessageType | number, payload: Uint8Array): Promise<void>;
+    /** Sealed properly, then sent. Any number will do as a type. */
+    message(type: number, payload: Uint8Array): Promise<void>;
     plainFrame(frame: Bytes): Promise<void>;
     /** Sent as it is. */
     raw(frame: Bytes): void;

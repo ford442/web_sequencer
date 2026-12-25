@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { compactErrorLiterals, pruneEmbeddedSchemas } from '../../scripts/ajvStandalone';
 
@@ -5,10 +6,11 @@ describe('compactErrorLiterals', () => {
     it('builds the same error objects, in the same key order', () => {
         const code = 'const instancePath="/a";const out = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "a,b}"}},'
             + '{instancePath:instancePath+"/b",schemaPath:"#/enum",keyword:"enum",params:{allowedValues: [1,2]}}];';
-        const run = (js: string) => (new Function(`${js}\nreturn out;`) as () => unknown)();
+        const run = (js: string) => runInNewContext(`${js}\nJSON.stringify(out);`) as string;
         const compact = compactErrorLiterals(code, { messages: false });
         expect(compact.match(/e\$\(/g)).toHaveLength(2);
-        expect(JSON.stringify(run(compact))).toBe(JSON.stringify(run(code)));
+        expect(run(code)).toContain('/a/b');
+        expect(run(compact)).toBe(run(code));
     });
 
     it('throws on a literal without the fields it expects', () => {
