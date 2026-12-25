@@ -4,33 +4,30 @@ import { DEFAULT_SYNTH_PARAMS_A } from '@/constants';
 
 /**
  * #1395 — the oscillator selector on SYNTH A / B is a right-hand column
- * (`SYNTH_OVERLAY_COLUMN` in useHardwarePanels: 27% wide, right-6, top-4) about
- * 160px tall at the 968x380 desktop rack. Its REC dots and labels sat under
- * it. Fractions below are of that rack: the column starts at x ≈ 0.706 and ends
- * at y ≈ 0.48.
+ * (`SYNTH_OVERLAY_COLUMN` in useHardwarePanels: 27% wide, right-6, top-4). Its
+ * REC dots and labels sat under it. Fractions below are of the 968x380 desktop
+ * rack: the column starts at x ≈ 0.706. It has grown since (more oscillator
+ * types, then the shape, filter and distortion rows) and now reaches the bottom
+ * of the rack, so no knob may be right of that edge at any height.
  */
 const COLUMN_LEFT = 0.70;
-const COLUMN_BOTTOM = 0.49;
 const RACK_W = 968;
 const RACK_H = 380;
-const REC_DOT_RADIUS_Y = 8 / RACK_H;
 
 describe('getSynthControls layout', () => {
     it('keeps every knob, label and REC dot clear of the oscillator selector column', () => {
-        for (const waveform of ['sawtooth', 'wav-saw', 'pyodide-saw'] as const) {
+        for (const waveform of ['sawtooth', 'wav-saw', 'pyodide-saw', 'macro-va'] as const) {
             const controls = getSynthControls({ ...DEFAULT_SYNTH_PARAMS_A, waveform });
             for (const c of controls) {
                 // Knob radius is size * min(width, height) = size * RACK_H.
                 const right = c.x + (c.size * RACK_H) / RACK_W;
-                const recTop = c.y - c.size * 1.3 - REC_DOT_RADIUS_Y;
-                const intrudesColumn = right > COLUMN_LEFT && recTop < COLUMN_BOTTOM;
-                expect(intrudesColumn, `${c.id} (${c.label}) sits under the oscillator selector`).toBe(false);
+                expect(right, `${c.id} (${c.label}) sits under the oscillator selector`).toBeLessThanOrEqual(COLUMN_LEFT);
             }
         }
     });
 
-    it('has no two knobs on the same spot', () => {
-        const controls = getSynthControls(DEFAULT_SYNTH_PARAMS_A);
+    it.each(['sawtooth', 'macro-va'] as const)('has no two knobs on the same spot (%s)', (waveform) => {
+        const controls = getSynthControls({ ...DEFAULT_SYNTH_PARAMS_A, waveform });
         for (let i = 0; i < controls.length; i++) {
             for (let j = i + 1; j < controls.length; j++) {
                 const dx = (controls[i].x - controls[j].x) * RACK_W;

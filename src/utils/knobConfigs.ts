@@ -38,10 +38,10 @@ export const getMacroSynthControls = (params: SynthParams, engine: MacroEngineIn
         { id: 'macroFmMod', label: 'FM ENV', x: 0.22, y: 0.85, size: 0.07, value: (m.fmMod + 1) / 2, valueDisplay: bipolar(m.fmMod) },
         { id: 'macroTimbreMod', label: 'T ENV', x: 0.36, y: 0.85, size: 0.07, value: (m.timbreMod + 1) / 2, valueDisplay: bipolar(m.timbreMod) },
         { id: 'macroMorphMod', label: 'M ENV', x: 0.50, y: 0.85, size: 0.07, value: (m.morphMod + 1) / 2, valueDisplay: bipolar(m.morphMod) },
-        { id: 'macroGlide', label: 'GLIDE', x: 0.70, y: 0.62, size: 0.08, value: m.glide, valueDisplay: m.glide <= 0 ? 'OFF' : pct(m.glide) },
-        { id: 'macroSpread', label: 'SPREAD', x: 0.68, y: 0.85, size: 0.07, value: m.spread, valueDisplay: pct(m.spread) },
+        { id: 'macroGlide', label: 'GLIDE', x: 0.65, y: 0.62, size: 0.08, value: m.glide, valueDisplay: m.glide <= 0 ? 'OFF' : pct(m.glide) },
+        { id: 'macroSpread', label: 'SPREAD', x: 0.63, y: 0.85, size: 0.07, value: m.spread, valueDisplay: pct(m.spread) },
         { id: 'pitch', label: 'TUNE', x: 0.10, y: 0.50, size: 0.09, value: (params.pitch + 24) / 48, valueDisplay: `${params.pitch > 0 ? '+' : ''}${params.pitch.toFixed(1)}st` },
-        { id: 'volume', label: 'LEVEL', x: 0.90, y: 0.50, size: 0.10, value: params.volume, valueDisplay: `${Math.round(params.volume * 100)}%` },
+        { id: 'volume', label: 'LEVEL', x: 0.10, y: 0.82, size: 0.10, value: params.volume, valueDisplay: `${Math.round(params.volume * 100)}%` },
     ];
 };
 
@@ -59,8 +59,8 @@ export const getSynthControls = (params: SynthParams): KnobConfig[] => {
         { id: 'filterMode', label: 'MODE', x: 0.65, y: 0.60, size: 0.08, value: filterModeValue, valueDisplay: filterModeValue > 0 ? '24dB' : '18dB' },
         { id: 'pitch', label: 'TUNE', x: 0.10, y: 0.50, size: 0.09, value: (params.pitch + 24) / 48, valueDisplay: `${params.pitch > 0 ? '+' : ''}${params.pitch.toFixed(1)}st` },
         { id: 'drive', label: 'DRIVE', x: 0.10, y: 0.80, size: 0.09, value: params.drive ?? 0, valueDisplay: `${Math.round((params.drive ?? 0) * 100)}%` },
-        { id: 'length', label: 'GATE', x: 0.77, y: 0.86, size: 0.09, value: (params.length || 0.25) / 2, valueDisplay: `${(params.length || 0.25).toFixed(2)}s` },
-        { id: 'volume', label: 'LEVEL', x: 0.92, y: 0.86, size: 0.10, value: params.volume, valueDisplay: `${Math.round(params.volume * 100)}%` },
+        { id: 'length', label: 'GATE', x: 0.22, y: 0.86, size: 0.09, value: (params.length || 0.25) / 2, valueDisplay: `${(params.length || 0.25).toFixed(2)}s` },
+        { id: 'volume', label: 'LEVEL', x: 0.63, y: 0.86, size: 0.10, value: params.volume, valueDisplay: `${Math.round(params.volume * 100)}%` },
         { id: 'delayMix', label: 'DLY MIX', x: 0.35, y: 0.86, size: 0.07, value: params.delayMix, valueDisplay: `${Math.round(params.delayMix * 100)}%` },
         { id: 'delayTime', label: 'DLY TIME', x: 0.50, y: 0.86, size: 0.07, value: params.delayTime, valueDisplay: `${params.delayTime.toFixed(2)}s` },
     ];
