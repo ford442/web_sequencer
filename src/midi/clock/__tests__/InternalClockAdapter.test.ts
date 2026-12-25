@@ -100,6 +100,63 @@ describe('InternalClockAdapter', () => {
     adapter.stop();
   });
 
+  describe('a planned start (#1597 P5)', () => {
+    const makeCtx = (over: Partial<AudioContext> = {}) =>
+      ({
+        state: 'running',
+        currentTime: 10,
+        resume: vi.fn(),
+        audioWorklet: { addModule: vi.fn().mockResolvedValue(undefined) },
+        destination: {},
+        ...over,
+      }) as unknown as AudioContext;
+
+    it('is asked for right before the worklet starts, and holds the fallback back until it is due', async () => {
+      Object.defineProperty(navigator, 'userAgent', { value: FIREFOX_UA, configurable: true });
+      vi.useFakeTimers();
+      const nodes = stubWorkletNode();
+      vi.spyOn(engineTelemetry, 'logEngineFallback').mockImplementation(() => {});
+      const plan = vi.fn(() => ({ audioTime: 10.5, absStep: 48 }));
+      const adapter = new InternalClockAdapter(makeCtx(), 120, 0, 32, plan);
+      const starting = adapter.ensureStarted();
+      expect(plan).not.toHaveBeenCalled();
+      await starting;
+      expect(nodes[0].port.postMessage).toHaveBeenLastCalledWith({ type: 'start', at: 10.5, absStep: 48 });
+      vi.advanceTimersByTime(500);
+      expect(nodes[0].disconnect).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(STEP_LOOKAHEAD_MS);
+      expect(nodes[0].disconnect).toHaveBeenCalled();
+      adapter.stop();
+    });
+
+    it('is where the main-thread clock begins too', async () => {
+      Object.defineProperty(navigator, 'userAgent', {
+        value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+        configurable: true,
+      });
+      vi.useFakeTimers();
+      const adapter = new InternalClockAdapter(makeCtx(), 600, 0, 32, () => ({ audioTime: 10.02, absStep: 33 }));
+      const steps: number[][] = [];
+      adapter.onStep((...args) => steps.push(args));
+      await adapter.ensureStarted();
+      expect(steps).toEqual([[1, 10.02, 33]]);
+      adapter.stop();
+    });
+
+    it('is not asked for by a clock stopped while its worklet was loading', async () => {
+      Object.defineProperty(navigator, 'userAgent', { value: FIREFOX_UA, configurable: true });
+      const nodes = stubWorkletNode();
+      const plan = vi.fn(() => null);
+      const adapter = new InternalClockAdapter(makeCtx(), 120, 0, 32, plan);
+      const starting = adapter.ensureStarted();
+      adapter.dispose();
+      await starting;
+      expect(plan).not.toHaveBeenCalled();
+      expect(nodes).toHaveLength(0);
+      expect(adapter.isRunning()).toBe(false);
+    });
+  });
+
   describe('worklet that never answers (#1492, Firefox)', () => {
     const makeCtx = () =>
       ({

@@ -1,0 +1,374 @@
+/**
+ * Browsers playing one room, in simulated time: each has its own
+ * `performance.now()` origin, its own AudioContext and its own output latency.
+ * What is compared is when a step would be heard, on the one clock they do
+ * not know.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import type { ClockStart, StartPlanner, StepCallback } from '@/midi/clock/types';
+import type { RoomRole } from '../providers/webrtc/roomKeys';
+import { START_LEAD_MS, RoomTransport, TRANSPORT_MAP } from '../room/roomTransport';
+import type { RoomRun } from '../room/roomRun';
+
+/** True time, in milliseconds. */
+let t = 0;
+let browsers: Browser[] = [];
+const REMOTE = 'remote';
+
+class Browser {
+    readonly doc = new Y.Doc();
+    readonly role: RoomRole;
+    readonly origin: number;
+    readonly audioOrigin: number;
+    readonly latency: number;
+    linked = new Set<Browser>();
+    clockKnown = true;
+    ready = true;
+    slave = false;
+    playing = false;
+    started: { heardAt: number; step: number }[] = [];
+    meter = { tempo: 120, swing: 50, timeSignature: [4, 4] as [number, number] };
+    transport!: RoomTransport;
+    private planner: StartPlanner | null = null;
+    private onStep: StepCallback = () => {};
+    private songListener = () => {};
+    private roomListener = () => {};
+
+    constructor(role: RoomRole = 'editor') {
+        const n = browsers.length;
+        this.role = role;
+        this.origin = 1_000_000 * (n + 1) + 0.123 * n;
+        this.audioOrigin = 37 * n;
+        this.latency = 0.01 + 0.04 * n;
+        browsers.push(this);
+    }
+
+    enter(): this {
+        this.transport = new RoomTransport({
+            doc: this.doc,
+            provider: {
+                role: this.role,
+                now: () => this.now(),
+                clockOffset: (id) => {
+                    const other = [...this.linked].find((b) => b.doc.clientID === id);
+                    return other && this.clockKnown ? other.origin - this.origin : null;
+                },
+                peers: () => [...this.linked].map((b) => b.doc.clientID),
+                subscribe: (listener) => {
+                    this.roomListener = listener;
+                    return () => {};
+                },
+            },
+            clock: {
+                setStartPlanner: (planner) => {
+                    this.planner = planner;
+                },
+                replan: () => {
+                    if (this.playing) this.startClock();
+                },
+                onStep: (cb) => {
+                    this.onStep = cb;
+                    return () => {};
+                },
+                isSlaveMode: () => this.slave,
+            },
+            song: {
+                read: () => this.meter,
+                subscribe: (listener) => {
+                    this.songListener = listener;
+                    return () => {};
+                },
+            },
+            setPlaying: (playing) => this.setPlaying(playing),
+            canPlay: () => this.ready,
+        });
+        return this;
+    }
+
+    now = () => t + this.origin;
+
+    /** The app: PLAY and STOP, by whoever. */
+    setPlaying(playing: boolean): void {
+        if (playing === this.playing) return;
+        this.playing = playing;
+        this.transport.appPlaying(playing);
+        if (playing) this.startClock();
+    }
+
+    setMeter(meter: Partial<Browser['meter']>): void {
+        this.meter = { ...this.meter, ...meter };
+        this.songListener();
+    }
+
+    /** `absStep` of our clock is heard at true time `heardAt`. */
+    step(absStep: number, heardAt: number): void {
+        this.onStep(absStep % 32, (heardAt / 1000) + this.audioOrigin, absStep);
+    }
+
+    get last() {
+        return this.started.at(-1);
+    }
+
+    notifyRoom(): void {
+        this.roomListener();
+    }
+
+    private startClock(): void {
+        // currentTime is ahead of what is heard by the latency.
+        const context = {
+            currentTime: t / 1000 + this.audioOrigin + this.latency,
+            sampleRate: 48_000,
+            outputLatency: this.latency,
+            getOutputTimestamp: () => ({ contextTime: t / 1000 + this.audioOrigin, performanceTime: this.now() }),
+        } as unknown as AudioContext;
+        const start: ClockStart | null = this.planner?.(context) ?? null;
+        this.started.push(start
+            ? { heardAt: (start.audioTime - this.audioOrigin) * 1000, step: start.absStep }
+            : { heardAt: t + this.latency * 1000, step: 0 });
+    }
+}
+
+function link(a: Browser, b: Browser): void {
+    a.linked.add(b);
+    b.linked.add(a);
+    for (const [from, to] of [[a, b], [b, a]]) {
+        Y.applyUpdate(to.doc, Y.encodeStateAsUpdate(from.doc), REMOTE);
+        from.doc.on('update', (update: Uint8Array, origin: unknown) => {
+            // 30 ms on the way.
+            if (origin !== REMOTE && from.linked.has(to)) setTimeout(() => Y.applyUpdate(to.doc, update, REMOTE), 30);
+        });
+    }
+    a.notifyRoom();
+    b.notifyRoom();
+}
+
+function unlink(a: Browser, b: Browser): void {
+    a.linked.delete(b);
+    b.linked.delete(a);
+    a.notifyRoom();
+    b.notifyRoom();
+}
+
+function pass(ms: number): void {
+    for (let i = 0; i < ms; i++) {
+        t += 1;
+        vi.advanceTimersByTime(1);
+    }
+}
+
+const runOf = (b: Browser) => b.doc.getMap(TRANSPORT_MAP).get('run') as RoomRun;
+
+beforeEach(() => {
+    vi.useFakeTimers();
+    t = 5000;
+});
+afterEach(() => {
+    browsers.forEach((b) => b.transport?.destroy());
+    browsers = [];
+    vi.useRealTimers();
+});
+
+describe('RoomTransport', () => {
+    it('PLAY in one browser starts all of them on one instant, STOP stops them', () => {
+        const [a, b, c] = [new Browser().enter(), new Browser().enter(), new Browser('viewer').enter()];
+        link(a, b);
+        link(a, c);
+        link(b, c);
+        a.setPlaying(true);
+        expect(b.playing).toBe(false);
+        pass(50);
+        expect([b.playing, c.playing]).toEqual([true, true]);
+        for (const x of [a, b, c]) {
+            expect(x.started).toHaveLength(1);
+            expect(x.last!.step).toBe(0);
+            expect(x.last!.heardAt).toBeCloseTo(5000 + START_LEAD_MS, 3);
+            expect(x.transport.getSnapshot()).toEqual({ follow: true, roomPlaying: true });
+        }
+        pass(3000);
+        b.setPlaying(false);
+        pass(50);
+        expect([a.playing, c.playing]).toEqual([false, false]);
+        expect(c.transport.getSnapshot().roomPlaying).toBe(false);
+        // Nobody answered the stop with another one, or a start.
+        pass(1000);
+        expect(browsers.map((x) => x.started.length)).toEqual([1, 1, 1]);
+    });
+
+    it('alone in the room, PLAY does not wait', () => {
+        const a = new Browser().enter();
+        a.setPlaying(true);
+        expect(a.last!.heardAt - t).toBeLessThan(150);
+        expect(runOf(a)).toMatchObject({ playing: true, anchorStep: 0, tempo: 120, stepsPerBar: 16 });
+    });
+
+    it('whoever joins later comes in on the next bar, at the step the others are on', () => {
+        const a = new Browser().enter();
+        a.setMeter({ tempo: 100, swing: 62 });
+        a.setPlaying(true);
+        const { heardAt } = a.last!;
+        pass(7000);
+        const b = new Browser().enter();
+        link(a, b);
+        pass(300);
+        const bar = 16 * 150;
+        expect(b.playing).toBe(true);
+        expect(b.last!.step).toBe(48);
+        expect(b.last!.heardAt).toBeCloseTo(heardAt + 3 * bar, 3);
+    });
+
+    it('waits for the other clock before it follows', () => {
+        const a = new Browser().enter();
+        a.setPlaying(true);
+        pass(500);
+        const b = new Browser().enter();
+        b.clockKnown = false;
+        link(a, b);
+        pass(1000);
+        expect(b.playing).toBe(false);
+        // PLAY now would be a run of its own, against the room's: it waits too.
+        b.setPlaying(true);
+        pass(300);
+        expect(runOf(a).by).toBe(a.doc.clientID);
+        b.clockKnown = true;
+        pass(300);
+        expect(b.last!.step % 16).toBe(0);
+        expect((b.last!.heardAt - a.last!.heardAt) % 2000).toBeCloseTo(0, 3);
+    });
+
+    it('does not start the audio of somebody who has not, but PLAY joins the run', () => {
+        const [a, b] = [new Browser().enter(), new Browser().enter()];
+        b.ready = false;
+        link(a, b);
+        a.setPlaying(true);
+        pass(1000);
+        expect(b.playing).toBe(false);
+        expect(b.transport.getSnapshot().roomPlaying).toBe(true);
+        b.setPlaying(true);
+        expect(b.last).toMatchObject({ step: 16 });
+        expect(runOf(b).by).toBe(a.doc.clientID);
+    });
+
+    it('two PLAYs at once end up on one run', () => {
+        const [a, b] = [new Browser().enter(), new Browser().enter()];
+        link(a, b);
+        a.setPlaying(true);
+        b.setPlaying(true);
+        pass(200);
+        expect(runOf(a)).toEqual(runOf(b));
+        expect(a.last!.heardAt).toBeCloseTo(b.last!.heardAt, 3);
+        expect(a.last!.step).toBe(b.last!.step);
+        expect([a.playing, b.playing]).toEqual([true, true]);
+    });
+
+    it('a viewer cannot start or stop the room, and STOP is theirs alone', () => {
+        const [a, v] = [new Browser().enter(), new Browser('viewer').enter()];
+        link(a, v);
+        v.setPlaying(true);
+        pass(100);
+        expect(runOf(v)).toBeUndefined();
+        expect(a.playing).toBe(false);
+        v.setPlaying(false);
+        a.setPlaying(true);
+        pass(100);
+        expect(v.playing).toBe(true);
+        v.setPlaying(false);
+        // The run changes, and does not pull them back in.
+        a.setMeter({ tempo: 130 });
+        pass(600);
+        a.step(8, t);
+        pass(100);
+        expect(runOf(v).tempo).toBe(130);
+        expect([a.playing, v.playing]).toEqual([true, false]);
+        // The next PLAY does.
+        a.setPlaying(false);
+        pass(100);
+        a.setPlaying(true);
+        pass(100);
+        expect(v.playing).toBe(true);
+    });
+
+    it('after a tempo change the run is written again from what is playing', () => {
+        const a = new Browser().enter();
+        a.setPlaying(true);
+        const { heardAt } = a.last!;
+        pass(1000);
+        a.setMeter({ tempo: 121 });
+        a.setMeter({ tempo: 122 });
+        a.step(8, heardAt + 1000);
+        expect(runOf(a).tempo).toBe(120);
+        pass(600);
+        const at = heardAt + 1600;
+        a.step(13, at);
+        expect(runOf(a)).toMatchObject({ tempo: 122, anchorStep: 13 });
+        const b = new Browser().enter();
+        link(a, b);
+        pass(100);
+        expect(b.last!.step).toBe(16);
+        expect(b.last!.heardAt).toBeCloseTo(at + 3 * (15_000 / 122), 3);
+    });
+
+    it('when the browser the run is timed on leaves, one that plays takes over', () => {
+        const [a, b] = [new Browser().enter(), new Browser().enter()];
+        link(a, b);
+        a.setPlaying(true);
+        pass(500);
+        const first = b.last!.heardAt;
+        unlink(a, b);
+        a.transport.destroy();
+        pass(100);
+        b.step(8, first + 1000);
+        expect(runOf(b)).toMatchObject({ playing: true, by: b.doc.clientID, anchorStep: 8 });
+        const c = new Browser().enter();
+        link(b, c);
+        pass(200);
+        expect(c.last!.step).toBe(16);
+        expect(c.last!.heardAt).toBeCloseTo(first + 2000, 3);
+    });
+
+    it('ignores a run left in the doc by somebody long gone', () => {
+        const a = new Browser();
+        a.doc.getMap(TRANSPORT_MAP).set('run', {
+            id: 'old', playing: true, tempo: 90, swing: 50, stepsPerBar: 16, anchorStep: 0, anchorAt: 1, by: 12345,
+        });
+        a.enter();
+        expect(a.playing).toBe(false);
+        expect(a.transport.getSnapshot().roomPlaying).toBe(false);
+        a.setPlaying(true);
+        expect(runOf(a)).toMatchObject({ tempo: 120, by: a.doc.clientID });
+    });
+
+    it('a browser that does not follow, or runs on MIDI clock, is on its own', () => {
+        const [a, b, c] = [new Browser().enter(), new Browser().enter(), new Browser().enter()];
+        b.transport.setFollow(false);
+        c.slave = true;
+        link(a, b);
+        link(a, c);
+        a.setPlaying(true);
+        pass(100);
+        expect([b.playing, c.playing]).toEqual([false, false]);
+        b.setPlaying(true);
+        b.setPlaying(false);
+        pass(100);
+        expect(a.playing).toBe(true);
+        b.transport.setFollow(true);
+        pass(10);
+        expect(b.playing).toBe(true);
+        expect((b.last!.heardAt - a.last!.heardAt) % 2000).toBeCloseTo(0, 3);
+    });
+
+    it.each<[string, unknown]>([
+        ['a word', 'play'],
+        ['tempo 0', { tempo: 0 }],
+        ['no bar', { stepsPerBar: 0 }],
+        ['nonsense time', { anchorAt: 'soon' }],
+    ])('a peer that writes %s starts nothing', (_what, change) => {
+        const [a, b] = [new Browser().enter(), new Browser().enter()];
+        link(a, b);
+        const good = { id: 'x', playing: true, tempo: 120, swing: 50, stepsPerBar: 16, anchorStep: 0, anchorAt: a.now(), by: a.doc.clientID };
+        a.doc.getMap(TRANSPORT_MAP).set('run', typeof change === 'string' ? change : { ...good, ...(change as object) });
+        pass(100);
+        expect(b.playing).toBe(false);
+        expect(b.transport.getSnapshot().roomPlaying).toBe(false);
+    });
+});

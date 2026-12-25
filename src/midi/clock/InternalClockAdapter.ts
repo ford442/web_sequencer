@@ -5,7 +5,7 @@ import { attachWorkletPerf } from '../../utils/workletPerfBridge';
 import { engineTelemetry, isAppleWebKit, logEngineFallback } from '../../utils/engineTelemetry';
 import { deriveStepLookaheadMs } from './stepLookahead';
 import type { ClockStepMessage } from '../../shared/rt/clock';
-import { type StepCallback, type TransportClock, type TransportSyncTelemetry } from './types';
+import type { ClockStart, StartPlanner, StepCallback, TransportClock, TransportSyncTelemetry } from './types';
 
 function ensureClockModule(context: AudioContext): Promise<void> {
   // The registry keeps one load per context, so a re-init context loads it too.
@@ -35,9 +35,12 @@ export class InternalClockAdapter implements TransportClock {
   private workletUnresponsive = false;
   /** Current step lookahead (ms), derived from the context's latency; see stepLookahead.ts. */
   private lookaheadMs: number;
+  private readonly planStart: StartPlanner;
+  private disposed = false;
 
-  constructor(context: AudioContext, tempo: number, swing: number, steps: number) {
+  constructor(context: AudioContext, tempo: number, swing: number, steps: number, planStart: StartPlanner = () => null) {
     this.context = context;
+    this.planStart = planStart;
     this.tempo = tempo;
     this.swing = swing;
     this.steps = steps;
@@ -69,6 +72,7 @@ export class InternalClockAdapter implements TransportClock {
       if (this.context.state === 'suspended') {
         await ensureRunning('programmatic', this.context);
       }
+      if (this.disposed) return;
 
       this.lookaheadMs = deriveStepLookaheadMs(this.context);
       engineTelemetry.recordStepLookahead(this.lookaheadMs);
@@ -84,6 +88,8 @@ export class InternalClockAdapter implements TransportClock {
       }
 
       await ensureClockModule(this.context);
+      // Stopped while the module loaded: a clock nobody owns must not start.
+      if (this.disposed) return;
       this.workletUnresponsive = false;
 
       if (this.clockNode) {
@@ -118,12 +124,13 @@ export class InternalClockAdapter implements TransportClock {
       node.port.postMessage({ type: 'setSwing', swing: this.swing });
       node.port.postMessage({ type: 'setSteps', steps: this.steps });
       node.port.postMessage({ type: 'setLookahead', lookahead: this.lookaheadMs / 1000 });
-      node.port.postMessage({ type: 'start' });
+      const start = this.planStart(this.context);
+      node.port.postMessage(start ? { type: 'start', at: start.audioTime, absStep: start.absStep } : { type: 'start' });
 
       node.connect(this.context.destination);
       this.clockNode = node;
       this.running = true;
-      this.armStepWatchdog(node);
+      this.armStepWatchdog(node, start);
     })().finally(() => {
       this.startPromise = null;
     });
@@ -174,8 +181,9 @@ export class InternalClockAdapter implements TransportClock {
    * node and run the timer WebKit already uses. This is the only fallback: the
    * main-thread clock is not a second scheduler, it is the existing one.
    */
-  private armStepWatchdog(node: AudioWorkletNode): void {
+  private armStepWatchdog(node: AudioWorkletNode, start: ClockStart | null): void {
     this.clearStepWatchdog();
+    const untilStartMs = start ? Math.max(0, (start.audioTime - this.context.currentTime) * 1000) : 0;
     this.stepWatchdog = setTimeout(() => {
       this.stepWatchdog = null;
       if (this.clockNode !== node) return;
@@ -189,7 +197,7 @@ export class InternalClockAdapter implements TransportClock {
       this.clockNode = null;
       this.workletUnresponsive = true;
       this.startMainThreadClock();
-    }, this.lookaheadMs);
+    }, untilStartMs + this.lookaheadMs);
   }
 
   private clearStepWatchdog(): void {
@@ -202,9 +210,10 @@ export class InternalClockAdapter implements TransportClock {
   private startMainThreadClock(): void {
     this.stopMainThreadClock();
     this.running = true;
-    this.mainThreadNextStep = 0;
-    this.mainThreadAbsStep = 0;
-    this.mainThreadNextAt = this.context.currentTime;
+    const start = this.planStart(this.context);
+    this.mainThreadAbsStep = start?.absStep ?? 0;
+    this.mainThreadNextStep = this.mainThreadAbsStep % this.steps;
+    this.mainThreadNextAt = start?.audioTime ?? this.context.currentTime;
     this.tickMainThreadClock();
   }
 
@@ -263,6 +272,7 @@ export class InternalClockAdapter implements TransportClock {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.stop();
     this.stepListeners.clear();
   }

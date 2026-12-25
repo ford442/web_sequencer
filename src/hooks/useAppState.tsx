@@ -364,7 +364,7 @@ export function useAppState() {
         isEngineReady,
         pattern, setPattern, patternRef,
         currentStepRef, sequencerRef, activeKeyboardNotesRef,
-        isPlaying, setIsPlaying,
+        isPlaying, setIsPlaying, setTransportPlaying: setSchedPlaying,
         isRecording, setIsRecording,
         isAutomationRecording, setIsAutomationRecording,
         viewMode, setViewMode,

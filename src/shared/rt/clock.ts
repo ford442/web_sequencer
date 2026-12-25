@@ -55,6 +55,10 @@ export interface ClockControlMessage {
   steps?: number;
   /** Seconds. */
   lookahead?: number;
+  /** `start`: AudioContext time of the first step (default: the next block). */
+  at?: number;
+  /** `start`: absolute index of the first step (default 0). */
+  absStep?: number;
 }
 
 /** Clock worklet → main thread, once per step, `lookahead` ahead of `audioTime`. */
@@ -64,6 +68,6 @@ export interface ClockStepMessage {
   step: number;
   /** AudioContext time of the step's exact sample. */
   audioTime: number;
-  /** Steps since start; never wraps. */
+  /** Steps since the run began; never wraps. */
   absStep: number;
 }

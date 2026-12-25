@@ -16,6 +16,7 @@ import { trackStepFor, transportGrid } from '../utils/songMeter';
 import { trackMuteSoloStore } from '../stores/trackMuteSoloStore';
 import { isE2eMode, setE2eTransportStep, setE2eSessionState } from '../e2e/probe';
 import { scheduleAtAudioTime } from '../midi/clock/scheduleAtAudioTime';
+import { transportClockController } from '../midi/clock/TransportClockController';
 import { TICKS_PER_BAR } from '../importers/rbs/types';
 import {
     playbackHealthMonitor,
@@ -233,7 +234,12 @@ export const useStepHandler = ({
             const spm = Math.max(1, meter.stepCount);
             const length = arrangementEnd(arrangement);
             let pos: number;
-            if (isFirstStepRef.current) {
+            if (absStep > 0 && absStep === transportClockController.startStep) {
+                // Joined a room's run partway (#1597 P5): the song is where the run is.
+                isFirstStepRef.current = false;
+                lastTrakBarRef.current = -1;
+                pos = absStep;
+            } else if (isFirstStepRef.current) {
                 isFirstStepRef.current = false;
                 lastTrakBarRef.current = -1;
                 pos = step;

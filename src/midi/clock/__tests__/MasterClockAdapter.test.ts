@@ -57,4 +57,25 @@ describe('MasterClockAdapter', () => {
     expect(midiPortManager.sendImmediate).toHaveBeenCalledWith(0xfc);
     master.dispose();
   });
+
+  it('starts MIDI at the time a planned run begins, not at PLAY', async () => {
+    const ctx = {
+      currentTime: 1,
+      state: 'running',
+      destination: {},
+      audioWorklet: { addModule: vi.fn().mockResolvedValue(undefined) },
+      resume: vi.fn().mockResolvedValue(undefined),
+    } as unknown as AudioContext;
+    const master = new MasterClockAdapter(ctx, 120, 0, 32, 'out1', () => ({ audioTime: 1.4, absStep: 16 }));
+    master.start();
+    expect(midiPortManager.send).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(midiPortManager.send).toHaveBeenCalled());
+    const sent = vi.mocked(midiPortManager.send).mock.calls;
+    expect(sent[0]).toEqual([[0xfa], 1400]);
+    // The first clock pulse is on the start, none before it.
+    expect(sent[1][0]).toEqual([0xf8]);
+    expect(sent[1][1]).toBeCloseTo(1400, 6);
+    expect(midiPortManager.sendImmediate).not.toHaveBeenCalled();
+    master.dispose();
+  });
 });

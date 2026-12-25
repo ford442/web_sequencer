@@ -17,6 +17,10 @@
 // Every step message carries `step` (wraps at `numSteps`) and `absStep` (steps
 // since start, never wraps) — per-track loop lengths read the latter.
 //
+// A run normally begins with step 0 in the next block. `start` can name another
+// step and the time it falls at: that is how a room of browsers starts on one
+// bar (#1597 P5).
+//
 // Lookahead (#1344 P5): with `setLookahead`, a step is posted up to that many
 // seconds before it falls, still stamped with its exact `audioTime`. The main
 // thread then schedules notes for a frame that has not been rendered yet, and
@@ -46,19 +50,22 @@ class ClockProcessor extends AudioWorkletProcessor {
     private absStep = 0;
     // How far ahead of a step's sample its message is posted.
     private lookaheadSamples = 0;
+    // AudioContext time the first step falls at, until the first block has placed it.
+    private startAt: number | null = null;
 
     private readonly stepMessage: ClockStepMessage = { type: 'step', step: 0, audioTime: 0, absStep: 0 };
 
     constructor() {
         super();
         this.port.onmessage = (e: MessageEvent<ClockControlMessage>) => {
-            const { type, tempo, swing, steps, lookahead } = e.data;
+            const { type, tempo, swing, steps, lookahead, at, absStep } = e.data;
             switch (type) {
                 case 'start':
                     this.sampleCursor = 0;
                     this.nextStepAtSample = 0;
-                    this.nextStep = 0;
-                    this.absStep = 0;
+                    this.absStep = absStep != null && Number.isInteger(absStep) && absStep > 0 ? absStep : 0;
+                    this.nextStep = this.absStep % this.numSteps;
+                    this.startAt = at != null && Number.isFinite(at) ? at : null;
                     this.running = true;
                     break;
                 case 'stop':
@@ -117,6 +124,11 @@ class ClockProcessor extends AudioWorkletProcessor {
             // Post every step that falls before this block ends — plus the
             // lookahead — stamped with that sample's exact AudioContext time
             // (currentTime is the time of the block's first sample).
+            if (this.startAt !== null) {
+                // A time already past starts now.
+                this.nextStepAtSample = this.sampleCursor + Math.max(0, (this.startAt - currentTime) * sampleRate);
+                this.startAt = null;
+            }
             const blockStart = this.sampleCursor;
             const horizon = blockStart + blockSize + this.lookaheadSamples;
             for (let stepSample = Math.ceil(this.nextStepAtSample); stepSample < horizon;
