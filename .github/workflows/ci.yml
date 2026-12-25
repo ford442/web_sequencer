@@ -144,7 +144,9 @@ jobs:
 
   test-integration:
     name: Integration + native tests
-    needs: test-unit
+    # Not `needs: test-unit`: one flaky unit test must not skip this job and hide
+    # what it would have found.
+    needs: source-integrity
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
