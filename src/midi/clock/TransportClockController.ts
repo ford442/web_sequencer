@@ -50,6 +50,10 @@ export class TransportClockController {
     return this.firstStep;
   }
 
+  get audioContext(): AudioContext | null {
+    return this.context;
+  }
+
   setContext(context: AudioContext | null): void {
     if (this.context === context) return;
     this.disposeAdapter();

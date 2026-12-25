@@ -36,12 +36,13 @@ afterEach(async () => {
 });
 
 describe('?collab flag', () => {
-    it('is local only for collab=local', () => {
+    it('names a mode it knows, or none', () => {
         expect(collabModeFromSearch('?collab=local')).toBe('local');
         expect(collabModeFromSearch('?e2e=1&collab=local')).toBe('local');
         expect(collabModeFromSearch('')).toBeNull();
         expect(collabModeFromSearch('?collab')).toBeNull();
-        expect(collabModeFromSearch('?collab=webrtc')).toBeNull();
+        expect(collabModeFromSearch('?collab=webrtc')).toBe('webrtc');
+        expect(collabModeFromSearch('?collab=relay')).toBeNull();
     });
 });
 

@@ -45,12 +45,14 @@ export interface SongMeterNow {
 export interface RoomTransportOptions {
     doc: Y.Doc;
     provider: Pick<WebrtcProvider, 'role' | 'now' | 'clockOffset' | 'peers' | 'subscribe'>;
-    clock: Pick<TransportClockController, 'setStartPlanner' | 'replan' | 'onStep' | 'isSlaveMode'>;
+    clock: Pick<TransportClockController, 'setStartPlanner' | 'replan' | 'onStep' | 'isSlaveMode' | 'audioContext'>;
     song: { read(): SongMeterNow; subscribe(listener: () => void): () => void };
     /** Starts or stops the app's transport. */
     setPlaying(playing: boolean): void;
     /** False until the person has started the audio engine. */
     canPlay(): boolean;
+    /** The app is playing already; the room hears of it. */
+    playing?: boolean;
 }
 
 export interface RoomTransportSnapshot {
@@ -77,7 +79,6 @@ export class RoomTransport {
     private current: CurrentRun | null = null;
     /** A run this browser stopped following while it went on. */
     private leftRun: string | null = null;
-    private context: AudioContext | null = null;
     private peers = new Set<number>();
     private rewrite = false;
     private settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -87,6 +88,7 @@ export class RoomTransport {
         this.options = options;
         this.map = options.doc.getMap(TRANSPORT_MAP);
         this.peers = new Set(options.provider.peers());
+        this.playing = options.playing ?? false;
         const onRun = (_event: unknown, transaction: Y.Transaction) => {
             this.publish();
             if (!transaction.local) this.catchUp();
@@ -152,7 +154,6 @@ export class RoomTransport {
 
     /** Called by the clock as it starts: on the room's bar, if there is one. */
     private plan(context: AudioContext): ClockStart | null {
-        this.context = context;
         this.current = null;
         if (!this.following()) return null;
         const { provider } = this.options;
@@ -174,25 +175,19 @@ export class RoomTransport {
         }
         if (provider.role !== 'editor') return null;
         const startsAt = Math.max(earliest, now + (this.peers.size > 0 ? START_LEAD_MS : 0));
-        const started = this.write({
-            ...this.meter(),
-            id: crypto.randomUUID(),
-            playing: true,
-            anchorStep: 0,
-            anchorAt: startsAt,
-            by: this.options.doc.clientID,
-        });
+        const started = this.writeNew(0, startsAt);
         return this.begin(started, startsAt, output.audioTimeAt(startsAt), 0);
     }
 
     private begin(run: RoomRun, startsAt: number, audioTime: number, absStep: number): ClockStart {
         this.current = { id: run.id, anchorAt: run.anchorAt, startsAt };
         this.leftRun = null;
+        this.publish();
         return { audioTime, absStep };
     }
 
-    /** Do what the room does now. */
-    private catchUp(): void {
+    /** Do what the room does now. Also for the app to call when it has become able to play. */
+    catchUp(): void {
         const run = this.run();
         if (!run || !this.following()) return;
         if (!run.playing) {
@@ -249,15 +244,21 @@ export class RoomTransport {
         this.catchUp();
     }
 
-    /** Write the run again from a step of our own, when that is due. */
+    /** Write the run from a step of our own, when that is due. */
     private onStep(audioTime: number, absStep: number): void {
-        if (!this.rewrite || !this.context) return;
+        const { clock, provider, doc } = this.options;
+        const announce = this.playing && !this.current && this.following() && !this.roomPlays(this.run());
+        if (!(this.rewrite || announce) || !clock.audioContext || provider.role !== 'editor') return;
         this.rewrite = false;
+        const heardAt = readOutputClock(clock.audioContext, provider.now()).heardAt(audioTime);
         const run = this.playedRun();
-        if (!run || this.options.provider.role !== 'editor') return;
-        const heardAt = readOutputClock(this.context, this.options.provider.now()).heardAt(audioTime);
-        const written = this.write({ ...run, ...this.meter(), anchorStep: absStep, anchorAt: heardAt, by: this.options.doc.clientID });
-        if (this.current) this.current.anchorAt = written.anchorAt;
+        if (run) {
+            this.write({ ...run, ...this.meter(), anchorStep: absStep, anchorAt: heardAt, by: doc.clientID });
+            if (this.current) this.current.anchorAt = heardAt;
+        } else if (announce) {
+            // Playing since before the room: from here on it is the room's run.
+            this.begin(this.writeNew(absStep, heardAt), heardAt, audioTime, absStep);
+        }
     }
 
     // ---- the doc ----
@@ -275,6 +276,12 @@ export class RoomTransport {
     private write(run: RoomRun): RoomRun {
         this.options.doc.transact(() => this.map.set(RUN_KEY, { ...run }), TRANSPORT_ORIGIN);
         return run;
+    }
+
+    private writeNew(anchorStep: number, anchorAt: number): RoomRun {
+        return this.write({
+            ...this.meter(), id: crypto.randomUUID(), playing: true, anchorStep, anchorAt, by: this.options.doc.clientID,
+        });
     }
 
     private meter(): Pick<RoomRun, 'tempo' | 'swing' | 'stepsPerBar'> {
@@ -295,10 +302,14 @@ export class RoomTransport {
         return run.by === this.options.doc.clientID ? 0 : this.options.provider.clockOffset(run.by);
     }
 
+    /** Whether anybody plays `run`: one left in the doc by somebody long gone says nothing. */
+    private roomPlays(run: RoomRun | null): boolean {
+        return run?.playing === true
+            && (run.by === this.options.doc.clientID ? this.playing && this.current !== null : this.peers.has(run.by));
+    }
+
     private publish(force = false): void {
-        const run = this.run();
-        const roomPlaying = run?.playing === true
-            && (run.by === this.options.doc.clientID ? this.playing : this.peers.has(run.by));
+        const roomPlaying = this.roomPlays(this.run());
         if (!force && roomPlaying === this.snapshot.roomPlaying) return;
         this.snapshot = { ...this.snapshot, roomPlaying };
         for (const listener of [...this.listeners]) listener();

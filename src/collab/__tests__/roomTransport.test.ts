@@ -45,6 +45,7 @@ class Browser {
     }
 
     enter(): this {
+        const context = () => this.context();
         this.transport = new RoomTransport({
             doc: this.doc,
             provider: {
@@ -72,6 +73,9 @@ class Browser {
                     return () => {};
                 },
                 isSlaveMode: () => this.slave,
+                get audioContext() {
+                    return context();
+                },
             },
             song: {
                 read: () => this.meter,
@@ -82,6 +86,7 @@ class Browser {
             },
             setPlaying: (playing) => this.setPlaying(playing),
             canPlay: () => this.ready,
+            playing: this.playing,
         });
         return this;
     }
@@ -114,15 +119,18 @@ class Browser {
         this.roomListener();
     }
 
-    private startClock(): void {
-        // currentTime is ahead of what is heard by the latency.
-        const context = {
+    /** `currentTime` is ahead of what is heard by the latency. */
+    private context(): AudioContext {
+        return {
             currentTime: t / 1000 + this.audioOrigin + this.latency,
             sampleRate: 48_000,
             outputLatency: this.latency,
             getOutputTimestamp: () => ({ contextTime: t / 1000 + this.audioOrigin, performanceTime: this.now() }),
         } as unknown as AudioContext;
-        const start: ClockStart | null = this.planner?.(context) ?? null;
+    }
+
+    private startClock(): void {
+        const start: ClockStart | null = this.planner?.(this.context()) ?? null;
         this.started.push(start
             ? { heardAt: (start.audioTime - this.audioOrigin) * 1000, step: start.absStep }
             : { heardAt: t + this.latency * 1000, step: 0 });
@@ -324,6 +332,28 @@ describe('RoomTransport', () => {
         pass(200);
         expect(c.last!.step).toBe(16);
         expect(c.last!.heardAt).toBeCloseTo(first + 2000, 3);
+    });
+
+    it('a song that was playing before it was shared is heard by whoever joins, without a restart', () => {
+        const a = new Browser();
+        a.playing = true;
+        a.enter();
+        expect(a.transport.getSnapshot().roomPlaying).toBe(false);
+        a.step(21, t + 40);
+        expect(runOf(a)).toMatchObject({ playing: true, anchorStep: 21 });
+        expect(a.transport.getSnapshot().roomPlaying).toBe(true);
+        expect(a.started).toHaveLength(0);
+        a.step(22, t + 165);
+        expect(runOf(a)).toMatchObject({ anchorStep: 21 });
+        const b = new Browser().enter();
+        const at = t + 40;
+        link(a, b);
+        pass(100);
+        expect(b.last!.step).toBe(32);
+        expect(b.last!.heardAt).toBeCloseTo(at + 11 * 125, 3);
+        a.setPlaying(false);
+        pass(100);
+        expect(b.playing).toBe(false);
     });
 
     it('ignores a run left in the doc by somebody long gone', () => {

@@ -7,6 +7,8 @@ import { useHyphonNativeStatus } from '../../hooks/useHyphonNativeReady'
 import { requestPythonEngine, usePythonEngine } from '../../pyodide/pythonEngineStore'
 import { LoadingOverlay } from '../LoadingOverlay'
 import { AISongImportOverlay } from '../AISongImportOverlay'
+import { collabRoomStore } from '../../stores/collabRoomStore'
+import { useValueStore } from '../../stores/valueStore'
 
 const TOAST_KEYS = ['toast', 'setToast'] as const
 
@@ -29,7 +31,10 @@ export const CrashRecoveryNode = React.memo(() => {
         }
     }, [restoreProject, loadCloudData, showToast])
 
-    if (!(isInitialized && pendingRestore)) return null
+    // In a room, restoring would replace everybody's song; it can wait until they leave.
+    const inRoom = useValueStore(collabRoomStore) !== null
+
+    if (!(isInitialized && pendingRestore) || inRoom) return null
     return (
         <CrashRecoveryPrompt
             onRestore={() => { void handleRestoreProject() }}
