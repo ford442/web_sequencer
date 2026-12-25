@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getSynthControls } from '@/utils/knobConfigs';
-import { DEFAULT_SYNTH_PARAMS_A } from '@/constants';
+import { getBass2Controls, getSynthControls } from '@/utils/knobConfigs';
+import { DEFAULT_BASS2_PARAMS, DEFAULT_SYNTH_PARAMS_A } from '@/constants';
 
 /**
  * #1395 — the oscillator selector on SYNTH A / B is a right-hand column
@@ -13,6 +13,15 @@ import { DEFAULT_SYNTH_PARAMS_A } from '@/constants';
 const COLUMN_LEFT = 0.70;
 const RACK_W = 968;
 const RACK_H = 380;
+
+describe('getBass2Controls layout', () => {
+    // BASS 2's column (waveform and 303 voice) is narrower: it starts at x ≈ 0.747.
+    it('keeps every knob clear of the oscillator column', () => {
+        for (const c of getBass2Controls(DEFAULT_BASS2_PARAMS)) {
+            expect(c.x + (c.size * 280) / RACK_W, `${c.id} (${c.label})`).toBeLessThanOrEqual(0.74);
+        }
+    });
+});
 
 describe('getSynthControls layout', () => {
     it('keeps every knob, label and REC dot clear of the oscillator selector column', () => {
