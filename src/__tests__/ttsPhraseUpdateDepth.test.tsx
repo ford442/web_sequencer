@@ -7,6 +7,12 @@ import { AppStateProvider } from '../contexts/AppStateContext';
 import { CompactLayoutProvider } from '../contexts/CompactLayoutContext';
 import { samplerBanksStore } from '../stores/samplerBanksStore';
 import { liveProject } from '../collab/liveProject';
+// App loads these two through `lazy()`. Importing them here too means the
+// transform of their chunks (Yjs, the chassis) is paid while the file is
+// collected, so the waits below time the app and not a cold import: on a CI
+// runner that import alone outlasted a 30 s wait.
+import '../collab/CollabBridge';
+import '../components/appParts/ChassisNode';
 
 vi.mock('../services/AISongStorage', () => ({
     AISongStorage: { saveSong: vi.fn(), loadSong: vi.fn() },
