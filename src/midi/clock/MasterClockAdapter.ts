@@ -87,6 +87,11 @@ export class MasterClockAdapter implements TransportClock {
     this.internal.setSteps(steps);
   }
 
+  nudge(seconds: number): void {
+    this.startAudioTime += seconds;
+    this.internal.nudge(seconds);
+  }
+
   resync(): void {
     this.nextPulseIndex = 0;
     this.startAudioTime = this.context.currentTime;

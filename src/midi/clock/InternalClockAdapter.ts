@@ -171,6 +171,11 @@ export class InternalClockAdapter implements TransportClock {
     this.clockNode?.port.postMessage({ type: 'setSteps', steps });
   }
 
+  nudge(seconds: number): void {
+    this.mainThreadNextAt += seconds;
+    this.clockNode?.port.postMessage({ type: 'nudge', by: seconds });
+  }
+
   resync(): void {
     /* Internal clock resets on start/stop only. */
   }

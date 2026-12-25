@@ -46,3 +46,15 @@ export function readOutputClock(context: AudioContext, now = performance.now()):
 export function earliestStart(context: AudioContext, clock: OutputClock): number {
   return clock.heardAt(context.currentTime + deriveStepLookaheadMs(context) / 1000 + START_MARGIN_SEC);
 }
+
+/** Measured: 0.2 s, and 1 s on a busy machine. */
+const SETTLED_AFTER_SEC = 1.2;
+
+/**
+ * Whether an output has found its pace. While the browser fills the buffers of
+ * a context that has just started, the time at which a frame is heard jumps by
+ * up to tens of milliseconds, and a start planned then is off by as much.
+ */
+export function outputSettled(context: AudioContext): boolean {
+  return context.currentTime >= SETTLED_AFTER_SEC;
+}

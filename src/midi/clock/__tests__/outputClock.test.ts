@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { earliestStart, readOutputClock } from '../outputClock';
+import { earliestStart, outputSettled, readOutputClock } from '../outputClock';
 
 const context = (over: object) => ({ currentTime: 20, sampleRate: 48000, baseLatency: 0.01, outputLatency: 0.03, ...over }) as unknown as AudioContext;
 
@@ -27,5 +27,11 @@ describe('readOutputClock', () => {
     // 30 ms of latency, 55 ms of lookahead (latency + margin), 20 ms for the worklet.
     expect(at).toBeGreaterThan(5000 + 30 + 40);
     expect(at).toBeLessThan(5000 + 150);
+  });
+});
+
+describe('outputSettled', () => {
+  it('is no for a context that has only just started', () => {
+    expect([0, 0.9, 1.5, 60].map((currentTime) => outputSettled(context({ currentTime })))).toEqual([false, false, true, true]);
   });
 });

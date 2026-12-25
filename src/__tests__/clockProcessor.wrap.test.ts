@@ -181,3 +181,32 @@ describe('a planned start (#1597 P5)', () => {
     }
   });
 });
+
+describe('clock-processor nudge', () => {
+  it('moves the steps still to come, not the ones before, and not their numbers', () => {
+    const clock = makeClock(16);
+    runSteps(clock, 3);
+    clock.port.send({ type: 'nudge', by: 20 / SAMPLE_RATE });
+    runSteps(clock, 5);
+    clock.port.send({ type: 'nudge', by: -50 / SAMPLE_RATE });
+    clock.port.send({ type: 'nudge', by: Number.NaN });
+    const msgs = runSteps(clock, 7);
+    expect(sampleTimes(msgs)).toEqual([0, 400, 800, 1220, 1620, 1970, 2370]);
+    expect(msgs.map((m) => m.absStep)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it('moves a start that is planned', () => {
+    const clock = makeClock(16);
+    clock.port.send({ type: 'start', at: 1280 / SAMPLE_RATE, absStep: 16 });
+    clock.port.send({ type: 'nudge', by: 10 / SAMPLE_RATE });
+    expect(sampleTimes(runSteps(clock, 2))).toEqual([1290, 1690]);
+  });
+
+  it('never puts a step in the past', () => {
+    const clock = makeClock(16);
+    runSteps(clock, 2);
+    clock.port.send({ type: 'nudge', by: -10 });
+    const [, second, third] = sampleTimes(runSteps(clock, 3));
+    expect(third).toBeGreaterThan(second);
+  });
+});

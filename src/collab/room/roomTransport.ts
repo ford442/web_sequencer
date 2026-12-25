@@ -9,9 +9,10 @@
  * measured to its writer, and turned into this browser's audio time through
  * the time its output is heard (`outputClock.ts`).
  *
- * After the start each browser runs on its own audio clock. Tempo changes reach
- * all of them through the song; the run is then written again from what is
- * really playing, for those who join later.
+ * After the start each browser runs on its own audio clock, and holds it to the
+ * run: sound cards differ a little, and one that skips a buffer is late from
+ * then on. Tempo changes reach all of them through the song; the run is then
+ * written again from what is really playing.
  */
 
 import type * as Y from 'yjs';
@@ -19,10 +20,10 @@ import type { TimeSignature } from '@/utils/musicTheory';
 import { stepsPerBar } from '@/utils/musicTheory';
 import type { TransportClockController } from '@/midi/clock/TransportClockController';
 import type { ClockStart } from '@/midi/clock/types';
-import { earliestStart, readOutputClock } from '@/midi/clock/outputClock';
+import { earliestStart, outputSettled, readOutputClock } from '@/midi/clock/outputClock';
 import { MAX_REMOTE_TEMPO, MIN_REMOTE_TEMPO } from '../remoteShape';
 import type { WebrtcProvider } from '../providers/webrtc';
-import { nextBar, parseRun, type RoomRun } from './roomRun';
+import { dueAt, nextBar, parseRun, type RoomRun } from './roomRun';
 
 /** Root map of the doc. Not song data: never undone, saved in no song. */
 export const TRANSPORT_MAP = 'transport';
@@ -35,6 +36,16 @@ export const START_LEAD_MS = 400;
 /** A tempo drag is one change. */
 const SETTLE_MS = 500;
 const CLOCK_RETRY_MS = 200;
+/** How often a start that was planned is looked at again until it is heard. */
+const START_CHECK_MS = 50;
+/** Less than this is noise, or not worth a correction. */
+const HOLD_MS = 3;
+/** This many steps in a row must agree on how late we are. */
+const HOLD_STEPS = 5;
+/** Corrected at once: nobody hears a step moved by this much. */
+const MAX_NUDGE_MS = 15;
+/** Further off than this, start again on the next bar. */
+const MAX_LATE_MS = 100;
 
 export interface SongMeterNow {
     tempo: number;
@@ -45,7 +56,7 @@ export interface SongMeterNow {
 export interface RoomTransportOptions {
     doc: Y.Doc;
     provider: Pick<WebrtcProvider, 'role' | 'now' | 'clockOffset' | 'peers' | 'subscribe'>;
-    clock: Pick<TransportClockController, 'setStartPlanner' | 'replan' | 'onStep' | 'isSlaveMode' | 'audioContext'>;
+    clock: Pick<TransportClockController, 'setStartPlanner' | 'replan' | 'nudge' | 'onStep' | 'isSlaveMode' | 'audioContext'>;
     song: { read(): SongMeterNow; subscribe(listener: () => void): () => void };
     /** Starts or stops the app's transport. */
     setPlaying(playing: boolean): void;
@@ -67,6 +78,8 @@ interface CurrentRun {
     anchorAt: number;
     /** When this browser's first step is heard. */
     startsAt: number;
+    /** Our steps have the run's numbers, so its times are ours. */
+    held: boolean;
 }
 
 export class RoomTransport {
@@ -83,6 +96,9 @@ export class RoomTransport {
     private rewrite = false;
     private settleTimer: ReturnType<typeof setTimeout> | null = null;
     private retryTimer: ReturnType<typeof setTimeout> | null = null;
+    private startTimer: ReturnType<typeof setInterval> | null = null;
+    /** How late the last few steps were, in milliseconds. */
+    private late: number[] = [];
 
     constructor(options: RoomTransportOptions) {
         this.options = options;
@@ -147,6 +163,7 @@ export class RoomTransport {
         this.release.forEach((off) => off());
         if (this.settleTimer !== null) clearTimeout(this.settleTimer);
         if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+        this.stopStartCheck();
         this.listeners.clear();
     }
 
@@ -164,8 +181,12 @@ export class RoomTransport {
         if (run?.playing) {
             const offset = this.offsetTo(run);
             if (offset !== null) {
-                const { step, at } = nextBar(run, now + offset, earliest + offset);
-                return this.begin(run, at - offset, output.audioTimeAt(at - offset), step);
+                // Joining takes a moment of its own, and the start is watched for as long.
+                const joining = run.anchorAt <= now + offset;
+                const from = joining ? Math.max(earliest, now + START_LEAD_MS) : earliest;
+                const { step, at } = nextBar(run, now + offset, from + offset);
+                const held = Math.abs(dueAt(run, step) - at) < 1;
+                return this.begin(run, at - offset, output.audioTimeAt(at - offset), step, held);
             }
             if (this.peers.has(run.by)) {
                 // They are playing and we will know their clock in a moment.
@@ -179,11 +200,36 @@ export class RoomTransport {
         return this.begin(started, startsAt, output.audioTimeAt(startsAt), 0);
     }
 
-    private begin(run: RoomRun, startsAt: number, audioTime: number, absStep: number): ClockStart {
-        this.current = { id: run.id, anchorAt: run.anchorAt, startsAt };
+    private begin(run: RoomRun, startsAt: number, audioTime: number, absStep: number, held = true): ClockStart {
+        this.current = { id: run.id, anchorAt: run.anchorAt, startsAt, held };
         this.leftRun = null;
+        this.late = [];
+        this.watchStart(audioTime);
         this.publish();
         return { audioTime, absStep };
+    }
+
+    /** Starting is work, and may make the output skip: move the first step until it is on its way. */
+    private watchStart(audioTime: number): void {
+        this.stopStartCheck();
+        let planned = audioTime;
+        this.startTimer = setInterval(() => {
+            const { clock, provider } = this.options;
+            const now = provider.now();
+            if (!this.current || !clock.audioContext || now > this.current.startsAt - START_CHECK_MS) {
+                this.stopStartCheck();
+                return;
+            }
+            const late = readOutputClock(clock.audioContext, now).heardAt(planned) - this.current.startsAt;
+            if (Math.abs(late) < HOLD_MS / 2 || Math.abs(late) > MAX_LATE_MS) return;
+            planned -= late / 1000;
+            clock.nudge(-late / 1000);
+        }, START_CHECK_MS);
+    }
+
+    private stopStartCheck(): void {
+        if (this.startTimer !== null) clearInterval(this.startTimer);
+        this.startTimer = null;
     }
 
     /** Do what the room does now. Also for the app to call when it has become able to play. */
@@ -199,7 +245,11 @@ export class RoomTransport {
             return;
         }
         if (!this.playing) {
-            if (run.id !== this.leftRun && this.options.canPlay()) this.options.setPlaying(true);
+            if (run.id === this.leftRun || !this.options.canPlay()) return;
+            // Better a bar late than out of time: sound that has only just been started is not even yet.
+            const { audioContext } = this.options.clock;
+            if (audioContext && !outputSettled(audioContext)) this.retrySoon();
+            else this.options.setPlaying(true);
             return;
         }
         const { current } = this;
@@ -224,8 +274,7 @@ export class RoomTransport {
         this.settleTimer = setTimeout(() => {
             this.settleTimer = null;
             const played = this.playedRun();
-            const meter = this.meter();
-            if (played && (Object.keys(meter) as (keyof typeof meter)[]).some((key) => played[key] !== meter[key])) this.rewrite = true;
+            if (played && !this.sameMeter(played)) this.rewrite = true;
         }, SETTLE_MS);
     }
 
@@ -244,8 +293,34 @@ export class RoomTransport {
         this.catchUp();
     }
 
-    /** Write the run from a step of our own, when that is due. */
     private onStep(audioTime: number, absStep: number): void {
+        this.writeFrom(audioTime, absStep);
+        this.hold(audioTime, absStep);
+    }
+
+    /** Stay on the run: once several steps agree that we are off, move the next ones. */
+    private hold(audioTime: number, absStep: number): void {
+        const { clock, provider } = this.options;
+        const run = this.playedRun();
+        const offset = run && this.offsetTo(run);
+        // Alone there is nobody to be in time with; after a tempo change the run is not true yet.
+        if (!run || offset === null || !this.current?.held || !clock.audioContext || this.peers.size === 0 || !this.sameMeter(run)) {
+            this.late = [];
+            return;
+        }
+        const heardAt = readOutputClock(clock.audioContext, provider.now()).heardAt(audioTime);
+        this.late = [...this.late, heardAt - (dueAt(run, absStep) - offset)].slice(-HOLD_STEPS);
+        const sorted = [...this.late].sort((a, b) => a - b);
+        if (sorted.length < HOLD_STEPS || sorted[HOLD_STEPS - 1] - sorted[0] > HOLD_MS) return;
+        const late = sorted[HOLD_STEPS >> 1];
+        if (Math.abs(late) <= HOLD_MS) return;
+        this.late = [];
+        if (Math.abs(late) > MAX_LATE_MS) clock.replan();
+        else clock.nudge(-Math.max(-MAX_NUDGE_MS, Math.min(MAX_NUDGE_MS, late)) / 1000);
+    }
+
+    /** Write the run from a step of our own, when that is due. */
+    private writeFrom(audioTime: number, absStep: number): void {
         const { clock, provider, doc } = this.options;
         const announce = this.playing && !this.current && this.following() && !this.roomPlays(this.run());
         if (!(this.rewrite || announce) || !clock.audioContext || provider.role !== 'editor') return;
@@ -291,6 +366,11 @@ export class RoomTransport {
             swing: Math.min(100, Math.max(0, swing)),
             stepsPerBar: stepsPerBar(timeSignature) ?? 16,
         };
+    }
+
+    private sameMeter(run: RoomRun): boolean {
+        const meter = this.meter();
+        return (Object.keys(meter) as (keyof typeof meter)[]).every((key) => run[key] === meter[key]);
     }
 
     private following(): boolean {

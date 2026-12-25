@@ -51,12 +51,17 @@ export function stepOffsetMs(run: Pick<RoomRun, 'tempo' | 'swing'>, step: number
     return step * base + late;
 }
 
+/** When `step` of `run` is due, on the clock of the run's writer. */
+export function dueAt(run: RoomRun, step: number): number {
+    return run.anchorAt - stepOffsetMs(run, run.anchorStep) + stepOffsetMs(run, step);
+}
+
 /**
  * The first bar of `run` that can still be made: it starts at `earliest` or
  * later. Times are on the clock of the run's writer.
  */
 export function nextBar(run: RoomRun, now: number, earliest: number): { step: number; at: number } {
-    const zero = run.anchorAt - stepOffsetMs(run, run.anchorStep);
+    const zero = dueAt(run, 0);
     const bar = run.stepsPerBar;
     const barMs = stepOffsetMs({ tempo: run.tempo, swing: 50 }, bar);
     // A run about to begin has nothing before its first step.

@@ -60,6 +60,8 @@ export interface TransportClock {
   setSwing(swing: number): void;
   setSteps(steps: number): void;
   resync(): void;
+  /** Move the steps still to come by `seconds`. Not in slave mode, where they are somebody else's. */
+  nudge?(seconds: number): void;
   onStep(cb: StepCallback): () => void;
   getTelemetry(): TransportSyncTelemetry;
   dispose(): void;

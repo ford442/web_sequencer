@@ -20,7 +20,8 @@ class Browser {
     readonly doc = new Y.Doc();
     readonly role: RoomRole;
     readonly origin: number;
-    readonly audioOrigin: number;
+    /** AudioContext time minus true time, in seconds. Jumps while the audio starts up. */
+    audioOrigin: number;
     readonly latency: number;
     linked = new Set<Browser>();
     clockKnown = true;
@@ -28,6 +29,11 @@ class Browser {
     slave = false;
     playing = false;
     started: { heardAt: number; step: number }[] = [];
+    /** Runs its clock: 16ths at 120 BPM, each announced 55 ms ahead. */
+    live = false;
+    steps: { step: number; heardAt: number }[] = [];
+    nudges: number[] = [];
+    private next = { audioTime: 0, step: 0 };
     meter = { tempo: 120, swing: 50, timeSignature: [4, 4] as [number, number] };
     transport!: RoomTransport;
     private planner: StartPlanner | null = null;
@@ -45,7 +51,7 @@ class Browser {
     }
 
     enter(): this {
-        const context = () => this.context();
+        const context = () => this.context;
         this.transport = new RoomTransport({
             doc: this.doc,
             provider: {
@@ -67,6 +73,10 @@ class Browser {
                 },
                 replan: () => {
                     if (this.playing) this.startClock();
+                },
+                nudge: (seconds) => {
+                    this.nudges.push(seconds * 1000);
+                    this.next.audioTime += seconds;
                 },
                 onStep: (cb) => {
                     this.onStep = cb;
@@ -111,6 +121,15 @@ class Browser {
         this.onStep(absStep % 32, (heardAt / 1000) + this.audioOrigin, absStep);
     }
 
+    tick(): void {
+        while (this.live && this.playing && this.next.audioTime <= this.context.currentTime + 0.055) {
+            const { audioTime, step } = this.next;
+            this.steps.push({ step, heardAt: (audioTime - this.audioOrigin) * 1000 });
+            this.next = { audioTime: audioTime + 0.125, step: step + 1 };
+            this.onStep(step % 32, audioTime, step);
+        }
+    }
+
     get last() {
         return this.started.at(-1);
     }
@@ -120,20 +139,28 @@ class Browser {
     }
 
     /** `currentTime` is ahead of what is heard by the latency. */
-    private context(): AudioContext {
-        return {
-            currentTime: t / 1000 + this.audioOrigin + this.latency,
-            sampleRate: 48_000,
-            outputLatency: this.latency,
-            getOutputTimestamp: () => ({ contextTime: t / 1000 + this.audioOrigin, performanceTime: this.now() }),
-        } as unknown as AudioContext;
-    }
+    private readonly context = ((browser: Browser) => ({
+        get currentTime() {
+            return t / 1000 + browser.audioOrigin + browser.latency;
+        },
+        sampleRate: 48_000,
+        get outputLatency() {
+            return browser.latency;
+        },
+        getOutputTimestamp: () => ({ contextTime: t / 1000 + browser.audioOrigin, performanceTime: browser.now() }),
+    }) as unknown as AudioContext)(this);
 
     private startClock(): void {
-        const start: ClockStart | null = this.planner?.(this.context()) ?? null;
-        this.started.push(start
-            ? { heardAt: (start.audioTime - this.audioOrigin) * 1000, step: start.absStep }
-            : { heardAt: t + this.latency * 1000, step: 0 });
+        const start: ClockStart | null = this.planner?.(this.context) ?? null;
+        const audioTime = start?.audioTime ?? t / 1000 + this.latency + this.audioOrigin;
+        const next = (this.next = { audioTime, step: start?.absStep ?? 0 });
+        const heardAt = () => (next.audioTime - this.audioOrigin) * 1000;
+        this.started.push({
+            step: start?.absStep ?? 0,
+            get heardAt() {
+                return heardAt();
+            },
+        });
     }
 }
 
@@ -162,6 +189,7 @@ function pass(ms: number): void {
     for (let i = 0; i < ms; i++) {
         t += 1;
         vi.advanceTimersByTime(1);
+        browsers.forEach((b) => b.tick());
     }
 }
 
@@ -210,12 +238,12 @@ describe('RoomTransport', () => {
         expect(runOf(a)).toMatchObject({ playing: true, anchorStep: 0, tempo: 120, stepsPerBar: 16 });
     });
 
-    it('whoever joins later comes in on the next bar, at the step the others are on', () => {
+    it('whoever joins later comes in on the next bar they can make in time, at the step the others are on', () => {
         const a = new Browser().enter();
         a.setMeter({ tempo: 100, swing: 62 });
         a.setPlaying(true);
         const { heardAt } = a.last!;
-        pass(7000);
+        pass(6500);
         const b = new Browser().enter();
         link(a, b);
         pass(300);
@@ -242,6 +270,82 @@ describe('RoomTransport', () => {
         pass(300);
         expect(b.last!.step % 16).toBe(0);
         expect((b.last!.heardAt - a.last!.heardAt) % 2000).toBeCloseTo(0, 3);
+    });
+
+    it('somebody whose audio has only just started waits until its timing is even', () => {
+        const a = new Browser().enter();
+        a.setPlaying(true);
+        pass(4300);
+        const b = new Browser();
+        b.audioOrigin = -t / 1000;
+        b.enter();
+        link(a, b);
+        pass(300);
+        b.audioOrigin += 0.03;
+        pass(300);
+        b.audioOrigin -= 0.05;
+        expect(b.started).toEqual([]);
+        pass(1200);
+        expect(b.started).toHaveLength(1);
+        const { step, heardAt } = b.last!;
+        expect(step % 16).toBe(0);
+        // 120 BPM: a step is 125 ms.
+        expect(heardAt).toBeCloseTo(a.last!.heardAt + step * 125, 3);
+    });
+
+    describe('staying on the run', () => {
+        /** A plays; B has joined and is about to start, or has been playing for a while. */
+        const join = (ms: number) => {
+            const [a, b] = [new Browser().enter(), new Browser().enter()];
+            a.live = b.live = true;
+            a.setPlaying(true);
+            pass(3000);
+            link(a, b);
+            pass(ms);
+            // From here on: joining may plan more than once, as A times the run anew for B.
+            b.started = [];
+            b.nudges = [];
+            return { a, b, off: () => b.steps.at(-1)!.heardAt - (a.started[0].heardAt + b.steps.at(-1)!.step * 125) };
+        };
+
+        it('a start that was planned moves when the output skips before it', () => {
+            const { b, off } = join(50);
+            expect(b.steps).toEqual([]);
+            b.audioOrigin -= 0.01;
+            while (b.steps.length === 0) pass(1);
+            expect(off()).toBeCloseTo(0, 3);
+            expect(b.nudges).toHaveLength(1);
+        });
+
+        it('a steady error is taken back in small moves, a large one by coming in again on a bar', () => {
+            const { b, off } = join(5000);
+            expect(b.nudges).toEqual([]);
+            b.audioOrigin -= 0.04;
+            pass(200);
+            expect(off()).toBeCloseTo(40, 3);
+            pass(4000);
+            expect(Math.abs(off())).toBeLessThan(3);
+            expect(b.nudges.map(Math.round)).toEqual([-15, -15, -10]);
+            expect(b.started).toEqual([]);
+            b.audioOrigin -= 0.3;
+            pass(4000);
+            expect(off()).toBeCloseTo(0, 3);
+            expect(b.started).toHaveLength(1);
+        });
+
+        it('leaves small errors, unsteady ones, and somebody who plays alone', () => {
+            const { a, b } = join(5000);
+            b.audioOrigin -= 0.002;
+            pass(2000);
+            for (let i = 0; i < 40; i++) {
+                b.audioOrigin += i % 2 ? 0.02 : -0.02;
+                pass(125);
+            }
+            unlink(a, b);
+            a.audioOrigin -= 0.04;
+            pass(2000);
+            expect([a.nudges, b.nudges, a.started.length, b.started.length]).toEqual([[], [], 1, 0]);
+        });
     });
 
     it('does not start the audio of somebody who has not, but PLAY joins the run', () => {

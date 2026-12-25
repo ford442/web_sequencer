@@ -49,7 +49,7 @@ export const MAX_CLOCK_LOOKAHEAD_SEC = 0.5;
 
 /** Main thread → clock worklet. */
 export interface ClockControlMessage {
-  type: 'start' | 'stop' | 'setTempo' | 'setSwing' | 'setSteps' | 'setLookahead';
+  type: 'start' | 'stop' | 'setTempo' | 'setSwing' | 'setSteps' | 'setLookahead' | 'nudge';
   tempo?: number;
   swing?: number;
   steps?: number;
@@ -59,6 +59,8 @@ export interface ClockControlMessage {
   at?: number;
   /** `start`: absolute index of the first step (default 0). */
   absStep?: number;
+  /** `nudge`: seconds to move every step still to come by (negative: earlier). */
+  by?: number;
 }
 
 /** Clock worklet → main thread, once per step, `lookahead` ahead of `audioTime`. */

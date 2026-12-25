@@ -121,6 +121,11 @@ export class TransportClockController {
     this.rebuildAdapter();
   }
 
+  /** Move the steps still to come by `seconds`, without a restart. */
+  nudge(seconds: number): void {
+    if (this.playing) this.adapter?.nudge?.(seconds);
+  }
+
   stop(): void {
     this.playing = false;
     this.run++;

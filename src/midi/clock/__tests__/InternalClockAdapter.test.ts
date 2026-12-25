@@ -122,6 +122,8 @@ describe('InternalClockAdapter', () => {
       expect(plan).not.toHaveBeenCalled();
       await starting;
       expect(nodes[0].port.postMessage).toHaveBeenLastCalledWith({ type: 'start', at: 10.5, absStep: 48 });
+      adapter.nudge(0.01);
+      expect(nodes[0].port.postMessage).toHaveBeenLastCalledWith({ type: 'nudge', by: 0.01 });
       vi.advanceTimersByTime(500);
       expect(nodes[0].disconnect).not.toHaveBeenCalled();
       vi.advanceTimersByTime(STEP_LOOKAHEAD_MS);
