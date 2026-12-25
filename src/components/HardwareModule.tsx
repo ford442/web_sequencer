@@ -145,7 +145,7 @@ export const HardwareModule = memo(
         }, [automationMenu, closeAutomationMenu]);
 
         return (
-            <div ref={containerRef} className={`relative touch-none hyphon-chrome-panel hyphon-rack-surface ${children ? 'overflow-visible' : 'overflow-hidden'}`} style={{ width: '100%', height: '100%', minHeight: isCompact ? '260px' : '220px' }}>
+            <div ref={containerRef} data-collab-scope={title} className={`relative touch-none hyphon-chrome-panel hyphon-rack-surface ${children ? 'overflow-visible' : 'overflow-hidden'}`} style={{ width: '100%', height: '100%', minHeight: isCompact ? '260px' : '220px' }}>
                 <RackPanelChrome vents />
                 {automationMenu && onAutomationLaneAction && (
                     <div

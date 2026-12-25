@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { PROTOCOL_VERSION, createLocalProvider, type LocalProviderOptions } from '../providers/local';
 import type { CollabProvider } from '../providers/types';
-import { bindPeerCursors, cursorAt, PEER_CURSOR_ATTR, peerColor } from '../peerCursors';
+import { bindPeerCursors, controlAt, cursorAt, PEER_COLORS, PEER_CURSOR_ATTR, peerColor, peerColors } from '../peerCursors';
 import { createChannelHub, type ChannelHub } from './channelHub';
 
 const ROOM = 'project:presence';
@@ -176,5 +176,93 @@ describe('peer cursors on the grid', () => {
         kick1.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
         await hub.settle();
         expect(kick1.getAttribute(PEER_CURSOR_ATTR)).toBe(String(a.doc.clientID));
+    });
+});
+
+/** A knob in each of two panels, a clip and a Song Mode cell. */
+function controls() {
+    document.body.innerHTML = `
+        <div data-collab-scope="SYNTH A"><div role="slider" tabindex="0" aria-label="Cutoff"></div></div>
+        <div data-collab-scope="SYNTH B"><div role="slider" tabindex="0" aria-label="Cutoff (automated)"></div></div>
+        <div role="slider" aria-label="Pan"></div><div role="slider" aria-label="Pan"></div>
+        <div role="button" data-clip-id="c1"><span>Clip</span></div>
+        <div role="gridcell" data-collab-id="cell:kick:3"></div>`;
+    const [cutoffA, cutoffB, pan1, pan2] = document.querySelectorAll<HTMLElement>('[role="slider"]');
+    return {
+        cutoffA, cutoffB, pan1, pan2,
+        clip: document.querySelector<HTMLElement>('[data-clip-id]')!,
+        cell: document.querySelector<HTMLElement>('[role="gridcell"]')!,
+    };
+}
+
+describe('peer cursors on knobs and in the song view', () => {
+    it('names a control by what the page says about it', () => {
+        const { cutoffA, cutoffB, clip, cell } = controls();
+        expect(controlAt(cutoffA)).toBe('knob:SYNTH A/Cutoff');
+        // Automation changes the label, not the knob.
+        expect(controlAt(cutoffB)).toBe('knob:SYNTH B/Cutoff');
+        expect(controlAt(clip.firstChild!.parentNode)).toBe('clip:c1');
+        expect(controlAt(clip.querySelector('span'))).toBe('clip:c1');
+        expect(controlAt(cell)).toBe('cell:kick:3');
+        expect(controlAt(document.body)).toBeNull();
+        cutoffA.setAttribute('aria-label', 'x'.repeat(200));
+        expect(controlAt(cutoffA)).toBeNull();
+    });
+
+    it('a knob being turned stays shown while the pointer leaves it', () => {
+        const { cutoffA, cell } = controls();
+        const setPresence = vi.fn();
+        cleanups.push(bindPeerCursors({ setPresence, presence: () => new Map(), subscribe: () => () => {} }));
+        const over = (el: Element) => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        cutoffA.focus();
+        over(document.body);
+        over(cell);
+        over(document.body);
+        expect(setPresence.mock.calls).toEqual([
+            [{ cursor: null, control: 'knob:SYNTH A/Cutoff' }],
+            [{ cursor: null, control: 'cell:kick:3' }],
+            [{ cursor: null, control: 'knob:SYNTH A/Cutoff' }],
+        ]);
+    });
+
+    it('outlines what each peer is on, in the colour the room gave them', () => {
+        const { cutoffA, cutoffB, pan1, pan2, clip, cell } = controls();
+        const on = (control: string) => ({ cursor: null, control });
+        const presence = new Map([
+            [1, on('knob:SYNTH B/Cutoff')], [2, on('clip:c1')], [3, on('cell:kick:3')],
+            // Two knobs answer to that, so neither is marked; the last is nothing at all.
+            [4, on('knob:/Pan')], [5, on('clip:"] , * , [x="')],
+        ]);
+        cleanups.push(bindPeerCursors(
+            { setPresence: () => {}, presence: () => presence, subscribe: () => () => {} },
+            { colorOf: (id) => `rgb(${id}, 0, 0)` },
+        ));
+        const mark = (el: Element) => el.getAttribute(PEER_CURSOR_ATTR);
+        expect([cutoffA, cutoffB, pan1, pan2, clip, cell].map(mark)).toEqual([null, '1', null, null, '2', '3']);
+        expect(clip.style.getPropertyValue('--peer-color')).toBe('rgb(2, 0, 0)');
+    });
+
+    it('marks an element that appears after the peer went there', () => {
+        vi.useFakeTimers();
+        try {
+            cleanups.push(bindPeerCursors({
+                setPresence: () => {}, presence: () => new Map([[1, { cursor: null, control: 'clip:c1' }]]), subscribe: () => () => {},
+            }));
+            const { clip } = controls();
+            expect(clip.hasAttribute(PEER_CURSOR_ATTR)).toBe(false);
+            vi.advanceTimersByTime(1000);
+            expect(clip.getAttribute(PEER_CURSOR_ATTR)).toBe('1');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('gives everyone in a full room a colour of their own, the same in each tab', () => {
+        // All of them would like the first colour.
+        const ids = Array.from({ length: 8 }, (_, i) => i * PEER_COLORS.length);
+        const colors = peerColors(ids);
+        expect(new Set(colors.values()).size).toBe(8);
+        expect(peerColors([...ids].reverse())).toEqual(colors);
+        expect(peerColors([13]).get(13)).toBe(peerColor(13));
     });
 });

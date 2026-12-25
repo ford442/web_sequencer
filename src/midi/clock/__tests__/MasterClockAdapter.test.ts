@@ -2,11 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MasterClockAdapter } from '../MasterClockAdapter';
 import { midiPortManager } from '../../MidiPortManager';
 
+const port = vi.hoisted(() => ({
+  send: vi.fn((_data: number[], _atDomTime: number) => true),
+  sendImmediate: vi.fn(() => true),
+}));
+
 vi.mock('../../MidiPortManager', () => ({
   midiPortManager: {
     selectOutput: vi.fn(),
-    send: vi.fn(() => true),
-    sendImmediate: vi.fn(() => true),
+    send: port.send,
+    sendImmediate: port.sendImmediate,
     getOutputs: vi.fn(() => [{ id: 'out1', name: 'Loopback' }]),
   },
 }));
@@ -55,6 +60,27 @@ describe('MasterClockAdapter', () => {
     expect(midiPortManager.send).toHaveBeenCalled();
     master.stop();
     expect(midiPortManager.sendImmediate).toHaveBeenCalledWith(0xfc);
+    master.dispose();
+  });
+
+  it('starts MIDI at the time a planned run begins, not at PLAY', async () => {
+    const ctx = {
+      currentTime: 1,
+      state: 'running',
+      destination: {},
+      audioWorklet: { addModule: vi.fn().mockResolvedValue(undefined) },
+      resume: vi.fn().mockResolvedValue(undefined),
+    } as unknown as AudioContext;
+    const master = new MasterClockAdapter(ctx, 120, 0, 32, 'out1', () => ({ audioTime: 1.4, absStep: 16 }));
+    master.start();
+    expect(port.send).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(port.send).toHaveBeenCalled());
+    const sent = port.send.mock.calls;
+    expect(sent[0]).toEqual([[0xfa], 1400]);
+    // The first clock pulse is on the start, none before it.
+    expect(sent[1][0]).toEqual([0xf8]);
+    expect(sent[1][1]).toBeCloseTo(1400, 6);
+    expect(port.sendImmediate).not.toHaveBeenCalled();
     master.dispose();
   });
 });

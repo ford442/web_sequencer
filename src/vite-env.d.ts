@@ -41,4 +41,8 @@ interface ImportMetaEnv {
    * the bundled module.
    */
   readonly VITE_OPENRB338_WASM_URL?: string;
+  /** `wss:` address of the collab signalling relay (tools/collab-signal). Unset: no rooms, except in dev. */
+  readonly VITE_COLLAB_SIGNAL_URL?: string;
+  /** JSON array of RTCIceServer, in place of the default STUN servers (docs/adr/0002-collab-transport.md). */
+  readonly VITE_COLLAB_ICE_SERVERS?: string;
 }

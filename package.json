@@ -69,6 +69,7 @@
     "test:perf": "vitest run --config vitest.perf.config.ts --pool forks && node scripts/collect-vitest-perf.mjs perf-summary.json",
     "test:native": "bash emscripten/tests/run_offline_voices_test.sh",
     "test:all": "pnpm run test:unit && pnpm run test:integration && pnpm run test:perf",
+    "collab:signal": "node tools/collab-signal/server.mjs",
     "test:e2e": "playwright test",
     "test:visual": "playwright test tests/visual-showcase.spec.ts",
     "test:visual:update": "playwright test tests/visual-showcase.spec.ts --update-snapshots",
@@ -101,6 +102,7 @@
     "@types/react-dom": "^19.2.2",
     "@types/three": "^0.182.0",
     "@types/web": "^0.0.162",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.2",
     "@webaudiomodules/sdk": "0.0.12",
     "@webgpu/types": "^0.1.66",
@@ -122,7 +124,8 @@
     "typescript-eslint": "^8.46.3",
     "vite": "^8.3.4",
     "vite-node": "^6.0.0",
-    "vitest": "^5.0.4"
+    "vitest": "^5.0.4",
+    "ws": "8.23.4"
   },
   "packageManager": "pnpm@12.3.4+sha512.961aa41fb077da3a04a441d9f8e15ebc0c96da8ef710b2eb67bf9ee7cb0610eabd48f1fd85f51cffe73846785fa0f87c56a3a872a1d893f8446741b5cce45457"
 }

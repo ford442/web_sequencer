@@ -1026,19 +1026,32 @@ if (budget) {
       }
     }
 
-    // The agent hook (`window.__HYPHON_AGENT__`: the co-producer's tools and
-    // their precompiled validators) is a lazy chunk that only `?agent=1` /
-    // `?e2e=1` loads. It has its own row, and it must never join the eager
-    // graph, where every visitor would pay for it.
-    const agentChunk = named('AgentBridge')[0];
-    addRow('agent hook chunk', agentChunk, compressed.agentHookChunkMaxBytes);
-    if (agentChunk) {
-      const key = path.relative(distDir, agentChunk).split(path.sep).join('/');
+    // Chunks that only some people ever load. Each has its own row, and none may
+    // join the eager graph, where every visitor would pay for it:
+    //   - the agent hook (`window.__HYPHON_AGENT__`: the co-producer's tools and
+    //     their precompiled validators), for `?agent=1` / `?e2e=1`;
+    //   - the WebRTC collab provider with its keys and protocol, fetched when
+    //     somebody shares a song or joins a room.
+    const lazyChunks = [
+      {
+        label: 'agent hook chunk',
+        file: named('AgentBridge')[0],
+        max: compressed.agentHookChunkMaxBytes,
+        rule: 'src/agent/AgentBridge.tsx must stay behind the lazy() import in App.tsx',
+      },
+      {
+        label: 'collab webrtc chunk',
+        file: named('openRoom')[0],
+        max: compressed.collabWebrtcChunkMaxBytes,
+        rule: 'src/collab/room/openRoom.ts must stay behind the import() in roomController.ts',
+      },
+    ];
+    for (const { label, file, max, rule } of lazyChunks) {
+      addRow(label, file, max);
+      if (!file) continue;
+      const key = path.relative(distDir, file).split(path.sep).join('/');
       if (eager.has(key)) {
-        failures.push(
-          `agent hook chunk (${key}) is reachable from the entry chunk by static import — ` +
-          'src/agent/AgentBridge.tsx must stay behind the lazy() import in App.tsx',
-        );
+        failures.push(`${label} (${key}) is reachable from the entry chunk by static import — ${rule}`);
       }
     }
 

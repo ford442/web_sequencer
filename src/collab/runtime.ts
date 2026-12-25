@@ -35,6 +35,20 @@ export interface ProjectRuntimeOptions {
     history?: ProjectHistoryOptions;
 }
 
+export interface AdoptOptions {
+    /**
+     * The doc is shared with other machines. A field somebody else wrote reaches
+     * its store only when this says it fits (`remoteShape.ts`), and what this
+     * tab's stores add to an adopted song is not written back into it.
+     */
+    fits?: (field: SongField, value: unknown, read: (field: SongField) => unknown) => boolean;
+    /**
+     * A viewer's doc: nothing is written into it. A store change made here is
+     * undone a moment later, and reported to `onRefused`.
+     */
+    readOnly?: { onRefused(): void };
+}
+
 /** Marks a transaction the runtime wrote from the stores (never read back). */
 const FROM_STORES = 'hyphon:fromStores';
 
@@ -100,6 +114,9 @@ export class ProjectRuntime {
     /** Fields the human step being captured has written (its kind is their primary field). */
     private readonly humanStepFields = new Set<SongField>();
     private releaseHistory: () => void = () => {};
+    private adopted: AdoptOptions = {};
+    /** Fields a viewer changed, to be put back. */
+    private readonly refused = new Set<SongField>();
 
     constructor(options: ProjectRuntimeOptions) {
         this.bindings = options.bindings;
@@ -191,15 +208,18 @@ export class ProjectRuntime {
      * holding what the stores hold then; call it before the session destroys
      * `doc`.
      */
-    adopt(doc: Y.Doc): () => void {
+    adopt(doc: Y.Doc, options: AdoptOptions = {}): () => void {
         this.replaceDoc(doc);
-        if (isEmptySong(doc)) {
+        this.adopted = options;
+        if (isEmptySong(doc) && !options.readOnly) {
             this.seedFromStores();
         } else {
-            this.project(new Set(this.bindings.flatMap((b) => b.fields)), true);
+            this.project(new Set(this.bindings.flatMap((b) => b.fields)), !options.fits && !options.readOnly);
         }
         return () => {
             if (this.currentDoc !== doc || this.destroyed) return;
+            this.adopted = {};
+            this.refused.clear();
             this.replaceDoc(createProjectDoc());
             this.seedFromStores();
         };
@@ -278,6 +298,10 @@ export class ProjectRuntime {
         const values = binding.read();
         const changes = binding.fields.filter((field) => values[field] !== this.synced.get(field));
         if (changes.length === 0) return;
+        if (this.adopted.readOnly) {
+            this.refuse(changes);
+            return;
+        }
         if (this.scope === 'human' && !this.explicitScope) this.markGesture(changes);
         const context = (this.context ??= { before: {}, after: {}, label: this.scopeLabel });
         for (const field of changes) {
@@ -291,6 +315,23 @@ export class ProjectRuntime {
                 this.synced.set(field, values[field]);
             }
         }, this.originFor(this.scope));
+    }
+
+    /** Put `changes` back to what the doc holds, once the code that made them is done. */
+    private refuse(changes: readonly SongField[]): void {
+        // What the transport sets while it plays is this tab's own business.
+        if (this.scope === 'playback') return;
+        const first = this.refused.size === 0;
+        for (const field of changes) this.refused.add(field);
+        if (!first) return;
+        queueMicrotask(() => {
+            const fields = new Set(this.refused);
+            this.refused.clear();
+            const { readOnly } = this.adopted;
+            if (fields.size === 0 || !readOnly || this.destroyed) return;
+            this.project(fields, false);
+            readOnly.onRefused();
+        });
     }
 
     private markGesture(changes: readonly SongField[]): void {
@@ -342,11 +383,11 @@ export class ProjectRuntime {
                 const current = binding.read();
                 const values: SongFieldValues = {};
                 for (const field of binding.fields) {
-                    const value = readField(this.currentDoc, field);
+                    const value = this.fieldForStore(field, current[field]);
                     fromDoc[field] = value;
                     values[field] = value === undefined ? undefined : preserveIdentity(current[field], value);
                 }
-                binding.apply(values);
+                this.applyTo(binding, values);
                 touched.push(binding);
             }
         } finally {
@@ -374,6 +415,34 @@ export class ProjectRuntime {
             for (const binding of touched) this.seen.set(binding, binding.version());
             // Side effects of `apply` on other stores are ordinary edits.
             for (const binding of this.bindings) if (!touched.includes(binding)) this.onStoreChange(binding);
+        }
+    }
+
+    /** The doc's value of `field`; `current` (the store's) when another machine wrote one that does not fit. */
+    private fieldForStore(field: SongField, current: unknown): unknown {
+        const { fits } = this.adopted;
+        if (!fits) return readField(this.currentDoc, field);
+        try {
+            const value = readField(this.currentDoc, field);
+            if (value === undefined || fits(field, value, (other) => readField(this.currentDoc, other))) return value;
+        } catch (err) {
+            // Nested deeper than the stack goes, for one.
+            console.warn(`[collab] could not read "${field}"`, err);
+        }
+        console.warn(`[collab] "${field}" from the room does not fit; keeping this tab's`);
+        return current;
+    }
+
+    private applyTo(binding: DocBinding, values: SongFieldValues): void {
+        if (!this.adopted.fits) {
+            binding.apply(values);
+            return;
+        }
+        try {
+            binding.apply(values);
+        } catch (err) {
+            // This runs inside the peer's transaction; the rest of it still has to arrive.
+            console.warn(`[collab] could not show the room's ${binding.name}`, err);
         }
     }
 

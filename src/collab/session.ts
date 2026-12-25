@@ -11,9 +11,7 @@
  *   3. appends each batch of this tab's edits to the log. Edits that arrive
  *      from peers are not appended here — the tab that made them does that —
  *      but every compaction writes the whole merged doc, so they land anyway.
- *
- * In P1 nothing reads the doc back into the app's stores (that is P2's store
- * bridges), so the session changes nothing anyone can see.
+ *      (`remote`: their disks are not this one, so they are appended.)
  */
 
 import * as Y from 'yjs';
@@ -32,6 +30,14 @@ export type SessionProjectStore = Pick<
 export interface CollabSessionOptions {
     projectId: string;
     store: SessionProjectStore;
+    /** The song a new project's doc starts with. Omitted: the project's own snapshot, if it has one. */
+    seed?: SavedSongData;
+    /**
+     * The peers are on other machines, so what they write is put on this disk
+     * too, and the doc alone decides what the song is: a save of the project
+     * only makes sure it is on disk.
+     */
+    remote?: boolean;
     /** Joins a room with the doc. Omitted: a session with persistence only. */
     connect?: (doc: Y.Doc) => CollabProvider;
     /** Edits are batched for this long before an append. */
@@ -59,7 +65,7 @@ const DEFAULT_SYNC_TIMEOUT_MS = 500;
 const DEFAULT_COMPACT_AFTER_APPENDS = 64;
 
 export async function openCollabSession(options: CollabSessionOptions): Promise<CollabSession> {
-    const { projectId, store } = options;
+    const { projectId, store, remote = false } = options;
     const persistDelayMs = options.persistDelayMs ?? DEFAULT_PERSIST_DELAY_MS;
     const compactAfterAppends = options.compactAfterAppends ?? DEFAULT_COMPACT_AFTER_APPENDS;
     const doc = createProjectDoc();
@@ -69,7 +75,7 @@ export async function openCollabSession(options: CollabSessionOptions): Promise<
             applyUpdates(doc, frames, DOC_ORIGINS.log);
             return null;
         }
-        const seed = await store.loadProjectSnapshot(projectId);
+        const seed = options.seed ?? await store.loadProjectSnapshot(projectId);
         if (seed) writeSongToDoc(doc, seed, DOC_ORIGINS.seed);
         return [Y.encodeStateAsUpdate(doc)];
     });
@@ -119,7 +125,7 @@ export async function openCollabSession(options: CollabSessionOptions): Promise<
     };
 
     const onUpdate = (update: Uint8Array, origin: unknown) => {
-        if (origin === DOC_ORIGINS.log || (provider !== null && origin === provider)) return;
+        if (origin === DOC_ORIGINS.log || (!remote && provider !== null && origin === provider)) return;
         pending.push(update);
         if (timer === null && !closed) {
             timer = setTimeout(() => {
@@ -130,7 +136,7 @@ export async function openCollabSession(options: CollabSessionOptions): Promise<
     // Throws when the project already has a live doc; nothing is open yet then.
     const detach = store.attachLiveDoc(projectId, {
         writeSavedSong: (song) => {
-            writeSongToDoc(doc, song, DOC_ORIGINS.save);
+            if (!remote) writeSongToDoc(doc, song, DOC_ORIGINS.save);
             return flush();
         },
     });

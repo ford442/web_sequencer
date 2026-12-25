@@ -7,6 +7,8 @@ import { arrangementPlayhead } from '../../arrangement/playhead'
 import { transportPlayhead } from '../../sequencer/transportPlayhead'
 import type { MainSequencerHandle } from '../../components/MainSequencer'
 import type { SessionLaunchEngine } from '../../session/SessionLaunchEngine'
+import { scheduleAtAudioTime } from '../../midi/clock/scheduleAtAudioTime'
+import { transportClockController } from '../../midi/clock/TransportClockController'
 import { audioClips } from '../../audio/audioTracks/audioClips'
 
 /**
@@ -48,6 +50,17 @@ export function useTransportLifecycle(deps: {
         // Placed PCF nodes step with the master.
         broadcastPcfTransport(pcfEffect, schedPlaying, tempo, started ? 0 : undefined);
     }, [schedPlaying, tempo, pcfEffect]);
+    // A run that begins on a room's bar begins later than PLAY: line the pattern up with it.
+    useEffect(() => {
+        const context = audioEngine?.context;
+        if (!pcfEffect || !context) return;
+        transportClockController.setOnPlannedStart(({ audioTime, absStep }) => {
+            scheduleAtAudioTime(context, audioTime, () => {
+                broadcastPcfTransport(pcfEffect, true, sessionClockRef.current.tempo, absStep);
+            });
+        });
+        return () => transportClockController.setOnPlannedStart(null);
+    }, [audioEngine, pcfEffect, sessionClockRef]);
 
     useEffect(() => {
         if (schedPlaying) return;

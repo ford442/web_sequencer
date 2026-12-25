@@ -1,7 +1,7 @@
 import { midiPortManager } from '../MidiPortManager';
 import { AudioTimeMap } from './audioTimeMap';
 import { InternalClockAdapter } from './InternalClockAdapter';
-import { MIDI_PPQN, type StepCallback, type TransportClock, type TransportSyncTelemetry } from './types';
+import { MIDI_PPQN, type StartPlanner, type StepCallback, type TransportClock, type TransportSyncTelemetry } from './types';
 
 const SCHEDULE_AHEAD_SEC = 0.5;
 
@@ -21,6 +21,7 @@ export class MasterClockAdapter implements TransportClock {
   private scheduleTimer: ReturnType<typeof setInterval> | null = null;
   private stepUnsub: (() => void) | null = null;
   private stepListeners = new Set<StepCallback>();
+  private readonly planned: boolean;
 
   constructor(
     context: AudioContext,
@@ -28,26 +29,40 @@ export class MasterClockAdapter implements TransportClock {
     swing: number,
     steps: number,
     outputDeviceId: string | null,
+    planStart: StartPlanner | null = null,
   ) {
     this.context = context;
     this.tempo = tempo;
     this.outputDeviceId = outputDeviceId;
     this.timeMap = new AudioTimeMap(context);
-    this.internal = new InternalClockAdapter(context, tempo, swing, steps);
+    this.planned = planStart !== null;
+    this.internal = new InternalClockAdapter(context, tempo, swing, steps, planStart
+      ? (ctx) => {
+          const start = planStart(ctx);
+          this.beginMidi(start?.audioTime ?? ctx.currentTime);
+          return start;
+        }
+      : undefined);
     midiPortManager.selectOutput(outputDeviceId);
   }
 
   start(): void {
     this.degraded = false;
-    this.nextPulseIndex = 0;
-    this.startAudioTime = this.context.currentTime;
-    this.timeMap.reanchor(this.context);
-
-    if (!this.sendTransport(0xfa)) {
-      this.degraded = true;
-    }
-
+    // With a planner, MIDI starts when the plan is known (see the constructor).
+    if (!this.planned) this.beginMidi(this.context.currentTime);
     this.internal.start();
+  }
+
+  /** MIDI Start, and the clock pulses from it, at `audioTime`. */
+  private beginMidi(audioTime: number): void {
+    this.nextPulseIndex = 0;
+    this.startAudioTime = audioTime;
+    this.timeMap.reanchor(this.context);
+    const later = audioTime > this.context.currentTime;
+    const sent = later
+      ? this.sendTransport(0xfa, this.timeMap.audioToDom(audioTime))
+      : this.sendTransport(0xfa);
+    if (!sent) this.degraded = true;
     this.running = true;
     this.startScheduler();
   }
@@ -70,6 +85,11 @@ export class MasterClockAdapter implements TransportClock {
 
   setSteps(steps: number): void {
     this.internal.setSteps(steps);
+  }
+
+  nudge(seconds: number): void {
+    this.startAudioTime += seconds;
+    this.internal.nudge(seconds);
   }
 
   resync(): void {
@@ -111,9 +131,9 @@ export class MasterClockAdapter implements TransportClock {
     this.internal.dispose();
   }
 
-  private sendTransport(status: number): boolean {
+  private sendTransport(status: number, atDomTime?: number): boolean {
     midiPortManager.selectOutput(this.outputDeviceId);
-    return midiPortManager.sendImmediate(status);
+    return atDomTime === undefined ? midiPortManager.sendImmediate(status) : midiPortManager.send([status], atDomTime);
   }
 
   private startScheduler(): void {

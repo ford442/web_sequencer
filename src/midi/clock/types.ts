@@ -41,6 +41,18 @@ export interface TransportSyncTelemetry {
  */
 export type StepCallback = (step: number, audioTime: number, absStep: number) => void;
 
+/** Where a run of the clock begins: absolute step `absStep`, falling at `audioTime` (AudioContext seconds). */
+export interface ClockStart {
+  audioTime: number;
+  absStep: number;
+}
+
+/**
+ * Decides, as the clock is about to start, where the run begins. Null: with
+ * step 0, right away. A collab room sets one to start on its bar (#1597 P5).
+ */
+export type StartPlanner = (context: AudioContext) => ClockStart | null;
+
 export interface TransportClock {
   start(): void;
   stop(): void;
@@ -48,6 +60,8 @@ export interface TransportClock {
   setSwing(swing: number): void;
   setSteps(steps: number): void;
   resync(): void;
+  /** Move the steps still to come by `seconds`. Not in slave mode, where they are somebody else's. */
+  nudge?(seconds: number): void;
   onStep(cb: StepCallback): () => void;
   getTelemetry(): TransportSyncTelemetry;
   dispose(): void;

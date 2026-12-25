@@ -1,7 +1,7 @@
 /**
  * The one interface every way of reaching other peers implements (#1597 D3):
  * `local` (BroadcastChannel — tabs of this browser, and the test provider)
- * now; `webrtc` and `relay` in later slices.
+ * and `webrtc` (peers on other machines); `relay` in a later slice.
  *
  * A provider keeps its doc in sync with the room's other docs and nothing
  * else: it never writes song data of its own. Updates it receives are applied
@@ -26,6 +26,10 @@ export interface CollabCursor {
 export interface CollabPresence {
     /** The step this peer is pointing at or has focused, or null. */
     cursor: CollabCursor | null;
+    /** What it is on when that is not a step: a knob, a clip, a Song Mode cell (ids: `peerCursors.ts`). */
+    control?: string;
+    /** The name the person gave, for the peer list. */
+    name?: string;
 }
 
 export interface CollabProvider {

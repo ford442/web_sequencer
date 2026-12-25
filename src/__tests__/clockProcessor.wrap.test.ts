@@ -145,3 +145,68 @@ describe('clock-processor lookahead (#1344 P5)', () => {
     }
   });
 });
+
+describe('a planned start (#1597 P5)', () => {
+  it('puts the named step on the first whole sample at or after the given time', () => {
+    const clock = makeClock(12);
+    (globalThis as Record<string, unknown>).currentTime = 0;
+    clock.port.send({ type: 'start', at: 1000.4 / SAMPLE_RATE, absStep: 32 });
+    const msgs = runSteps(clock, 3);
+    expect(sampleTimes(msgs)).toEqual([1001, 1401, 1801]);
+    expect(msgs.map((m) => [m.step, m.absStep])).toEqual([[8, 32], [9, 33], [10, 34]]);
+  });
+
+  it('posts it no earlier than the lookahead, and keeps the swing of an odd step', () => {
+    const clock = makeClock(16, 1);
+    clock.port.send({ type: 'setLookahead', lookahead: 200 / SAMPLE_RATE });
+    clock.port.send({ type: 'start', at: 1280 / SAMPLE_RATE, absStep: 3 });
+    const out = [[new Float32Array(128)]];
+    const g = globalThis as Record<string, unknown>;
+    let postedAt = -1;
+    for (let frame = 0; frame < 2560; frame += 128) {
+      g.currentTime = frame / SAMPLE_RATE;
+      clock.process([], out, {});
+      if (postedAt < 0 && clock.port.sent.length > 0) postedAt = frame;
+    }
+    expect(postedAt).toBeGreaterThanOrEqual(1280 - 200 - 128);
+    // Step 3 is short (200 samples), step 4 long (600).
+    expect(sampleTimes(clock.port.sent)).toEqual([1280, 1480, 2080, 2280]);
+  });
+
+  it('starts now when the time has passed or is not one', () => {
+    for (const at of [-5, NaN]) {
+      const clock = makeClock(16);
+      clock.port.send({ type: 'start', at, absStep: -1 });
+      expect(runSteps(clock, 1)).toEqual([{ type: 'step', step: 0, audioTime: 0, absStep: 0 }]);
+    }
+  });
+});
+
+describe('clock-processor nudge', () => {
+  it('moves the steps still to come, not the ones before, and not their numbers', () => {
+    const clock = makeClock(16);
+    runSteps(clock, 3);
+    clock.port.send({ type: 'nudge', by: 20 / SAMPLE_RATE });
+    runSteps(clock, 5);
+    clock.port.send({ type: 'nudge', by: -50 / SAMPLE_RATE });
+    clock.port.send({ type: 'nudge', by: Number.NaN });
+    const msgs = runSteps(clock, 7);
+    expect(sampleTimes(msgs)).toEqual([0, 400, 800, 1220, 1620, 1970, 2370]);
+    expect(msgs.map((m) => m.absStep)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it('moves a start that is planned', () => {
+    const clock = makeClock(16);
+    clock.port.send({ type: 'start', at: 1280 / SAMPLE_RATE, absStep: 16 });
+    clock.port.send({ type: 'nudge', by: 10 / SAMPLE_RATE });
+    expect(sampleTimes(runSteps(clock, 2))).toEqual([1290, 1690]);
+  });
+
+  it('never puts a step in the past', () => {
+    const clock = makeClock(16);
+    runSteps(clock, 2);
+    clock.port.send({ type: 'nudge', by: -10 });
+    const [, second, third] = sampleTimes(runSteps(clock, 3));
+    expect(third).toBeGreaterThan(second);
+  });
+});

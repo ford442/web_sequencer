@@ -4,6 +4,8 @@ import { InternalClockAdapter } from './InternalClockAdapter';
 import { MasterClockAdapter } from './MasterClockAdapter';
 import { SlaveClockAdapter } from './SlaveClockAdapter';
 import type {
+  ClockStart,
+  StartPlanner,
   StepCallback,
   TransportClock,
   TransportSyncMode,
@@ -25,9 +27,31 @@ export class TransportClockController {
   private stepListeners = new Set<StepCallback>();
   private adapterUnsub: (() => void) | null = null;
   private onExternalStop: (() => void) | null = null;
+  private startPlanner: StartPlanner | null = null;
+  private onPlannedStart: ((start: ClockStart) => void) | null = null;
+  private firstStep = 0;
 
   setOnExternalStop(cb: (() => void) | null): void {
     this.onExternalStop = cb;
+  }
+
+  /** Lets `planner` decide where a run begins (a collab room); null: at step 0, right away. */
+  setStartPlanner(planner: StartPlanner | null): void {
+    this.startPlanner = planner;
+  }
+
+  /** Told of every planned start, as it is planned. */
+  setOnPlannedStart(cb: ((start: ClockStart) => void) | null): void {
+    this.onPlannedStart = cb;
+  }
+
+  /** Absolute step this run began with: 0, unless it joined one partway. */
+  get startStep(): number {
+    return this.firstStep;
+  }
+
+  get audioContext(): AudioContext | null {
+    return this.context;
   }
 
   setContext(context: AudioContext | null): void {
@@ -77,6 +101,7 @@ export class TransportClockController {
     if (!this.context) return;
     this.playing = true;
     this.run++;
+    this.firstStep = 0;
 
     if (this.mode === 'slave') {
       this.slaveArmed = true;
@@ -87,6 +112,18 @@ export class TransportClockController {
 
     this.rebuildAdapter();
     this.adapter?.start();
+  }
+
+  /** Start again where the planner says now. Nothing when stopped, or when something else is the clock. */
+  replan(): void {
+    if (!this.playing || this.mode === 'slave') return;
+    this.run++;
+    this.rebuildAdapter();
+  }
+
+  /** Move the steps still to come by `seconds`, without a restart. */
+  nudge(seconds: number): void {
+    if (this.playing) this.adapter?.nudge?.(seconds);
   }
 
   stop(): void {
@@ -162,6 +199,7 @@ export class TransportClockController {
           this.tempo,
           this.swing,
           this.steps,
+          this.planStart,
         );
         break;
       case 'master':
@@ -171,6 +209,7 @@ export class TransportClockController {
           this.swing,
           this.steps,
           this.outputDeviceId,
+          this.startPlanner ? this.planStart : null,
         );
         break;
       case 'slave': {
@@ -198,6 +237,13 @@ export class TransportClockController {
       this.adapter?.start();
     }
   }
+
+  private readonly planStart: StartPlanner = (context) => {
+    const start = this.startPlanner?.(context) ?? null;
+    this.firstStep = start?.absStep ?? 0;
+    if (start) this.onPlannedStart?.(start);
+    return start;
+  };
 
   private ensureAdapterSubscription(): void {
     if (!this.adapter) return;

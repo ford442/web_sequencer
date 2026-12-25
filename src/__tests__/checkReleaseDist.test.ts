@@ -250,10 +250,13 @@ describe('check-release-dist WASM export gate', () => {
     });
 });
 
-describe('check-release-dist agent hook chunk', () => {
+describe.each([
+    { label: 'agent hook chunk', row: 'agentHookChunkMaxBytes', file: 'AgentBridge-QwErTy12.js' },
+    { label: 'collab webrtc chunk', row: 'collabWebrtcChunkMaxBytes', file: 'openRoom-QwErTy12.js' },
+] as const)('check-release-dist $label', ({ label, row, file }) => {
     const BUDGET = (JSON.parse(readFileSync(join(ROOT, 'dist-budget.json'), 'utf8')) as {
-        compressed: { agentHookChunkMaxBytes: number };
-    }).compressed.agentHookChunkMaxBytes;
+        compressed: Record<typeof row, number>;
+    }).compressed[row];
     /** Pseudo-random text: brotli can only take it to ~0.8 of its length, so 2× the row is over it. */
     const incompressible = (bytes: number) => {
         let x = 0x9e3779b9;
@@ -265,29 +268,29 @@ describe('check-release-dist agent hook chunk', () => {
         return `const blob = ${JSON.stringify(out)};\nexport { blob };\n`;
     };
 
-    it('passes a lazy agent chunk within its row', () => {
-        const { status, output } = runCheck(makeDist({ extraAssets: { 'AgentBridge-QwErTy12.js': 'export const api = 1;\n' } }));
-        expect(output).toMatch(/agent hook chunk +[\d,]+ B \/ +[\d,]+ B {2}assets\/AgentBridge-QwErTy12\.js\n/);
+    it('passes a lazy chunk within its row', () => {
+        const { status, output } = runCheck(makeDist({ extraAssets: { [file]: 'export const api = 1;\n' } }));
+        expect(output).toMatch(new RegExp(`${label} +[\\d,]+ B / +[\\d,]+ B {2}assets/${file}\n`));
         expect(status).toBe(0);
     });
 
-    it('fails an agent chunk over dist-budget.json#compressed.agentHookChunkMaxBytes', () => {
-        const { status, output } = runCheck(makeDist({ extraAssets: { 'AgentBridge-QwErTy12.js': incompressible(BUDGET * 2) } }));
+    it(`fails one over dist-budget.json#compressed.${row}`, () => {
+        const { status, output } = runCheck(makeDist({ extraAssets: { [file]: incompressible(BUDGET * 2) } }));
         expect(status).toBe(1);
-        expect(output).toMatch(/agent hook chunk \(assets\/AgentBridge-QwErTy12\.js\) is [\d,]+ B brotli, over budget/);
+        expect(output).toMatch(new RegExp(`${label} \\(assets/${file}\\) is [\\d,]+ B brotli, over budget`));
     });
 
-    it('fails when the entry imports the agent chunk statically', () => {
+    it('fails when the entry imports it statically', () => {
         const dir = makeDist({
             extraAssets: {
-                'AgentBridge-QwErTy12.js': 'export const api = 1;\n',
-                'main-AbCd1234.js': 'import"./AgentBridge-QwErTy12.js";\nconst app = 1;\n',
+                [file]: 'export const api = 1;\n',
+                'main-AbCd1234.js': `import"./${file}";\nconst app = 1;\n`,
             },
             extraRootFiles: { 'index.html': '<script type="module" crossorigin src="./assets/main-AbCd1234.js"></script>' },
         });
         const { status, output } = runCheck(dir);
         expect(status).toBe(1);
-        expect(output).toContain('agent hook chunk (assets/AgentBridge-QwErTy12.js) is reachable from the entry chunk by static import');
+        expect(output).toContain(`${label} (assets/${file}) is reachable from the entry chunk by static import`);
     });
 });
 

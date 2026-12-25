@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { SavedSongData } from '@/types';
-import { ProjectStore, type ProjectFileBackend } from '@/services/ProjectStore';
+import { ProjectStore } from '@/services/ProjectStore';
 import { decodeUpdateLog } from '../updateLog';
 import { applyUpdates, readSongFromDoc } from '../codec';
 import { createProjectDoc } from '../doc';
@@ -9,6 +9,7 @@ import { projectDocCodec } from '../projectDocCodec';
 import { createLocalProvider } from '../providers/local';
 import { openCollabSession, type CollabSession, type CollabSessionOptions } from '../session';
 import { createChannelHub } from './channelHub';
+import { memoryBackend } from './memoryBackend';
 import { loadSongFixtures } from './songFixtures';
 
 const ID = 'p1';
@@ -16,36 +17,6 @@ const LOG = `hyphon-projects/${ID}/doc.ylog`;
 const JSON_PATH = `hyphon-projects/${ID}/project.json`;
 
 const song = (await loadSongFixtures()).find((f) => f.name === 'ai-song/full.json')!.song;
-
-function memoryBackend(): ProjectFileBackend & { files: Map<string, Uint8Array>; failNextWrite: (path: string) => void } {
-    const files = new Map<string, Uint8Array>();
-    const failing = new Set<string>();
-    return {
-        kind: 'memory',
-        files,
-        failNextWrite: (path) => failing.add(path),
-        writeFile(path, data) {
-            if (failing.delete(path)) return Promise.reject(new Error(`disk full: ${path}`));
-            files.set(path, typeof data === 'string' ? new TextEncoder().encode(data) : data);
-            return Promise.resolve();
-        },
-        readFile: (path) => Promise.resolve(files.get(path) ?? null),
-        readText(path) {
-            const bytes = files.get(path);
-            return Promise.resolve(bytes ? new TextDecoder().decode(bytes) : null);
-        },
-        exists: (path) => Promise.resolve(files.has(path)),
-        deleteFile(path) {
-            files.delete(path);
-            return Promise.resolve();
-        },
-        listDirs: () => Promise.resolve([]),
-        deleteDir(dir) {
-            for (const key of [...files.keys()]) if (key.startsWith(`${dir}/`)) files.delete(key);
-            return Promise.resolve();
-        },
-    };
-}
 
 function logFrames(backend: ReturnType<typeof memoryBackend>): Uint8Array[] {
     const bytes = backend.files.get(LOG);

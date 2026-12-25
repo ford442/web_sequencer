@@ -6,6 +6,7 @@ import type { TrackKey } from '../../constants/appDefaults';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { resolveSongMeter } from '../../utils/songMeter';
 import { createArrangement, placeClip, songStructureToArrangement } from '@/arrangement/model';
+import { transportClockController } from '@/midi/clock/TransportClockController';
 import { arrangementPlayhead } from '@/arrangement/playhead';
 import { createEmptyMeasure } from '@/utils/songModeEditing';
 import { SessionLaunchEngine } from '@/session/SessionLaunchEngine';
@@ -161,6 +162,27 @@ describe('useStepHandler — arrangement (linear player)', () => {
     off();
     expect(seen.slice(0, 3)).toEqual([0, 1, 2]);
     expect(seen.slice(-3)).toEqual([31, 0, 1]);
+  });
+
+  it('joins a room’s run at the song position the run is at (#1597 P5)', () => {
+    const engine = makeEngine();
+    const structure = [0, 1, 0, 1].map((kick) => ({ ...createEmptyMeasure(), kick }));
+    const slots = [kickSeq([0]), kickSeq([4])];
+    transportMixStore.applyMeter(resolveSongMeter({ stepCount: 16 }));
+    const startStep = vi.spyOn(transportClockController, 'startStep', 'get').mockReturnValue(16);
+    const options = makeOptions(engine, songStructureToArrangement(structure, 16), slots);
+    const { result } = renderHook(() => useStepHandler(options as never));
+    const kicks: number[] = [];
+    for (let abs = 16; abs < 48; abs++) {
+      const before = engine.playDrum.mock.calls.length;
+      const time = 1 + abs * secondsPerStep(120);
+      engine.context.currentTime = time;
+      result.current.onStep(abs % 16, time, abs);
+      if (engine.playDrum.mock.calls.length > before) kicks.push(abs);
+    }
+    // Measure 2 (slot 1, hit on its fifth step), then measure 3 (slot 0).
+    expect(kicks).toEqual([20, 32]);
+    startStep.mockRestore();
   });
 
   it('a live session launch still preempts the arrangement at the quantized boundary', () => {

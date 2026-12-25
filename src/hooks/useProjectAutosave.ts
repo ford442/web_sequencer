@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SavedSongData } from '@/types';
 import { projectStore, AUTOSAVE_PROJECT_ID, type ProjectFileBackend } from '@/services/ProjectStore';
+import { autosaveProjectId } from '@/stores/collabRoomStore';
 import { engineDegradationStore } from '@/stores/engineDegradationStore';
 
 const AUTOSAVE_INTERVAL_MS = 8_000;
@@ -87,7 +88,7 @@ export function useProjectAutosave(deps: UseProjectAutosaveDeps): UseProjectAuto
     const [pendingRestore, setPendingRestore] = useState(false);
     const [backend, setBackend] = useState<ProjectFileBackend['kind'] | null>(null);
     const migratedRef = useRef(false);
-    const lastSavedJsonRef = useRef<string | null>(null);
+    const lastSavedRef = useRef<{ projectId: string; json: string } | null>(null);
 
     // One-time boot sequence: migrate legacy localStorage autosave, detect a
     // crashed previous session, and ask the browser to persist this origin.
@@ -117,10 +118,12 @@ export function useProjectAutosave(deps: UseProjectAutosaveDeps): UseProjectAuto
     useEffect(() => {
         if (!enabled) return;
         return engineDegradationStore.registerRetryHandler(DEGRADATION_ID, async () => {
+            const projectId = autosaveProjectId();
             const data = await getSongDataRef.current();
-            const result = await projectStore.saveProject(AUTOSAVE_PROJECT_ID, data);
+            if (projectId === null || projectId !== autosaveProjectId()) throw new Error('The song changed while it was saved');
+            const result = await projectStore.saveProject(projectId, data);
             if (!result.ok) throw new Error(result.error ?? 'Autosave failed');
-            lastSavedJsonRef.current = JSON.stringify(data);
+            lastSavedRef.current = { projectId, json: JSON.stringify(data) };
         });
     }, [enabled]);
 
@@ -161,13 +164,17 @@ export function useProjectAutosave(deps: UseProjectAutosaveDeps): UseProjectAuto
             saving = true;
             void (async () => {
                 try {
+                    const projectId = autosaveProjectId();
                     const data = await getSongDataRef.current();
+                    // A room was joined or left meanwhile: whose song this is, is anybody's guess.
+                    if (projectId === null || projectId !== autosaveProjectId()) return;
                     const json = JSON.stringify(data);
-                    if (json === lastSavedJsonRef.current) return;
-                    const result = await projectStore.saveProject(AUTOSAVE_PROJECT_ID, data);
+                    const last = lastSavedRef.current;
+                    if (last?.projectId === projectId && last.json === json) return;
+                    const result = await projectStore.saveProject(projectId, data);
                     if (cancelled) return;
                     if (result.ok) {
-                        lastSavedJsonRef.current = json;
+                        lastSavedRef.current = { projectId, json };
                         engineDegradationStore.resolve(DEGRADATION_ID);
                     } else {
                         reportFailure('Autosave failed', new Error(result.error ?? 'unknown error'));

@@ -40,8 +40,8 @@ const Studio3D = lazy(() => import('./components/Studio3D').then(module => ({ de
 const VisualStyleShowcase = lazy(() => import('./components/ui/VisualStyleShowcase').then(module => ({ default: module.VisualStyleShowcase })));
 // Agent render hook (`window.__HYPHON_AGENT__`): only ?agent=1 / ?e2e=1 load it.
 const AgentBridge = lazy(() => import('./agent/AgentBridge'));
-// Project doc runtime (#1597 P2), and with ?collab=local the collab session:
-// a lazy chunk, so Yjs stays out of the entry chunk.
+// Project doc runtime (#1597 P2), and with ?collab=… the collab session or the
+// room panel: a lazy chunk, so Yjs stays out of the entry chunk.
 const CollabBridge = lazy(() => import('./collab/CollabBridge'));
 // White chassis layout (the default; ?chassis=off opts out): its chunk is only fetched when it is used.
 const ChassisNode = lazy(() => import('./components/appParts/ChassisNode').then(module => ({ default: module.ChassisNode })));
@@ -85,6 +85,7 @@ export const App: React.FC = () => {
         return (
             <Suspense fallback={<div className="flex items-center justify-center h-screen w-screen bg-black text-cyan-400 font-orbitron text-xl tracking-widest animate-pulse">LOADING 3D STUDIO...</div>}>
                 <AppEffects />
+                <CollabBridge mode={COLLAB_MODE} />
                 <Studio3D
                     header={<TransportHeader />}
                     sequencer={<SequencerNode />}

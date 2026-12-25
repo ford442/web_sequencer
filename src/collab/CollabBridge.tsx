@@ -1,54 +1,32 @@
 /**
- * Starts the project runtime (#1597 P2) and, with `?collab=local`, the collab
- * session behind it (#1597 P1). Mounted lazily by App.tsx on every page load,
- * so Yjs stays out of the entry chunk. Renders nothing.
+ * Starts the project runtime (#1597 P2) and what collaborates through it.
+ * Mounted lazily by App.tsx on every page load, so Yjs stays out of the entry
+ * chunk.
  *
  * Always: the stores are bound to a private project doc, undo goes through it,
  * and a pointer down or key press starts a new undo step (one gesture, one
  * step).
  *
- * With a collab mode: the session's doc (rebuilt from the project's update log
- * and kept in sync with the room) becomes the project doc, so this tab shows
- * the room's song and every edit here reaches the other tabs, and the other
- * tabs' cursors are outlined on the step grid (peerCursors.ts). The session is
- * exposed as `window.__HYPHON_COLLAB__` for inspection and the e2e suite.
+ * `?collab=local` (P1): the session's doc (rebuilt from the project's update log
+ * and kept in sync with this browser's other tabs) becomes the project doc, so
+ * this tab shows the room's song, every edit here reaches the other tabs, and
+ * what the other tabs are on is outlined here (peerCursors.ts).
+ *
+ * `?collab=webrtc` (P3): the panel that shares the song with other machines
+ * (room/RoomPanel.tsx), another lazy chunk.
  */
 
-import { useEffect } from 'react';
-import type { SavedSongData } from '@/types';
+import { Suspense, lazy, useEffect, type ReactNode } from 'react';
 import { AUTOSAVE_PROJECT_ID, projectStore } from '@/services/ProjectStore';
 import type { CollabMode } from './collabQuery';
-import type { HistoryEntry } from './history';
+import { exposeCollabSession } from './debugHandle';
 import { liveProject } from './liveProject';
-import { bindPeerCursors } from './peerCursors';
+import { bindPeerCursors, peerColor, peerColors } from './peerCursors';
 import { startLiveProject } from './liveProjectRuntime';
 import { createLocalProvider } from './providers/local';
 import { openCollabSession, type CollabSession } from './session';
-import type { CollabPresence } from './providers/types';
 
-export interface CollabDebugHandle {
-    mode: CollabMode;
-    projectId: string;
-    room: string | null;
-    /** Doc client id of this tab. */
-    clientId: number;
-    peers(): number[];
-    /** The other tabs' presence (their grid cursors), by doc client id. */
-    presence(): Record<number, CollabPresence>;
-    synced(): boolean;
-    readSong(): SavedSongData;
-    flush(): Promise<void>;
-    /** This tab's undo history (both editors), oldest first. */
-    history(): readonly HistoryEntry[];
-    undo(): boolean;
-    redo(): boolean;
-}
-
-declare global {
-    interface Window {
-        __HYPHON_COLLAB__?: CollabDebugHandle;
-    }
-}
+const RoomPanel = lazy(() => import('./room/RoomPanel'));
 
 interface SharedSession {
     promise: Promise<CollabSession>;
@@ -61,7 +39,7 @@ interface SharedSession {
 // mount must not open (and attach) a second session while the first is live.
 let shared: SharedSession | null = null;
 
-function acquire(mode: CollabMode): SharedSession {
+function acquire(): SharedSession {
     if (!shared) {
         const projectId = AUTOSAVE_PROJECT_ID;
         const entry: SharedSession = {
@@ -70,7 +48,7 @@ function acquire(mode: CollabMode): SharedSession {
             promise: openCollabSession({
                 projectId,
                 store: projectStore,
-                connect: mode === 'local' ? (doc) => createLocalProvider(doc, { room: `project:${projectId}` }) : undefined,
+                connect: (doc) => createLocalProvider(doc, { room: `project:${projectId}` }),
             }),
         };
         entry.promise.then(
@@ -104,23 +82,6 @@ function release(entry: SharedSession): void {
     }, 0);
 }
 
-function debugHandle(mode: CollabMode, session: CollabSession): CollabDebugHandle {
-    return {
-        mode,
-        projectId: session.projectId,
-        room: session.provider?.room ?? null,
-        clientId: session.doc.clientID,
-        peers: () => session.provider?.peers() ?? [],
-        presence: () => Object.fromEntries(session.provider?.presence() ?? []),
-        synced: () => session.provider?.synced ?? false,
-        readSong: () => session.readSong(),
-        flush: () => session.flush(),
-        history: () => liveProject.getSnapshot().entries,
-        undo: () => liveProject.undo(),
-        redo: () => liveProject.redo(),
-    };
-}
-
 /** A new pointer gesture or key press is a new undo step (key repeat is not). */
 function useGestureBoundaries(): void {
     useEffect(() => {
@@ -137,33 +98,41 @@ function useGestureBoundaries(): void {
     }, []);
 }
 
-export default function CollabBridge({ mode }: { mode: CollabMode | null }): null {
+/** `?collab=local`: this browser's tabs in one room, for as long as the bridge is mounted. */
+function useLocalRoom(enabled: boolean): void {
     useEffect(() => {
-        startLiveProject();
-    }, []);
-    useGestureBoundaries();
-
-    useEffect(() => {
-        if (!mode) return;
+        if (!enabled) return;
         let active = true;
-        let handle: CollabDebugHandle | null = null;
-        let unbindCursors: (() => void) | null = null;
-        const entry = acquire(mode);
+        let leave = () => {};
+        const entry = acquire();
         entry.promise.then(
             (session) => {
                 if (!active) return;
-                handle = debugHandle(mode, session);
-                window.__HYPHON_COLLAB__ = handle;
-                if (session.provider) unbindCursors = bindPeerCursors(session.provider);
+                const { provider, doc } = session;
+                const hide = exposeCollabSession('local', session);
+                const unbindCursors = provider && bindPeerCursors(provider, {
+                    colorOf: (clientId) => peerColors([doc.clientID, ...provider.peers()]).get(clientId) ?? peerColor(clientId),
+                });
+                leave = () => {
+                    unbindCursors?.();
+                    hide();
+                };
             },
             (err: unknown) => console.warn('[collab] could not open the session', err),
         );
         return () => {
             active = false;
-            unbindCursors?.();
-            if (handle && window.__HYPHON_COLLAB__ === handle) delete window.__HYPHON_COLLAB__;
+            leave();
             release(entry);
         };
-    }, [mode]);
-    return null;
+    }, [enabled]);
+}
+
+export default function CollabBridge({ mode }: { mode: CollabMode | null }): ReactNode {
+    useEffect(() => {
+        startLiveProject();
+    }, []);
+    useGestureBoundaries();
+    useLocalRoom(mode === 'local');
+    return mode === 'webrtc' ? <Suspense fallback={null}><RoomPanel /></Suspense> : null;
 }
