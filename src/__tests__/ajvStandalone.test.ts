@@ -5,7 +5,7 @@ describe('compactErrorLiterals', () => {
     it('builds the same error objects, in the same key order', () => {
         const code = 'const instancePath="/a";const out = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "a,b}"}},'
             + '{instancePath:instancePath+"/b",schemaPath:"#/enum",keyword:"enum",params:{allowedValues: [1,2]}}];';
-        const run = (js: string): unknown => new Function(`${js}\nreturn out;`)();
+        const run = (js: string) => (new Function(`${js}\nreturn out;`) as () => unknown)();
         const compact = compactErrorLiterals(code, { messages: false });
         expect(compact.match(/e\$\(/g)).toHaveLength(2);
         expect(JSON.stringify(run(compact))).toBe(JSON.stringify(run(code)));
