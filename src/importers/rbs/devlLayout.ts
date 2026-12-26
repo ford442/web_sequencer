@@ -4,6 +4,7 @@
  */
 
 import { clamp } from '@/utils/math';
+import { TB303_ORIGIN_MIDI } from './rebirthFormat';
 import type { DrumPattern, Tb303PatternA, Tb303PatternB, Tb303Step, PcfSettings } from './types';
 
 /** DEVL nested chunk IDs (4-char ASCII, trailing space where specified). */
@@ -37,19 +38,28 @@ export const TR808_STEP_OFFSET_IN_PATTERN = 2;
 
 export const TR909_PATTERN_COUNT = 32;
 export const TR909_PATTERN_SIZE = 194;
-export const TR909_PATTERN_DATA_OFFSET = 30;
+/** One byte later than the 808: parameters 0..29, a reserved byte, then the patterns. */
+export const TR909_PATTERN_DATA_OFFSET = 31;
 export const TR909_STEP_INSTRUMENT_COUNT = 12;
 export const TR909_STEP_OFFSET_IN_PATTERN = 2;
+
+/** Hi-hat columns within a 12-byte drum step (column 0 accent, 1 bass, 2 snare). */
+export const TR808_OPEN_HAT_COLUMN = 10;
+export const TR808_CLOSED_HAT_COLUMN = 11;
+export const TR909_CLOSED_HAT_COLUMN = 8;
+export const TR909_OPEN_HAT_COLUMN = 9;
 
 /** TB-303 step flag bits (RBS42 "303 " chunk). */
 export const TB303_FLAG_SLIDE = 0x01;
 export const TB303_FLAG_ACCENT = 0x02;
 export const TB303_FLAG_TRANSPOSE_UP = 0x04;
 export const TB303_FLAG_TRANSPOSE_DOWN = 0x08;
-export const TB303_FLAG_NOTE = 0x10;
+/** Set = the step is a rest. */
+export const TB303_FLAG_REST = 0x10;
 
 function readTb303Params(bytes: Uint8Array, offset: number): Omit<Tb303PatternA, 'steps'> {
   return {
+    tune: clamp(bytes[offset + 2] ?? 64, 0, 127),
     cutoff: clamp(bytes[offset + 3] ?? 64, 0, 127),
     resonance: clamp(bytes[offset + 4] ?? 48, 0, 127),
     envMod: clamp(bytes[offset + 5] ?? 64, 0, 127),
@@ -62,43 +72,28 @@ function readTb303Params(bytes: Uint8Array, offset: number): Omit<Tb303PatternA,
 }
 
 /**
- * Parse one TB-303 step from DEVL pattern data (2 bytes: pitch + flags).
+ * Parse one TB-303 step from DEVL pattern data (2 bytes: tone 0..12 + flags).
+ * The result's `note` and `octave` are the sounding pitch with TUNE centred.
  */
-export function parseDevlTb303Step(stepIndex: number, pitch: number, flags: number): Tb303Step {
-  const isNote = (flags & TB303_FLAG_NOTE) !== 0;
+export function parseDevlTb303Step(stepIndex: number, tone: number, flags: number): Tb303Step {
+  const isRest = (flags & TB303_FLAG_REST) !== 0;
   const accent = (flags & TB303_FLAG_ACCENT) !== 0;
   const slide = (flags & TB303_FLAG_SLIDE) !== 0;
-  const transposeUp = (flags & TB303_FLAG_TRANSPOSE_UP) !== 0;
-  const transposeDown = (flags & TB303_FLAG_TRANSPOSE_DOWN) !== 0;
+  const midi =
+    TB303_ORIGIN_MIDI +
+    clamp(tone, 0, 12) +
+    ((flags & TB303_FLAG_TRANSPOSE_UP) !== 0 ? 12 : 0) -
+    ((flags & TB303_FLAG_TRANSPOSE_DOWN) !== 0 ? 12 : 0);
+  const octave = Math.floor(midi / 12) - 1;
+  const pitchClass = midi % 12;
 
-  let octave = 3;
-  if (transposeUp) octave = clamp(octave + 1, 1, 5);
-  if (transposeDown) octave = clamp(octave - 1, 1, 5);
-
-  if (!isNote) {
-    // A rest: no note, but the pitch byte is kept (ReBirth plays it as a rest
-    // step's note-on; see Tb303Step.restPitch).
-    return {
-      index: stepIndex,
-      note: -1,
-      octave,
-      accent,
-      slide,
-      tie: false,
-      gate: 100,
-      restPitch: pitch,
-    };
+  if (isRest) {
+    // No note, but the pitch is kept: ReBirth plays it as a rest step's
+    // note-on (see Tb303Step.restPitch).
+    return { index: stepIndex, note: -1, octave, accent, slide, tie: false, gate: 100, restPitch: pitchClass };
   }
 
-  return {
-    index: stepIndex,
-    note: pitch % 12,
-    octave,
-    accent,
-    slide,
-    tie: false,
-    gate: 100,
-  };
+  return { index: stepIndex, note: pitchClass, octave, accent, slide, tie: false, gate: 100 };
 }
 
 /**
@@ -124,20 +119,20 @@ export function parseTb303DeviceChunk(
     for (let s = 0; s < 16; s++) {
       const stepOffset = patternOffset + TB303_STEP_OFFSET_IN_PATTERN + s * TB303_STEP_SIZE;
       const pitch = bytes[stepOffset] ?? 0;
-      const flags = bytes[stepOffset + 1] ?? 0;
+      const flags = bytes[stepOffset + 1] ?? TB303_FLAG_REST;
       const step = parseDevlTb303Step(s, pitch, flags);
       if (s >= patternLength) {
         step.note = -1;
         step.tie = false;
         step.slide = false;
         step.accent = false;
-        step.octave = 3;
+        step.octave = 2;
         delete step.restPitch;
       }
       steps.push(step);
     }
 
-    patterns.push({ steps, ...params });
+    patterns.push({ steps, shuffle: (bytes[patternOffset] ?? 0) !== 0, ...params });
   }
 
   return patterns;
@@ -164,15 +159,15 @@ function parseTr808Pattern(
     const ac = bytes[stepBase] ?? 0;
     const bd = bytes[stepBase + 1] ?? 0;
     const sd = bytes[stepBase + 2] ?? 0;
-    const oh = bytes[stepBase + 10] ?? 0;
-    const ch = bytes[stepBase + 11] ?? 0;
+    const oh = bytes[stepBase + TR808_OPEN_HAT_COLUMN] ?? 0;
+    const ch = bytes[stepBase + TR808_CLOSED_HAT_COLUMN] ?? 0;
 
     const active = s < patternLength;
     kick.push(active && isTriggerOn(bd));
     snare.push(active && isTriggerOn(sd));
     openHat.push(active && isTriggerOn(oh));
     closedHat.push(active && isTriggerOn(ch));
-    accent.push(active && (ac === 0x02 || ac === 0x03) ? 127 : 0);
+    accent.push(active && isTriggerOn(ac) ? 127 : 0);
   }
 
   return {
@@ -181,6 +176,7 @@ function parseTr808Pattern(
     closedHat,
     openHat,
     accent,
+    shuffle: (bytes[patternOffset] ?? 0) !== 0,
     kitType: '808',
     tuning: globalTuning,
   };
@@ -234,15 +230,15 @@ function parseTr909Pattern(
     const ac = bytes[stepBase] ?? 0;
     const bd = bytes[stepBase + 1] ?? 0;
     const sd = bytes[stepBase + 2] ?? 0;
-    const oh = bytes[stepBase + 10] ?? 0;
-    const ch = bytes[stepBase + 9] ?? 0;
+    const oh = bytes[stepBase + TR909_OPEN_HAT_COLUMN] ?? 0;
+    const ch = bytes[stepBase + TR909_CLOSED_HAT_COLUMN] ?? 0;
 
     const active = s < patternLength;
     kick.push(active && isTriggerOn(bd));
     snare.push(active && isTriggerOn(sd));
     openHat.push(active && isTriggerOn(oh));
     closedHat.push(active && isTriggerOn(ch));
-    accent.push(active && (ac === 0x02 || ac === 0x03) ? 127 : 0);
+    accent.push(active && isTriggerOn(ac) ? 127 : 0);
   }
 
   return {
@@ -251,6 +247,7 @@ function parseTr909Pattern(
     closedHat,
     openHat,
     accent,
+    shuffle: (bytes[patternOffset] ?? 0) !== 0,
     kitType: '909',
     tuning: globalTuning,
   };
@@ -295,10 +292,10 @@ export const PCF_CHUNK_PAYLOAD_SIZE = 12;
 /** MIXR.pcf_id — which device receives PCF (pattern mode routing). */
 export const MIXR_PCF_DEVICE_ID = {
   OFF: 0x00,
-  TB303_1: 0x02,
-  TB303_2: 0x03,
-  TR808: 0x04,
-  TR909: 0x05,
+  TB303_1: 0x01,
+  TB303_2: 0x02,
+  TR808: 0x03,
+  TR909: 0x04,
 } as const;
 
 export interface DevlPcfChunkData {
@@ -340,8 +337,7 @@ export function mixrPcfIdToTargets(pcfDeviceId: number): PcfSettings['target'] {
     case MIXR_PCF_DEVICE_ID.TR909:
       return { tb303A: false, tb303B: false, drums: true };
     default:
-      // PCF enabled with no explicit route — default to synth A (common ReBirth default)
-      return { tb303A: true, tb303B: false, drums: false };
+      return { tb303A: false, tb303B: false, drums: false };
   }
 }
 
@@ -391,20 +387,21 @@ export function buildPcfSettingsFromDevl(
   pcf: DevlPcfChunkData,
   mixrPcfDeviceId: number,
 ): PcfSettings {
-  const targets = pcf.enabled
-    ? (mixrPcfDeviceId === MIXR_PCF_DEVICE_ID.OFF
-      ? mixrPcfIdToTargets(MIXR_PCF_DEVICE_ID.TB303_1)
-      : mixrPcfIdToTargets(mixrPcfDeviceId))
+  // ReBirth's new song has the PCF switched on but routed nowhere, which does
+  // nothing: it only counts when the mixer sends a device through it.
+  const enabled = pcf.enabled && mixrPcfDeviceId !== MIXR_PCF_DEVICE_ID.OFF;
+  const targets = enabled
+    ? mixrPcfIdToTargets(mixrPcfDeviceId)
     : { tb303A: false, tb303B: false, drums: false };
 
   return {
-    enabled: pcf.enabled,
+    enabled,
     filterType: pcf.filterType,
     cutoff: pcf.cutoff,
     resonance: pcf.resonance,
     envAmount: pcf.envAmount,
     decay: pcf.decay,
-    pattern: pcf.enabled
+    pattern: enabled
       ? pcfWaveToStepPattern(pcf.wave, pcf.envAmount, pcf.cutoff)
       : Array<number>(16).fill(0),
     waveIndex: pcf.wave,

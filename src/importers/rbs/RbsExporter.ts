@@ -13,13 +13,24 @@ import { normalizeArrangement } from '../../arrangement/model';
 import { MAX_TRACK_PATTERN_SLOTS } from '../../constants';
 import { buildIffRbsFile } from './iffBuilder';
 import { swingPercentToRbsShuffle } from './shuffle';
+import {
+  chooseTb303Tune,
+  encodeTb303Bar,
+  opensWithSlide,
+  readTb303Bar,
+  type Tb303Bar,
+  type Tb303ExportReport,
+} from './tb303Export';
+import { MIXR_PCF_DEVICE_ID } from './devlLayout';
+import { semitonesToTune } from './rebirthFormat';
 import { resolveSongMeter } from '../../utils/songMeter';
 import { summarizeInvalidNoteNames } from '../../utils/musicTheory';
 import {
   buildDrumPatternFromHyphon,
   buildDrumPatternsFromTrackStorage,
   collectExportWarnings,
-  partSequenceToTb303Steps,
+  holdsNotes,
+  SAMPLER_NOT_EXPORTED_WARNING,
   pcfSettingsToDevlPayload,
   synthParamsToTb303DeviceParams,
 } from './rbsEncoders';
@@ -34,6 +45,32 @@ import {
   type RbsExportResult,
 } from './exporter-types';
 import type { Tb303Step, DrumPattern } from './types';
+
+interface Tb303Device {
+  patterns: Tb303Step[][];
+  /** TUNE transposition in semitones. */
+  tune: number;
+}
+
+/**
+ * Whether pattern `slot` should slide out of its last step: every bar that
+ * follows it in the song opens on a glided-into note.
+ */
+function slidesIntoNextBar(
+  structure: Array<Record<string, number | null>>,
+  column: TrackKey,
+  slot: number,
+  bars: readonly Tb303Bar[],
+): boolean {
+  let followed = false;
+  for (let i = 0; i + 1 < structure.length; i++) {
+    if (structure[i][column] !== slot) continue;
+    const next = structure[i + 1][column];
+    if (next === null || next === undefined || !bars[next] || !opensWithSlide(bars[next])) return false;
+    followed = true;
+  }
+  return followed;
+}
 
 /** `Array.isArray` narrows a single sequence to `PartSequence & any[]`; this keeps the element type. */
 function isPartSequenceBank(value: unknown): value is PartSequence[] {
@@ -63,7 +100,7 @@ export class RbsExporter {
     const skippedNotes = new Map<string, number>();
 
     if (opts.versionTarget === '1.5') {
-      warnings.push('v1.5 export uses IFF DEVL with a single TB-303 device.');
+      warnings.push('ReBirth has no separate v1.5 song format here: wrote an RBS 4.2 file with TB-303 #2 left empty.');
     }
 
     const collapse = opts.collapse32Steps;
@@ -94,9 +131,10 @@ export class RbsExporter {
 
     const include303B = opts.versionTarget === '2.0' && opts.include303B;
 
-    let tb303ASteps: Tb303Step[] | Tb303Step[][] | undefined;
-    let tb303BSteps: Tb303Step[] | Tb303Step[][] | undefined;
+    let tb303A: Tb303Device | undefined;
+    let tb303B: Tb303Device | undefined;
     let drumPattern: DrumPattern | DrumPattern[] | undefined;
+    const report: Tb303ExportReport = { droppedSlides: 0, foldedNotes: 0 };
 
     if (isSongExport && arrangement) {
       const slotCount = Math.min(
@@ -112,15 +150,25 @@ export class RbsExporter {
 
       const exportSlots = Math.min(MAX_TRACK_PATTERN_SLOTS, slotCount);
 
-      tb303ASteps = arrangement.trackStorage.partA
-        .slice(0, exportSlots)
-        .map((seq) => partSequenceToTb303Steps(fit(seq), collapse, skippedNotes));
+      const structure = arrangement.songStructure;
+      const encodeBank = (slots: (PartSequence | null)[], column: TrackKey): Tb303Device => {
+        const bars = slots.slice(0, exportSlots).map((seq) => readTb303Bar(fit(seq), collapse, skippedNotes));
+        const tune = chooseTb303Tune(bars);
+        const patterns = bars.map((bar, slot) => encodeTb303Bar(
+          bar,
+          tune,
+          slidesIntoNextBar(structure, column, slot, bars),
+          report,
+        ));
+        return { patterns, tune };
+      };
 
-      const partBSource = opts.tb303BSource === 'bass2' ? arrangement.trackStorage.bass2 : arrangement.trackStorage.partB;
-      tb303BSteps = include303B
-        ? partBSource
-          .slice(0, exportSlots)
-          .map((seq) => partSequenceToTb303Steps(fit(seq), collapse, skippedNotes))
+      tb303A = encodeBank(arrangement.trackStorage.partA, 'partA');
+      tb303B = include303B
+        ? encodeBank(
+          opts.tb303BSource === 'bass2' ? arrangement.trackStorage.bass2 : arrangement.trackStorage.partB,
+          'partB',
+        )
         : undefined;
 
       const ts = arrangement.trackStorage;
@@ -137,10 +185,13 @@ export class RbsExporter {
         drumKit,
       );
     } else {
-      const partA = this.resolvePartSequence(song, opts.tb303ASource);
-      const partB = this.resolvePartSequence(song, opts.tb303BSource);
-      tb303ASteps = partSequenceToTb303Steps(fit(partA), collapse, skippedNotes);
-      tb303BSteps = include303B ? partSequenceToTb303Steps(fit(partB), collapse, skippedNotes) : undefined;
+      const encodeLoop = (track: TrackKey): Tb303Device => {
+        const bar = readTb303Bar(fit(this.resolvePartSequence(song, track)), collapse, skippedNotes);
+        const tune = chooseTb303Tune([bar]);
+        return { patterns: [encodeTb303Bar(bar, tune, opensWithSlide(bar), report)], tune };
+      };
+      tb303A = encodeLoop(opts.tb303ASource);
+      tb303B = include303B ? encodeLoop(opts.tb303BSource) : undefined;
       drumPattern = buildDrumPatternFromHyphon(
         {
           ...song.pattern,
@@ -156,14 +207,30 @@ export class RbsExporter {
 
     const metaA = song.rbsMetadata?.tb303AParams;
     const metaB = song.rbsMetadata?.tb303BParams;
+    const synthOf = (track: TrackKey) =>
+      (track === 'bass2' ? song.params.bass2 ?? song.params.synthB : track === 'partB' ? song.params.synthB : song.params.synthA);
 
-    const tb303AParams = synthParamsToTb303DeviceParams(song.params.synthA, metaA);
-    const tb303BParams = synthParamsToTb303DeviceParams(
-      song.params.bass2 ?? song.params.synthB,
-      metaB,
-    );
+    const tb303AParams = {
+      ...synthParamsToTb303DeviceParams(synthOf(opts.tb303ASource), metaA),
+      tune: semitonesToTune(tb303A?.tune ?? 0),
+    };
+    const tb303BParams = {
+      ...synthParamsToTb303DeviceParams(synthOf(opts.tb303BSource), metaB),
+      tune: semitonesToTune(tb303B?.tune ?? 0),
+    };
+    if (report.droppedSlides > 0) {
+      warnings.push(
+        `${report.droppedSlides} slide(s) start after a gap; ReBirth can only slide out of a held note, so they were left out.`,
+      );
+    }
+    if (report.foldedNotes > 0) {
+      warnings.push(
+        `${report.foldedNotes} TB-303 note(s) did not fit ReBirth's range and were moved by octaves.`,
+      );
+    }
 
     let pcfPayload: ReturnType<typeof pcfSettingsToDevlPayload> | undefined;
+    let pcfRoute: number = MIXR_PCF_DEVICE_ID.OFF;
     if (opts.includePcf) {
       const pcf = song.rbsMetadata?.pcfSettings ?? (song.pcfFilter ? {
         enabled: song.pcfFilter.enabled,
@@ -179,18 +246,20 @@ export class RbsExporter {
 
       if (pcf) {
         pcfPayload = pcfSettingsToDevlPayload(pcf);
+        // ReBirth's PCF sits on one device.
+        if (pcf.enabled) {
+          if (pcf.target.tb303A) pcfRoute = MIXR_PCF_DEVICE_ID.TB303_1;
+          else if (pcf.target.tb303B) pcfRoute = MIXR_PCF_DEVICE_ID.TB303_2;
+          else if (pcf.target.drums) pcfRoute = drumKit === '909' ? MIXR_PCF_DEVICE_ID.TR909 : MIXR_PCF_DEVICE_ID.TR808;
+        }
       } else {
-        warnings.push('PCF filter data not available — exporting disabled PCF chunk.');
         pcfPayload = { enabled: false };
       }
     } else {
       pcfPayload = { enabled: false };
     }
 
-    const headVersion = opts.versionTarget === '1.5'
-      ? 'ReBirth RB-338 v1.5'
-      : 'ReBirth RB-338 v2.0';
-
+    const shuffle = swingPercentToRbsShuffle(song.swing);
     const playMode: 0 | 1 = isSongExport ? 1 : 0;
     const loopStartBars = isSongExport ? (arrangement!.loopStart ?? 0) : 0;
     const loopEndBars = isSongExport
@@ -198,7 +267,10 @@ export class RbsExporter {
       : 1;
 
     const trakTracks = isSongExport
-      ? buildSongModeTrakTracks(song)
+      ? buildSongModeTrakTracks(song, {
+        tb303BSource: opts.tb303BSource,
+        slotsInUse: countUsedPatternSlots(arrangement.trackStorage),
+      })
       : undefined;
 
     if (isSongExport && arrangement?.trakEvents?.length) {
@@ -213,21 +285,20 @@ export class RbsExporter {
     const bytes = buildIffRbsFile({
       playMode,
       tempoBpm: song.tempo,
-      shuffle: swingPercentToRbsShuffle(song.swing),
+      shuffle,
       loopStartBars,
       loopEndBars,
-      headVersionString: headVersion,
       songName: opts.songName ?? song.metadata.name,
       devl: {
-        tb303ASteps,
-        tb303BSteps: include303B ? tb303BSteps : undefined,
+        tb303ASteps: tb303A?.patterns,
+        tb303BSteps: tb303B?.patterns,
         tb303AParams,
         tb303BParams: include303B ? tb303BParams : undefined,
         drumPattern,
         drumKit,
-        include303B,
         pcf: pcfPayload,
-        mixrPcfId: 0,
+        mixrPcfId: pcfRoute,
+        shufflePatterns: shuffle > 0,
       },
       trakTracks,
     });
@@ -235,7 +306,7 @@ export class RbsExporter {
     const skippedWarning = summarizeInvalidNoteNames(skippedNotes);
     if (skippedWarning) warnings.push(skippedWarning);
 
-    return { bytes, warnings };
+    return { bytes, warnings: [...new Set(warnings)] };
   }
 
   exportToBlob(song: HyphonSong, options?: Partial<RbsExportOptions>): RbsExportResult {
@@ -277,6 +348,27 @@ export function exportRbsFile(
     throw new Error(result.error ?? 'RBS export failed');
   }
   return result.blob;
+}
+
+const hasNotes = (seq: PartSequence | null | undefined) => !!seq?.steps.some((n) => n !== null);
+
+/**
+ * Which Hyphon track takes ReBirth's second TB-303: SYNTH B when it plays
+ * anything, else BASS 2. There is no third 303, so a BASS 2 line that differs
+ * from SYNTH B is reported.
+ */
+export function pickTb303BSource(song: HyphonSong): { source: 'partB' | 'bass2'; warning?: string } {
+  const storage = song.songArrangement?.mode === 'song' ? song.songArrangement.trackStorage : undefined;
+  const sequences = (track: 'partB' | 'bass2') =>
+    (storage ? storage[track] : [song.pattern[track]]).filter(hasNotes);
+  const partB = sequences('partB');
+  const bass2 = sequences('bass2');
+  if (partB.length === 0) return { source: 'bass2' };
+  const dropped = bass2.length > 0 && JSON.stringify(bass2) !== JSON.stringify(partB);
+  return {
+    source: 'partB',
+    ...(dropped ? { warning: 'BASS 2 is not exported: ReBirth has two TB-303s, taken by SYNTH A and SYNTH B.' } : {}),
+  };
 }
 
 const HYPHON_LANE_TARGETS = new Set<HyphonAutomationLane['target']>([
@@ -408,7 +500,7 @@ export function hyphonSongFromSavedData(
       loopStart: data.rbsLoopStart != null ? Math.min(data.rbsLoopStart, measures - 1) : undefined,
       loopEnd: data.rbsLoopEnd != null ? Math.min(data.rbsLoopEnd, measures) : undefined,
       ...(paramEvents?.length ? { trakParamEvents: paramEvents } : {}),
-      exportWarnings: baked.warnings,
+      exportWarnings: holdsNotes(ts.sampler) ? [...baked.warnings, SAMPLER_NOT_EXPORTED_WARNING] : baked.warnings,
     };
   } else if (ts && structure.length > 0) {
     song.songArrangement = {

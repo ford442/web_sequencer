@@ -189,12 +189,7 @@ export function isTrakPatternSelectEvent(
 ): boolean {
   if (eventKind === 'patternSelect') return true;
   const kind = eventKind ?? resolveTrakEventKind(trackIndex, controllerId);
-  if (kind === 'patternSelect') return true;
-  // Legacy tests: ctrl 0 on instrument tracks only (not mixer enabled toggle).
-  if (controllerId === 0 && (trackIndex === 1 || trackIndex === 2 || trackIndex === 3 || trackIndex === 4)) {
-    return true;
-  }
-  return false;
+  return kind === 'patternSelect';
 }
 
 /** Whether this event should be scheduled as sub-step knob automation. */

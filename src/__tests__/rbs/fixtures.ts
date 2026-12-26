@@ -16,6 +16,8 @@ import {
   TR808_STEP_OFFSET_IN_PATTERN,
   TR909_CHUNK_PAYLOAD_SIZE,
 } from '../../importers/rbs/devlLayout';
+import { encodeTrakPayload } from '../../importers/rbs/trakCodec';
+import { HEAD_MAGIC } from '../../importers/rbs/rebirthFormat';
 import { encodeDevlTb303Step } from '../../importers/rbs/iffBuilder';
 
 // ── Binary helpers ───────────────────────────────────────────────────────────
@@ -216,6 +218,8 @@ export interface IffRbsConfig {
    * When omitted, `trakEvents` is placed on TB-303 #1 (track index 1).
    */
   trakTracks?: Array<{ events: Array<{ delta: number; ctrl: number; value: number }> }>;
+  /** Write all nine TRAK chunks, none empty, so ReBirth would open the file. */
+  complete?: boolean;
   /** Include struct-accurate DEVL catalog with device chunks. */
   includeDevl?: boolean;
   /** Include second TB-303 device in DEVL (default true). */
@@ -234,8 +238,8 @@ export interface IffRbsConfig {
   };
   /** MIXR pcf_id routing byte (when includeDevl). */
   mixrPcfId?: number;
-  /** HEAD version string override (e.g. "ReBirth RB-338 v1.5"). */
-  headVersionString?: string;
+  /** HEAD version bytes [major, minor] (default 4.2, ReBirth 2.0.1). */
+  headVersion?: readonly [number, number];
   /** Extra raw chunks appended inside the RB40 container (e.g. unknown IDs). */
   extraChunks?: Array<{ id: string; payload: Uint8Array }>;
 }
@@ -262,21 +266,15 @@ function wrapNestedCat(formType: string, innerChunks: Uint8Array[]): Uint8Array 
   return cat;
 }
 
-/** Build one TRAK chunk payload (uint32 count + events). */
+/** Build one TRAK chunk payload from events `delta` engine ticks apart. */
 export function buildTrakChunkPayload(
   events: Array<{ delta: number; ctrl: number; value: number }> = [],
 ): Uint8Array {
-  const trakPayloadSize = 4 + events.length * 4;
-  const trakPayload = new Uint8Array(trakPayloadSize);
-  const trakDv = new DataView(trakPayload.buffer);
-  trakDv.setUint32(0, events.length, true);
-  for (let i = 0; i < events.length; i++) {
-    const offset = 4 + i * 4;
-    trakDv.setUint16(offset, events[i].delta, true);
-    trakPayload[offset + 2] = events[i].ctrl;
-    trakPayload[offset + 3] = events[i].value;
-  }
-  return trakPayload;
+  let tick = 0;
+  return encodeTrakPayload(events.map((ev) => {
+    tick += ev.delta;
+    return { tick, ctrl: ev.ctrl, value: ev.value };
+  }));
 }
 
 function wrapTrakChunk(events: Array<{ delta: number; ctrl: number; value: number }>): Uint8Array {
@@ -314,6 +312,7 @@ export function buildDevl303ChunkPayload(
 ): Uint8Array {
   const payload = new Uint8Array(TB303_CHUNK_PAYLOAD_SIZE);
   payload[0] = 1; // enabled
+  payload[2] = 64; // TUNE centred
   payload[3] = params.cutoff ?? 90;
   payload[4] = params.resonance ?? 64;
   payload[5] = 64;
@@ -328,12 +327,18 @@ export function buildDevl303ChunkPayload(
         ...Array.from({ length: 16 - patternSteps.length }, (_, i) => ({
           index: patternSteps.length + i,
           note: -1,
-          octave: 3,
+          octave: 2,
           accent: false,
           slide: false,
           tie: false,
         })),
       ];
+
+  for (let p = 1; p < 32; p++) {
+    const patternOffset = TB303_PATTERN_DATA_OFFSET + p * TB303_PATTERN_SIZE;
+    payload[patternOffset + 1] = 16;
+    for (let st = 0; st < 16; st++) payload[patternOffset + 2 + st * 2 + 1] = 0x10;
+  }
 
   for (let p = 0; p < 1; p++) {
     const patternOffset = TB303_PATTERN_DATA_OFFSET + p * TB303_PATTERN_SIZE;
@@ -433,17 +438,17 @@ export function buildSyntheticIffFile(options: IffRbsConfig = {}): Uint8Array {
     trakEvents = DEFAULT_TB303_1_PATTERN_EVENTS,
     trakTracks,
     includeDevl = false,
+    complete = false,
     include303B = true,
     tb303ASteps,
     pcf,
     mixrPcfId,
-    headVersionString,
+    headVersion = [4, 2],
     extraChunks = [],
   } = options;
 
   const headPayload = new Uint8Array(256);
-  const headStr = headVersionString ?? 'ReBirth RB-338 v2.0';
-  for (let i = 0; i < headStr.length; i++) headPayload[i] = headStr.charCodeAt(i);
+  headPayload.set([...HEAD_MAGIC, ...headVersion], 0);
 
   const globPayload = new Uint8Array(512);
   globPayload[0] = playMode;
@@ -454,7 +459,7 @@ export function buildSyntheticIffFile(options: IffRbsConfig = {}): Uint8Array {
   globPayload[14] = shuffle;
 
   const patternEvents = trakEvents ?? DEFAULT_TB303_1_PATTERN_EVENTS;
-  const trackEventLists = trakTracks ?? [
+  const given = trakTracks ?? [
     { events: [] },
     { events: patternEvents },
     { events: [] },
@@ -462,6 +467,12 @@ export function buildSyntheticIffFile(options: IffRbsConfig = {}): Uint8Array {
     { events: [] },
     { events: [] },
   ];
+  // `complete` is what ReBirth requires: nine TRAK chunks, each with an event.
+  // An idle one gets its device's tick-0 "enabled" (the mixer's master level).
+  const trackEventLists = !complete ? given : Array.from({ length: 9 }, (_, i) => {
+    const events = given[i]?.events ?? [];
+    return { events: events.length > 0 ? events : [{ delta: 0, ctrl: 0x00, value: i === 0 ? 100 : 1 }] };
+  });
   const trakChunks = trackEventLists.map((t) => wrapTrakChunk(t.events));
   const trklInnerSize = 4 + trakChunks.reduce((sum, c) => sum + c.length, 0);
   const trklChunk = new Uint8Array(8 + trklInnerSize);
@@ -493,6 +504,7 @@ export function buildSyntheticIffFile(options: IffRbsConfig = {}): Uint8Array {
   const innerChunks = [
     headChunk,
     globChunk,
+    wrapIffChunk('USRI', new Uint8Array(712)),
     ...(devlChunk ? [devlChunk] : []),
     trklChunk,
     ...extraParts,

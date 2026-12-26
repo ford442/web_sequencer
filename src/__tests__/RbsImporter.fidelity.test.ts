@@ -99,10 +99,11 @@ describe('RbsImporter TB-303 fidelity', () => {
     expect(result.song.pattern.partA.steps[1]).toBeNull();
   });
 
-  it('maps slide to length 2 spanning both 32nd sub-steps', () => {
+  it('marks the note a flagged step lands on, and holds the flagged one up to it', () => {
     const steps: Tb303Step[] = [
       tb303Step({ index: 0, note: 7, slide: true }),
-      ...Array.from({ length: 15 }, (_, i) => tb303Step({ index: i + 1, note: -1 })),
+      tb303Step({ index: 1, note: 9 }),
+      ...Array.from({ length: 14 }, (_, i) => tb303Step({ index: i + 2, note: -1 })),
     ];
 
     const importer = new RbsImporter({ expandTo32Steps: true });
@@ -113,11 +114,10 @@ describe('RbsImporter TB-303 fidelity', () => {
       })
     );
 
-    const s0 = result.song.pattern.partA.steps[0];
-    expect(s0?.slide).toBe(true);
-    expect(s0?.length).toBe(2);
-    expect(result.song.pattern.partA.steps[1]).toBeNull();
-    expect(countTriggers(result.song.pattern.partA.steps)).toBe(1);
+    const partA = result.song.pattern.partA.steps;
+    expect(partA[0]).toMatchObject({ slide: false, length: 2 });
+    expect(partA[2]).toMatchObject({ slide: true, length: 1 });
+    expect(countTriggers(partA)).toBe(2);
   });
 
   it('PCF sweep 0–127 produces monotonic filter-cutoff automation curve', () => {

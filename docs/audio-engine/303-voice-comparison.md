@@ -87,9 +87,10 @@ is of the DSP and not of per-voice mapping:
 
 ### Notes
 
-A pattern loops at the song tempo. A slide step is a `noteOn` while the previous
-note is still held; every other note gets its `noteOff` after `--gate` of a step;
-ties extend the note. That is the ReBirth form the openrb voice needs
+A pattern loops at the song tempo. ReBirth flags the step that slides *out*, so
+the note after a flagged step is a `noteOn` while the flagged one is still held;
+every other note gets its `noteOff` after `--gate` of a step; ties extend the
+note, and TUNE transposes the pattern. That is the ReBirth form the openrb voice needs
 ([divergence 4](openrb338-voice.md#divergences-from-rebirth)), and the other
 voices accept it. A DEVL rest step with a kept pitch byte
 (`Tb303Step.restPitch`) is ReBirth's rest, as live playback sends it
@@ -100,8 +101,9 @@ note is held); every other voice ignores them, as it does live, and the native
 text form leaves them out. A legacy-format rest has no pitch and still sends
 nothing. No knob automation, shuffle or per-song mixer is applied.
 
-The tables below were recorded before the harness sent rests, so the openrb
-rows describe renders without them; re-run on the corpus to refresh them.
+The tables below were recorded before the harness sent rests, and while the
+reader took notes an octave high, read the rest flag inverted and put slides one
+step early. Re-run on the corpus before relying on any row.
 
 ### Metrics
 

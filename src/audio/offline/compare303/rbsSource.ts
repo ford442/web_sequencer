@@ -7,8 +7,9 @@
  *
  * A pattern renders as a loop of its steps at the song tempo. Notes follow the
  * ReBirth step form that the openrb-338 voice needs (and the other voices
- * accept): a slide step is a `noteOn` while the previous note is still held,
- * and every other note gets its own `noteOff` after `gate` of a step. A DEVL
+ * accept): the note after a step flagged slide is a `noteOn` while the flagged
+ * one is still held, and every other note gets its own `noteOff` after `gate` of
+ * a step. TUNE transposes the pattern's notes, as in the importer. A DEVL
  * rest step with a kept pitch byte (`Tb303Step.restPitch`) is ReBirth's rest,
  * as live playback sends it to the openrb-338 voice
  * (docs/audio-engine/openrb338-voice.md, divergence 2): a `rest` event on the
@@ -17,6 +18,7 @@
  * (no pitch in the file) still sends nothing.
  */
 
+import { tuneToSemitones } from '../../../importers/rbs/rebirthFormat';
 import { mapTb303PatternToSynthParams } from '../../../importers/rbs/importer/synthParams';
 import type { SynthParams } from '../../../types';
 import type { RawRbsData, Tb303PatternA, Tb303PatternB } from '../../../importers/rbs/types';
@@ -196,6 +198,7 @@ export function patternToScript(
   const total = steps.length * loops;
   const at = (i: number) => steps[i % steps.length];
   const frameOf = (stepPos: number) => Math.round(stepPos * stepFrames);
+  const transpose = tuneToSemitones(pattern.tune ?? 64);
 
   const events: Voice303Event[] = patternParams(pattern, options.mapping).map(([id, value]) => ({
     frame: 0,
@@ -208,8 +211,9 @@ export function patternToScript(
     const step = at(i);
     if (step.tie) continue;
     if (step.note < 0) {
-      const rest = restMidiNote(step);
-      if (rest !== null) {
+      const pitch = restMidiNote(step);
+      if (pitch !== null) {
+        const rest = pitch + transpose;
         const velocity = step.accent ? ACCENT_VELOCITY : NORMAL_VELOCITY;
         // A sliding rest (divergence 3) keeps the slide on and the next note legato.
         const slide = step.slide ? { slide: true } : {};
@@ -222,7 +226,7 @@ export function patternToScript(
     let length = 1;
     while (i + length < total && at(i + length).tie) length++;
 
-    const note = stepMidiNote(step);
+    const note = stepMidiNote(step) + transpose;
     events.push({
       frame: frameOf(i),
       kind: 'on',
@@ -230,10 +234,14 @@ export function patternToScript(
       velocity: step.accent ? ACCENT_VELOCITY : NORMAL_VELOCITY,
     });
 
+    // ReBirth flags the step that slides out: it keeps no note-off of its own,
+    // so the next note-on is legato. With only a rest to land on it is held a
+    // step longer.
     const next = i + length < total ? at(i + length) : undefined;
-    const slidesInto = !!next && next.note >= 0 && !next.tie && next.slide;
-    if (!slidesInto) {
+    if (!at(i + length - 1).slide) {
       events.push({ frame: frameOf(i + length - 1 + gate), kind: 'off', note });
+    } else if (!next || next.note < 0) {
+      events.push({ frame: frameOf(i + length + REST_GATE_STEPS), kind: 'off', note });
     }
   }
 

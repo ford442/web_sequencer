@@ -37,7 +37,7 @@ describe('RbsParser v1.5 subset', () => {
 
   it('parses IFF v1.5 HEAD signature with single 303 DEVL bank', async () => {
     const bytes = buildSyntheticIffFile({
-      headVersionString: 'ReBirth RB-338 v1.5',
+      headVersion: [1, 5],
       includeDevl: true,
       include303B: false,
       tb303ASteps: [{ index: 0, note: 3, octave: 3, accent: false, slide: false, tie: false }],

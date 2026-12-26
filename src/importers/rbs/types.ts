@@ -102,7 +102,7 @@ export interface RbsGlobData {
   playMode: 0 | 1;
   /** Tempo in BPM (40-250) */
   tempo: number;
-  /** Shuffle/swing amount (0-127, 64 = no shuffle). `rbsShuffleToSwingPercent` converts. */
+  /** Shuffle/swing amount (0-127, 0 = straight). `rbsShuffleToSwingPercent` converts. */
   shuffle: number;
   /** Song loop start position (in pattern slots / bars) */
   loopStart: number;
@@ -324,6 +324,12 @@ export interface RbsProject {
 export interface Tb303PatternA {
   /** 16 or 32 steps of note data */
   steps: Tb303Step[];
+
+  /** TUNE knob (0-127, 64 = centred). Semitone-quantised, see `tuneToSemitones`. */
+  tune?: number;
+
+  /** The pattern's shuffle flag: ReBirth applies the song shuffle only to these. */
+  shuffle?: boolean;
   
   /** Cutoff frequency (0-127, maps to Hz) */
   cutoff: number;
@@ -364,6 +370,12 @@ export interface Tb303PatternA {
 export interface Tb303PatternB {
   /** 16 or 32 steps of note data */
   steps: Tb303Step[];
+
+  /** TUNE knob (0-127, 64 = centred). Semitone-quantised, see `tuneToSemitones`. */
+  tune?: number;
+
+  /** The pattern's shuffle flag: ReBirth applies the song shuffle only to these. */
+  shuffle?: boolean;
   
   /** Cutoff frequency (0-127, maps to Hz) */
   cutoff: number;
@@ -408,18 +420,18 @@ export interface Tb303Step {
   index: number;
   /** Note: 0=C, 1=C#, ... 11=B, or -1 for rest */
   note: number;
-  /** Octave: 1-5 (where 3 is middle C) */
+  /** Octave, scientific pitch: C4 is middle C. A ReBirth 303 spans C1..C4 (TUNE aside). */
   octave: number;
   /** Whether this step has accent */
   accent: boolean;
-  /** Whether this step slides from previous */
+  /** ReBirth's slide flag: this step glides into the next one (no note-off between them). */
   slide: boolean;
   /** Whether this step is tied/sustained */
   tie: boolean;
   /** Gate time as percentage (default 100%) */
   gate?: number;
   /**
-   * A DEVL rest step's pitch byte (NOTE flag clear, byte kept): ReBirth plays a rest as a
+   * A DEVL rest step's pitch byte (rest flag set, byte kept): ReBirth plays a rest as a
    * note-on with it, which the openrb-338 voice replays (openrb338-voice.md, divergence 2).
    * Undefined on a note, a legacy-format rest (no pitch in the file) and past the pattern length.
    */
@@ -430,6 +442,9 @@ export interface Tb303Step {
  * TR-808/909 style drum pattern
  */
 export interface DrumPattern {
+  /** The pattern's shuffle flag: ReBirth applies the song shuffle only to these. */
+  shuffle?: boolean;
+
   /** Kick drum pattern: 16 or 32 boolean steps */
   kick: boolean[];
   

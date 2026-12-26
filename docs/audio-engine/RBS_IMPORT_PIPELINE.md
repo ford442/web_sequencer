@@ -47,15 +47,39 @@ Rule of thumb: **tests and importers should parse via `RbsParser.parseBytes` or 
 
 ```
 CAT <be32 size> RB40
-  HEAD  …   version / copyright
-  GLOB  …   tempo (BPM×1000 BE), shuffle, loop points, play mode
-  CAT DEVL  …   TB-303 / TR-808 / TR-909 pattern banks
-  CAT TRKL  …   TRAK event lists (delta ticks + controller + value)
+  HEAD  256   `[T[T` magic, version 4.2, copyright
+  GLOB  512   play mode, tempo (BPM×1000 BE), loop points, shuffle, mod name
+  USRI  712   window title, song information, web page
+  CAT DEVL    MIXR DELY PCF DIST COMP 303 303 808 909 (all nine, in this order)
+  CAT TRKL    exactly nine TRAK: mixer, 303×2, 808, 909, delay, dist, PCF, comp
 ```
 
 - Chunk IDs: 4-byte ASCII, sizes **big-endian**.
 - Odd-length payloads: one pad byte before the next chunk.
 - Unknown chunk IDs are skipped by `length (+ pad)` without aborting the walk.
+- `TRAK`: a **big-endian** u32 event count, then per event a MIDI-style
+  variable-length delta, a controller and a value (`trakCodec.ts`). The position
+  unit is a 32nd note.
+
+### Format facts that are easy to get wrong
+
+The layout follows Propellerhead's `RBSFormat42.txt`, corrected by what the
+[OpenRB-338](https://github.com/ford442/openrb-338) project read out of
+Rebirth.exe (its `docs/song_load.md`).
+
+| Item | Rule |
+|------|------|
+| 303 step | tone 0..12 + flags: 1 slide, 2 accent, 4 up, 8 down, **16 = rest** |
+| 303 pitch | tone 0 with TUNE centred is MIDI 36 (C2); TUNE is quantised to -12..+12 semitones |
+| 303 slide | flagged on the step that glides **out**; `Note.slide` marks the note glided **into** |
+| Shuffle | 0 = straight; delays the off 16th by `shuffle / 6` of 96 ticks, only in patterns whose shuffle flag is set |
+| PCF routing | `MIXR` byte 2: 0 off, 1 303#1, 2 303#2, 3 808, 4 909. PCF "enabled" with routing 0 does nothing |
+| 909 | patterns start at byte 31 (808: 30); closed hat column 8, open hat 9 (808: 11 and 10) |
+| Song mode | each knob comes from its tick-0 `TRAK` event, not from the device chunk |
+
+Hyphon's exporter before this layout wrote a text `HEAD` and no `USRI`; ReBirth
+rejects those files and so does the importer, with a message asking for a fresh
+export.
 
 ### 2. Legacy fixed-offset (single-pattern)
 
@@ -72,7 +96,7 @@ Linear layout from offset `0x00`: `RB338` header → TB-303 A/B → drums → PC
 | `RBS_ERROR_FILE_TOO_LARGE` | Over 10 MB |
 | `RBS_ERROR_UNKNOWN_FORMAT` | Bad magic, wrong container |
 | `RBS_ERROR_TRUNCATED_CHUNK` | Chunk length extends past EOF |
-| `RBS_ERROR_UNSUPPORTED_VERSION` | Version string not in `SUPPORTED_VERSIONS` |
+| `RBS_ERROR_UNSUPPORTED_VERSION` | `HEAD` version not in `SUPPORTED_VERSIONS` (4.x reads as `2.0`) |
 | `RBS_ERROR_CORRUPTED_DATA` | Section parse failure (header, IFF, etc.) |
 | `RBS_ERROR_READ_ERROR` | Unexpected exception (should not throw to caller) |
 
@@ -81,7 +105,9 @@ Linear layout from offset `0x00`: `RB338` header → TB-303 A/B → drums → PC
 - **TB-303 steps** → `Note` on `partA` / `partB` / `bass2` (per `RbsImportOptions`).
 - **TB-303 voice** → `model303` on those same tracks, from `RbsImportOptions.tb303Voice` (`stock` default, or `openrb338-vintage` / `openrb338-2.0` / `openrb338-auto`: 1.x → Vintage, 2.x+ → 2.0). See [openrb338-voice.md](openrb338-voice.md).
 - **16→32 expansion**: each ReBirth 16th becomes two Hyphon 32nds; **ties extend `Note.length` without placing a second trigger** on tied sub-steps.
-- **Slides** → `Note.slide` + `length: 2`; **accents** → higher velocity on the first sub-step + optional automation lane.
+- **Slides** → `slide` on the note landed on, and the flagged note one step longer so it is still held; same pitch and accent across a flagged step is one longer note (ReBirth's tie).
+- **Accents** → velocity 1.0, plain notes 0.75 (the 303 voices accent above MIDI 100), + optional automation lane.
+- **TUNE** → added to the imported pitches. A TUNE change during a song is not applied (warned).
 - **PCF** (0–127 per step) → filter-cutoff automation lanes (`convertPcfToAutomation`) or `pcfFilter` when `importPcfAsFilter`. Master PCF knob automation becomes `master.pcf*` lanes; both those and `pcfFilter` play through the master-bus `masterPcf` stage ([master-pcf.md](master-pcf.md)).
 - **808 / 909** → `params.drumKit` and kit-specific kick/snare/hat tone ranges consumed by `DrumKitEngine`.
 - **Automation lanes** use `target` + `parameter` strings that must match `SynthParams` keys (synth targets) or master-bus names understood by `AutomationScheduler`.
@@ -129,19 +155,27 @@ Manifest and invariants: `src/__tests__/rbs/corpusUtils.ts`. Provenance: `test-f
 
 | Chunk | Content |
 |-------|---------|
-| `HEAD` | `ReBirth RB-338 v2.0` (or v1.5 subset) |
+| `HEAD` / `USRI` | RBS 4.2; the song name as window title |
 | `GLOB` | Pattern mode (`playMode = 0`) or song mode (`playMode = 1`), tempo × 1000 BE, shuffle, loop bars |
-| `CAT DEVL` | `303 ` A/B banks (up to 32 slots), `808 `/`909 ` drums, `PCF `, `MIXR`, FX stubs |
-| `CAT TRKL` | Nine `TRAK` tracks. Song mode writes pattern-select (and param events from preserved TRAK / `trakParamEvents` / automation lanes). Pattern mode writes empty TRAK lists. |
+| `CAT DEVL` | All nine devices, all 32 patterns per instrument (unused ones silent) |
+| `CAT TRKL` | Nine `TRAK` tracks, each opening with one tick-0 event per controller. Song mode adds pattern selects and knob moves from preserved TRAK / `trakParamEvents` / automation lanes. A silent bar selects an empty pattern. |
+
+The exporter picks each 303's TUNE so the notes fit a step's three octaves
+(`tb303Export.ts`). The app gives TB-303 #2 to SYNTH B, or to BASS 2 when SYNTH B
+is silent.
 
 **UI:** Bottom bar **Export .rbs** (next to Import .rbs). `hyphonSongFromSavedData` now copies `trackStorage` / `songStructure` / automation / PCF / loop bars. Export uses `mode: 'song'` when Song Mode is active **or** the arrangement references a slot greater than 0.
 
 **Limitations (warnings emitted):**
 - Sampler, Prophecy, and non–TB-303 waveforms are not exported
+- A slide that starts after a gap has no held note to glide from and is left out
+- A ReBirth pattern shorter than 16 steps imports as 16 with silence after its end (ReBirth loops it)
 - Hyphon 32-step patterns collapse to ReBirth 16-step (`collapse32Steps: true` default)
 - Pattern banks above 32 slots are truncated (Hyphon `MAX_TRACK_PATTERN_SLOTS`)
 - Tempo automation stays in Hyphon lanes (IFF tempo is GLOB only)
 - Manual QA: open exported `.rbs` in original ReBirth RB-338 to verify device compatibility
+
+**Checking against real songs:** `RBS_REAL_SONGS_DIR=<folder of ReBirth songs> pnpm exec vitest run src/__tests__/RbsRealFormat.test.ts`
 
 **Round-trip:** `src/__tests__/RbsExporter.test.ts` — export → `RbsParser.parseBytes` for pattern mode, song-mode TRAK, v1.5 single-303, 9+ slot banks, and `SavedSongData` reconstruction.
 

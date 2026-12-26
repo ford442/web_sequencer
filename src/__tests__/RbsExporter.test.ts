@@ -80,8 +80,8 @@ describe('RbsExporter', () => {
 
     const head = findIffChunk(exported, 'HEAD');
     expect(head).toBeTruthy();
-    const headStr = new TextDecoder().decode(head!).slice(0, 24);
-    expect(headStr).toContain('ReBirth RB-338 v2.0');
+    // `[T[T`, 0xBC, then file version 4.2 — what ReBirth 2.0.1 saves.
+    expect([...head!.slice(0, 7)]).toEqual([0x5b, 0x54, 0x5b, 0x54, 0xbc, 4, 2]);
 
     const glob = findIffChunk(exported, 'GLOB');
     expect(glob).toBeTruthy();
@@ -129,9 +129,9 @@ describe('RbsExporter', () => {
   it.each([false, true])('round-trips rest pitch bytes, transpose and slide (expandTo32Steps %s)', async (expand) => {
     // Rests at 3, 7, 11, 15 with pitches 0, 7, 9, 11; 7 transposed up, 11 down, 0 and 9 sliding.
     const tb303ASteps: Tb303Step[] = Array.from({ length: 16 }, (_, index) => {
-      if (index % 4 !== 3) return { index, note: index % 12, octave: 3, accent: index % 2 === 0, slide: false, tie: false };
+      if (index % 4 !== 3) return { index, note: index % 12, octave: 2, accent: index % 2 === 0, slide: false, tie: false };
       const pitch = [0, 7, 9, 11][(index - 3) / 4];
-      const octave = pitch === 7 ? 4 : pitch === 11 ? 2 : 3;
+      const octave = pitch === 7 ? 3 : pitch === 11 ? 1 : 2;
       return { index, note: -1, octave, accent: pitch === 9, slide: pitch === 0 || pitch === 9, tie: false, restPitch: pitch };
     });
     const parser = new RbsParser();
@@ -139,8 +139,8 @@ describe('RbsExporter', () => {
     expect(source.success).toBe(true);
     if (!source.success) return;
     const sourceRests = source.data.tb303PatternA.steps.map((st) => [st.restPitch, st.octave, st.accent, st.slide]);
-    expect(sourceRests[7]).toEqual([7, 4, false, false]);
-    expect(sourceRests[11]).toEqual([9, 3, true, true]);
+    expect(sourceRests[7]).toEqual([7, 3, false, false]);
+    expect(sourceRests[11]).toEqual([9, 2, true, true]);
 
     const imported = new RbsImporter({ expandTo32Steps: expand, tb303BTarget: 'partB' }).convertToHyphonSong(source.data);
     expect(imported.success).toBe(true);
@@ -326,7 +326,8 @@ describe('RbsExporter', () => {
       (t) => t.trackIndex === TRAK_TRACK_INDEX.TB303_1,
     );
     expect(tb303Track).toBeDefined();
-    expect(tb303Track!.events.length).toBe(4);
+    // One tick-0 event per controller (0..8), then the three later pattern changes.
+    expect(tb303Track!.events.length).toBe(12);
 
     const patternSelects = tb303Track!.events.filter((e) => e.eventKind === 'patternSelect');
     expect(patternSelects.map((e) => e.value)).toEqual([0, 1, 2, 0]);
@@ -342,7 +343,7 @@ describe('RbsExporter', () => {
     const source = await parser.parseBytes(buildSyntheticIffFile({
       includeDevl: true,
       playMode: 0,
-      headVersionString: 'ReBirth RB-338 v1.5',
+      headVersion: [1, 5],
       include303B: false,
       trakEvents: [],
     }));
@@ -356,10 +357,8 @@ describe('RbsExporter', () => {
       include303B: false,
     }).exportToBytes(imported.song);
 
-    const head = findIffChunk(bytes, 'HEAD');
-    expect(head).toBeTruthy();
-    const headStr = new TextDecoder().decode(head!).slice(0, 24);
-    expect(headStr).toContain('ReBirth RB-338 v1.5');
+    // There is one on-disk format: ReBirth 2.0.1's.
+    expect([...findIffChunk(bytes, 'HEAD')!.slice(0, 7)]).toEqual([0x5b, 0x54, 0x5b, 0x54, 0xbc, 4, 2]);
 
     const reParsed = await parser.parseBytes(bytes);
     expect(reParsed.success).toBe(true);
@@ -591,14 +590,15 @@ describe('RbsExporter', () => {
 });
 
 describe('RBS shuffle ↔ song swing', () => {
-  it('maps ReBirth neutral shuffle 64 to straight 50 and back', () => {
-    expect(rbsShuffleToSwingPercent(64)).toBe(50);
-    expect(swingPercentToRbsShuffle(50)).toBe(64);
-    expect(swingPercentToRbsShuffle(undefined)).toBe(64);
+  it('maps shuffle 0 to straight 50 and back', () => {
+    expect(rbsShuffleToSwingPercent(0)).toBe(50);
+    expect(swingPercentToRbsShuffle(50)).toBe(0);
+    expect(swingPercentToRbsShuffle(undefined)).toBe(0);
   });
 
-  it('maps full shuffle 127 to the hardest swing (75) and round-trips', () => {
-    expect(rbsShuffleToSwingPercent(127)).toBe(75);
+  it('delays the off 16th by shuffle / 6 of 96 ticks', () => {
+    expect(swingPercentToRbsShuffle(60)).toBe(58);
+    expect(rbsShuffleToSwingPercent(127)).toBeCloseTo(72, 1);
     for (const shuffle of [0, 40, 64, 69, 100, 127]) {
       expect(swingPercentToRbsShuffle(rbsShuffleToSwingPercent(shuffle))).toBe(shuffle);
     }
