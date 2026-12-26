@@ -13,8 +13,8 @@
  * autosave — reads through it.
  */
 
-import { compileAudioGraph } from './compileGraph';
-import { withEngineVoices } from './engineStrips';
+import { bridgeAbsentNodes, compileAudioGraph, insertStrip, type ChannelStripProvider } from './compileGraph';
+import { requiredStrips, stripConfigOf } from './channelStrips';
 import {
     addConnection,
     addNode,
@@ -37,7 +37,7 @@ import {
     type LowpassFilterMode,
     type LowpassModeStatus,
 } from './lowpassMode';
-import { graphsEqual, serializeAudioGraph, withMasterPcf, type SerializedAudioGraph } from './graphSerialization';
+import { graphsEqual, serializeAudioGraph, upgradeGraph, type SerializedAudioGraph } from './graphSerialization';
 import {
     normalizePcfNodeConfig,
     type PcfNodeEdit,
@@ -47,6 +47,7 @@ import type {
     AudioGraphConfig,
     BiquadFilterConfig,
     CompiledAudioGraph,
+    GraphEdgeSpec,
     GraphNodeId,
     GraphNodeSpec,
 } from './types';
@@ -74,6 +75,12 @@ export class PatchController {
     /** Send gains created after compilation, keyed like `CompiledAudioGraph.sendGains`. */
     private readonly liveSends = new Map<string, GainNode>();
     private pendingRebuild = false;
+    /**
+     * The cables of the running graph, strips included. Not `config.edges`: a
+     * song load replaces those while the old patch plays on until a rebuild.
+     */
+    private liveEdges: readonly GraphEdgeSpec[] = [];
+    private createStrip: ChannelStripProvider | null = null;
 
     constructor(config: AudioGraphConfig, stockPreset: AudioGraphConfig = config) {
         this.config = config;
@@ -86,6 +93,7 @@ export class PatchController {
     attach(context: AudioContext, compiled: CompiledAudioGraph): void {
         this.context = context;
         this.compiled = compiled;
+        this.liveEdges = this.config.edges;
         this.liveSends.clear();
         for (const [key, node] of compiled.sendGains) this.liveSends.set(key, node);
         this.pendingRebuild = false;
@@ -95,11 +103,18 @@ export class PatchController {
     detach(): void {
         this.context = null;
         this.compiled = null;
+        this.createStrip = null;
+        this.liveEdges = [];
         this.liveSends.clear();
     }
 
     getConfig(): AudioGraphConfig {
         return this.config;
+    }
+
+    /** The cables of the running graph (empty without one); see `liveEdges`. */
+    getLiveEdges(): readonly GraphEdgeSpec[] {
+        return this.liveEdges;
     }
 
     /** True when the patch differs from the preset it started from. */
@@ -158,8 +173,17 @@ export class PatchController {
             this.commit(result.config);
             return { ok: true, requiresRebuild: true };
         }
+        this.engageCabled([...this.liveEdges, { from, to }], from, to);
         this.commit(result.config);
+        this.connectLive(from, to, gain);
+        this.liveEdges = [...this.liveEdges, gain === undefined ? { from, to } : { from, to, gain }];
+        return { ok: true };
+    }
 
+    private connectLive(from: GraphNodeId, to: GraphNodeId, gain?: number): void {
+        const source = this.liveNode(from, 'output');
+        const target = this.liveNode(to, 'input');
+        if (!source || !target) return;
         if (gain !== undefined && gain !== 1 && this.context) {
             const send = this.context.createGain();
             send.gain.setValueAtTime(gain, this.context.currentTime);
@@ -169,7 +193,62 @@ export class PatchController {
         } else {
             source.connect(target);
         }
-        return { ok: true };
+    }
+
+    /** False when the pair was never connected (Web Audio throws). */
+    private disconnectLive(from: GraphNodeId, to: GraphNodeId): boolean {
+        const source = this.liveNode(from, 'output');
+        const target = this.liveNode(to, 'input');
+        const key = edgeKey(from, to);
+        const send = this.liveSends.get(key);
+        try {
+            if (send) {
+                source?.disconnect(send);
+                send.disconnect();
+                this.liveSends.delete(key);
+            } else if (source && target) {
+                source.disconnect(target);
+            }
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Put a neutral channel strip that was left out into the running graph:
+     * its spliced cables are replaced by the strip and the cables the patch
+     * says it has. Built by the compile's strip provider. False when there is
+     * nothing to do (no engine, not a strip, already in).
+     */
+    engageStrip(id: GraphNodeId): boolean {
+        const { compiled, context, createStrip } = this;
+        if (!compiled || !context || !createStrip || !compiled.absentStrips.has(id)) return false;
+        const node = this.config.nodes.find((candidate) => candidate.id === id);
+        const config = node && stripConfigOf(node);
+        const strip = config && createStrip(context, { nodeId: id, config, required: true });
+        if (!strip) return false;
+
+        const before = bridgeAbsentNodes(this.liveEdges, compiled.absentStrips);
+        insertStrip(compiled, id, strip);
+        const after = bridgeAbsentNodes(this.liveEdges, compiled.absentStrips);
+        const keys = (edges: readonly GraphEdgeSpec[]) => new Set(edges.map((edge) => edgeKey(edge.from, edge.to)));
+        const [had, has] = [keys(before), keys(after)];
+        // The strip's way out first, so the only moment nothing passes is the swap itself.
+        for (const edge of after) if (edge.from === id) this.connectLive(edge.from, edge.to, edge.gain);
+        for (const edge of before) if (!has.has(edgeKey(edge.from, edge.to))) this.disconnectLive(edge.from, edge.to);
+        for (const edge of after) {
+            if (edge.from !== id && !had.has(edgeKey(edge.from, edge.to))) this.connectLive(edge.from, edge.to, edge.gain);
+        }
+        return true;
+    }
+
+    /** Before a cable edit: bring in every left-out strip it touches, or that `edges` cannot do without. */
+    private engageCabled(edges: readonly GraphEdgeSpec[], from: GraphNodeId, to: GraphNodeId): void {
+        const absent = this.compiled?.absentStrips;
+        if (!absent || absent.size === 0) return;
+        const required = requiredStrips({ nodes: this.config.nodes, edges: [...edges] });
+        for (const id of [...absent]) if (id === from || id === to || required.has(id)) this.engageStrip(id);
     }
 
     /** Disconnect two nodes, tearing down the send gain if there was one. */
@@ -185,26 +264,13 @@ export class PatchController {
                 },
             };
         }
+        this.engageCabled(this.liveEdges, from, to);
+        this.liveEdges = this.liveEdges.filter((edge) => edge.from !== from || edge.to !== to);
+        // Never connected (e.g. the edit was staged for a rebuild): only the
+        // config changes.
+        if (!this.disconnectLive(from, to)) this.pendingRebuild = true;
+        // Listeners last: the mixer reopens a send this cable had looped.
         this.commit(removeConnection(this.config, from, to));
-
-        const source = this.liveNode(from, 'output');
-        const target = this.liveNode(to, 'input');
-        const key = edgeKey(from, to);
-        const send = this.liveSends.get(key);
-
-        try {
-            if (send) {
-                source?.disconnect(send);
-                send.disconnect();
-                this.liveSends.delete(key);
-            } else if (source && target) {
-                source.disconnect(target);
-            }
-        } catch {
-            // Web Audio throws when the pair was never connected (e.g. the edit
-            // was staged for a rebuild). The config is already correct.
-            this.pendingRebuild = true;
-        }
         return { ok: true };
     }
 
@@ -226,9 +292,13 @@ export class PatchController {
             };
         }
         const safe = Number.isFinite(gain) ? Math.max(0, gain) : 1;
+        this.engageCabled(this.liveEdges, from, to);
         const send = this.liveSends.get(edgeKey(from, to));
         if (!send || !this.context) this.pendingRebuild = true;
         this.commit(setConnectionGain(this.config, from, to, safe));
+        if (send) {
+            this.liveEdges = this.liveEdges.map((edge) => (edge.from === from && edge.to === to ? { ...edge, gain: safe } : edge));
+        }
 
         if (send && this.context) {
             // Short ramp rather than a step: a fader jump on a live send clicks.
@@ -406,11 +476,12 @@ export class PatchController {
      */
     compile(context: AudioContext, options?: Parameters<typeof compileAudioGraph>[2]): CompiledAudioGraph {
         // Whatever put this config here (a preset switch, an older song), the
-        // engines (and the master PCF) need their nodes before they can attach.
-        const upgraded = withMasterPcf(withEngineVoices(this.config));
+        // engines (and the master PCF and the mixer) need their nodes before they can attach.
+        const upgraded = upgradeGraph(this.config);
         if (upgraded !== this.config) this.commit(upgraded);
         const compiled = compileAudioGraph(context, this.config, options);
         this.attach(context, compiled);
+        this.createStrip = options?.createChannelStrip ?? null;
         return compiled;
     }
 }

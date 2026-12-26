@@ -464,7 +464,7 @@ describe('import_song', () => {
         const kickLane = { target: 'kick', parameter: 'decay', steps: Array.from({ length: 16 }, () => 64) };
         const { body, isError } = await run(host, 'import_song', { ...minimal, automation: [kickLane] });
         expect(isError).toBe(true);
-        expect(body.errors).toEqual(['strict: automation[0] kick.decay is saved but never plays: the scheduler routes no kick lanes.']);
+        expect(body.errors).toEqual(['strict: automation[0] kick.decay is saved but never plays: the scheduler has no kick case for "decay".']);
         expect(host.loads).toEqual([]);
     });
 

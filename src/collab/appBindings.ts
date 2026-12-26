@@ -8,6 +8,7 @@
  *                      transportMixStore (the mixer subsystem)
  *   arrangement, songStructure   arrangementStore (songStructure is its projection)
  *   audioTracks, media           audioTrackStore (#1629)
+ *   mixer              mixerStore (channel strips, mute, solo; #1796)
  *   session            sessionDocumentStore
  *   automationLanes    automationStore
  *   noteFx             noteFxStore
@@ -21,7 +22,8 @@
  * read back by the codec matches what `getSongData` always wrote.
  */
 
-import type { Arrangement, Pattern, SavedSongData, UnifiedAutomationLane } from '@/types';
+import type { Arrangement, Pattern, SavedSongData, SongMixer, UnifiedAutomationLane } from '@/types';
+import { normalizeMixer } from '@/audio/mixer/model';
 import type { SessionDocument } from '@/session/types';
 import type { TrackKey } from '@/constants/appDefaults';
 import { patternStore } from '@/stores/patternStore';
@@ -30,6 +32,8 @@ import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { arrangementStore, sessionDocumentStore } from '@/stores/songRecordStore';
 import { audioTrackStore } from '@/stores/audioTrackStore';
+import { mixerStore } from '@/stores/mixerStore';
+import type { ValueStore } from '@/stores/valueStore';
 import { audioTrackStateOf, type AudioTrackState } from '@/arrangement/audioTracks';
 import { automationStore } from '@/stores/automationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
@@ -120,7 +124,7 @@ const samplerBanksBinding: DocBinding = {
     },
 };
 
-const mixerRead = memoByKey((s: ReturnType<typeof transportMixStore.getSnapshot>): SongFieldValues => ({
+const transportMixRead = memoByKey((s: ReturnType<typeof transportMixStore.getSnapshot>): SongFieldValues => ({
     tempo: s.tempo,
     swing: s.swing,
     stepCount: s.stepCount,
@@ -129,12 +133,12 @@ const mixerRead = memoByKey((s: ReturnType<typeof transportMixStore.getSnapshot>
     ambianceUrl: s.ambianceUrl,
 }));
 
-const mixerBinding: DocBinding = {
-    name: 'mixer',
+const transportMixBinding: DocBinding = {
+    name: 'transportMix',
     fields: ['tempo', 'swing', 'stepCount', 'timeSignature', 'trackLengths', 'ambianceUrl'],
     subscribe: transportMixStore.subscribe,
-    version: () => mixerRead(transportMixStore.getSnapshot()),
-    read: () => mixerRead(transportMixStore.getSnapshot()),
+    version: () => transportMixRead(transportMixStore.getSnapshot()),
+    read: () => transportMixRead(transportMixStore.getSnapshot()),
     apply(values) {
         if (typeof values.tempo === 'number') transportMixStore.setTempo(values.tempo);
         const m = transportMixStore.getMeter();
@@ -206,6 +210,21 @@ const audioTracksBinding: DocBinding = {
         audioTrackStore.set(audioTrackStateOf(values, arrangementStore.getSnapshot()));
     },
 };
+
+/** `store` is injected by tests that run two tabs in one process. */
+export function createMixerBinding(store: ValueStore<SongMixer> = mixerStore): DocBinding {
+    return {
+        name: 'mixer',
+        fields: ['mixer'],
+        subscribe: store.subscribe,
+        version: store.getSnapshot,
+        // Every channel, always: strips two peers edit at once merge field by field.
+        read: () => ({ mixer: store.getSnapshot() }),
+        apply(values) {
+            store.set(normalizeMixer(values.mixer));
+        },
+    };
+}
 
 const sessionBinding: DocBinding = {
     name: 'session',
@@ -286,9 +305,10 @@ export function createAppBindings(): DocBinding[] {
         patternBinding,
         paramsBinding,
         samplerBanksBinding,
-        mixerBinding,
+        transportMixBinding,
         arrangementBinding,
         audioTracksBinding,
+        createMixerBinding(),
         sessionBinding,
         automationBinding,
         noteFxBinding,

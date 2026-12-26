@@ -6,9 +6,14 @@
  * records which preset it came from. Classic Electribe stays the default and is
  * the literal `CLASSIC_ELECTRIBE_GRAPH`, so the stock routing is unchanged by
  * construction rather than by copying.
+ *
+ * The others edit the patch without the mixer's channel strips and take them
+ * last, the way a patch saved before v7 does, so a strip lands on the routing
+ * the preset ends up with.
  */
 
-import { CLASSIC_ELECTRIBE_GRAPH } from './defaultElectribeGraph';
+import { withChannelStrips } from './channelStrips';
+import { CLASSIC_ELECTRIBE_GRAPH, CLASSIC_ELECTRIBE_WITHOUT_STRIPS } from './defaultElectribeGraph';
 import { addConnection, addNode, removeConnection, setConnectionGain } from './graphOps';
 import type { AudioGraphConfig } from './types';
 
@@ -38,7 +43,7 @@ function clone(config: AudioGraphConfig, id: string, name: string): AudioGraphCo
  * the ops in `graphOps` are enough to author a preset.
  */
 function buildDual303(): AudioGraphConfig {
-    let config = clone(CLASSIC_ELECTRIBE_GRAPH, 'dual-303-sidechain', 'Dual 303 + Sidechain');
+    let config = clone(CLASSIC_ELECTRIBE_WITHOUT_STRIPS, 'dual-303-sidechain', 'Dual 303 + Sidechain');
     config = setConnectionGain(config, 'synthABus', 'masterSaturation', 1);
 
     const withSendA = addConnection(config, 'synthABus', 'reverbPlate', { gain: 0.25 });
@@ -48,7 +53,7 @@ function buildDual303(): AudioGraphConfig {
     const withDelay = addConnection(config, 'synthABus', 'delay', { gain: 0.2 });
     if (withDelay.config) config = withDelay.config;
 
-    return config;
+    return withChannelStrips(config);
 }
 
 /** Apply an edit that the preset author knows is valid; a refusal is a bug in the preset. */
@@ -64,7 +69,7 @@ function must(result: { config: AudioGraphConfig; rejected?: { message: string }
  * voices and the choir sum are graph nodes (Phase C).
  */
 function buildVocalWorkstation(): AudioGraphConfig {
-    let config = clone(CLASSIC_ELECTRIBE_GRAPH, 'vocal-workstation', 'Vocal Workstation');
+    let config = clone(CLASSIC_ELECTRIBE_WITHOUT_STRIPS, 'vocal-workstation', 'Vocal Workstation');
     config = must(
         addNode(config, {
             id: 'vocalCompressor',
@@ -80,7 +85,7 @@ function buildVocalWorkstation(): AudioGraphConfig {
     config = must(addConnection(config, 'vocalCompressor', 'reverbPlate', { gain: 0.3 }));
     config = must(addConnection(config, 'vocalCompressor', 'delay', { gain: 0.15 }));
     config = must(addConnection(config, 'choirSum', 'reverbPlate', { gain: 0.35 }));
-    return config;
+    return withChannelStrips(config);
 }
 
 export const GRAPH_PRESETS: readonly GraphPreset[] = [

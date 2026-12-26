@@ -121,6 +121,8 @@ export interface BuildElectribeGraphOptions {
      * and low-pass nodes stay on their RBJ biquad in every mode.
      */
     createOpenrbLowpass?: import('./lowpassMode').OpenrbLowpassProvider | null;
+    /** Builds the mixer's strips (`liveStripProvider`). Omit it and they play neutral. */
+    createChannelStrip?: import('./compileGraph').ChannelStripProvider;
 }
 
 /**
@@ -139,6 +141,7 @@ export function buildClassicElectribeGraph(
         createMasterPcf: options.createMasterPcf ?? (() => pcfPorts),
         ...(options.createPcfNode ? { createPcfNode: options.createPcfNode } : {}),
         ...(openrbLowpass ? { createOpenrbLowpass: openrbLowpass } : {}),
+        ...(options.createChannelStrip ? { createChannelStrip: options.createChannelStrip } : {}),
     };
     const controller = options.patchController ?? null;
     const graph = controller

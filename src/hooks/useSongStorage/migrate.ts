@@ -2,7 +2,7 @@
  * Loaded songs, made current (#1597 P2 split of `useSongStorage`). Pure: no
  * stores, no engine.
  *
- * `normalizeLoadedSong` turns any saved song (v1–v6, an import's output) into
+ * `normalizeLoadedSong` turns any saved song (v1–v7, an import's output) into
  * the bound fields at the current schema, exactly as the old `loadCloudData`
  * did field by field: legacy meters resolve to 32 steps 4/4 straight, v1–v4
  * song structures become arrangements, sampler banks gain their mode and
@@ -18,6 +18,7 @@ import { convertHyphonLanes } from '@/stores/automationStore';
 import { normalizeSongNoteFx } from '@/sequencer/noteFx/params';
 import { normalizeArrangement, projectArrangement, songStructureToArrangement } from '@/arrangement/model';
 import { audioTrackStateOf } from '@/arrangement/audioTracks';
+import { normalizeMixer } from '@/audio/mixer/model';
 import { migrateSavedSongSession } from '@/session/migrate';
 import { resolveSongMeter } from '@/utils/songMeter';
 import {
@@ -108,6 +109,8 @@ export function normalizeLoadedSong(song: SavedSongData, current: Partial<SavedS
             : {}),
         audioTracks: audio.tracks.length > 0 ? [...audio.tracks] : undefined,
         media: Object.keys(audio.media).length > 0 ? { ...audio.media } : undefined,
+        // v7 (#1796): a v6 song has no strips and loads with neutral ones, nothing muted.
+        mixer: normalizeMixer(song.mixer),
         session: migrateSavedSongSession(song.version, song.session, migrateTrackStorage(song.trackStorage ?? {})),
         // Absent clears: a loaded song replaces every lane and chain.
         automationLanes: song.automationLanes && song.automationLanes.length > 0 ? song.automationLanes : undefined,

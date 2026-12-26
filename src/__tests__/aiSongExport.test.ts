@@ -10,6 +10,7 @@
  * pass the published JSON Schema and the strict importer with no warnings.
  */
 
+import { NEUTRAL_MIXER, withStrip } from '../audio/mixer/model';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020';
@@ -384,12 +385,14 @@ describe('exporting a song made in the app', () => {
       pattern: { ...base.pattern, partA: { steps: partA }, kick: { steps: kick } },
       automationLanes: lanes,
       noteFx: { partA: { enabled: true, modules: [] } } as unknown as SavedSongData['noteFx'],
+      mixer: withStrip(NEUTRAL_MIXER, 'kick', { gainDb: -3 }),
     }));
     const text = losses.map((l) => `${l.where}: ${l.message}`).join('\n');
     expect(text).toMatch(/partA pattern: note fields the AI format has no place for: chord \(1\), microtiming \(1\)/);
     expect(text).toMatch(/kick pattern: 1 drum hit with a velocity other than 1/);
     expect(text).toMatch(/automationLanes\[0\] kick\.decay: kick\.decay never plays/);
     expect(text).toMatch(/noteFx: note FX chains/);
+    expect(text).toMatch(/mixer: mixer strips/);
     expect(song.automation).toBeUndefined();
     expect(song.tracks?.synthA?.notes[0]).toEqual({ step: 0, note: 'C3', velocity: 1 });
     expect(validateSchema(song), JSON.stringify(validateSchema.errors)).toBe(true);

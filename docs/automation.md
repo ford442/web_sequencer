@@ -41,6 +41,12 @@ a lane target, and notes (`patternConversion`), converted lanes + PCF lanes
 which defaults to `DEFAULT_RBS_IMPORT_OPTIONS`) all resolve through it — so a
 track's notes and its knob automation always land on the same voice.
 
+## Mixer lanes
+
+`mixGain`, `mixPan`, the sends and the EQ bands drive a channel's strip on the synth,
+bass, drum and sampler targets: [audio-engine/mixer.md](audio-engine/mixer.md#automation).
+The drums and the sampler have no other lanes.
+
 ## Master lanes
 
 The scheduler's `master` target only reaches the master PCF (`PcfEffect`, the

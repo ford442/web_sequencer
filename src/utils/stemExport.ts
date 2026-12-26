@@ -19,6 +19,9 @@ import {
     resolveExportSampleRate,
 } from './audioContextPolicy';
 import { trackMuteSoloStore } from '../stores/trackMuteSoloStore';
+import { mixerStore } from '../stores/mixerStore';
+import { transportMixStore } from '../stores/transportMixStore';
+import { OfflineMixer } from '../audio/mixer/renderStrip';
 import { audioTrackStore } from '../stores/audioTrackStore';
 import { noteFxStore } from '../stores/noteFxStore';
 import { measurePassStarts } from '../sequencer/noteFx/chain';
@@ -124,7 +127,8 @@ const STEM_RENDER_ORDER: Array<{ id: StemId; label: string }> = [
 /**
  * Renders dry per-track stems as aligned WAV files plus `metadata.json`.
  *
- * Per-track stems are always dry. The master stem is the sample-aligned sum of
+ * Per-track stems carry their mixer strip (fader, pan, EQ) and no master FX or
+ * send returns. The master stem is the sample-aligned sum of
  * them, either exclusively (`masterChain: 'dry-exclusive'`) or bounced through
  * the live patch bay's master chain (`'live-patch'`, #1233). Everything renders
  * at the rate the sample-rate policy resolves to.
@@ -206,6 +210,17 @@ export async function renderStemFiles(
         songMode: useSongMode,
         arrangement: useSongMode ? input.arrangement : undefined,
     };
+    const stepSeconds = timelineDurationSeconds(timeline.totalSteps, input.tempo) / Math.max(1, timeline.totalSteps);
+    // The mixer (#1796): each track goes through its strip before it is summed.
+    const mixer = new OfflineMixer({
+        mixer: mixerStore.getSnapshot(),
+        lanes: automationLanes,
+        timeline: laneTimeline,
+        stepSeconds,
+        sampleRate,
+        reverbType: transportMixStore.getSnapshot().reverbType,
+        sends: masterChain === 'live-patch',
+    });
     const automation = resolveSynthLaneAutomation(
         automationLanes,
         laneTimeline,
@@ -242,7 +257,7 @@ export async function renderStemFiles(
             sequence,
             noteFxActive: noteFx !== undefined,
             generic: () => renderSynthPattern(synth, { ...renderOpts, sequence, noteFx, automation: automation.byTarget[target] }),
-        });
+        }).then((buffer) => mixer.apply(track, buffer));
     };
 
     const stems = new Map<StemId, AudioBuffer>();
@@ -314,10 +329,10 @@ export async function renderStemFiles(
                         ] as const;
                         for (const [track, params] of drums) {
                             if (!isAudible(track)) continue;
-                            const rendered = await renderDrumPattern(track, params, {
+                            const rendered = await mixer.apply(track, await renderDrumPattern(track, params, {
                                 ...renderOpts,
                                 sequence: timeline.sequences[track],
-                            });
+                            }));
                             drumMix.add(bufferChannels(rendered));
                             audible = true;
                             throwIfAborted(signal);
@@ -349,11 +364,12 @@ export async function renderStemFiles(
                             vocalUnsupported.set(bankIndex, bankStem.reason);
                             continue;
                         }
-                        buffer = bankStem.buffer;
+                        buffer = audible ? await mixer.apply('sampler', bankStem.buffer) : bankStem.buffer;
                     } else if (id.startsWith('audio-')) {
                         const stem = audio.stems.find((a) => a.id === id);
                         audible = stem?.audible ?? false;
                         buffer = channelsToBuffer(stem?.channels ?? [], targetLength, sampleRate);
+                        if (stem?.audible) buffer = await mixer.apply(stem.id, buffer);
                     } else {
                         const mixed = await masterMix.finish();
                         dryMaster = { engine: mixed.engine, peaks: mixed.peaks };
@@ -372,7 +388,7 @@ export async function renderStemFiles(
     }
 
     // A part that went through the 303 engine played its own lanes, not the pattern renderer's.
-    automation.report = mergeRoutedAutomation(automation.report, stem303.automation);
+    automation.report = mixer.withLanes(mergeRoutedAutomation(automation.report, stem303.automation));
 
     const mixBusReport: StemMixBusReport = {
         engine: dryMaster?.engine ?? bus.status().engine,
@@ -407,6 +423,7 @@ export async function renderStemFiles(
                 : (getMasterPcf()?.settings ?? null);
             const bounced = await bounceBuffersThroughOfflineGraph({
                 buffers: [drySum],
+                busBuffers: mixer.busBuffers(),
                 durationSeconds: targetLength / sampleRate,
                 sampleRate,
                 sampleRatePref,
@@ -414,11 +431,7 @@ export async function renderStemFiles(
                 loudness: { settings: exportLimiter },
                 masterPcf: {
                     // Steps on the same clock the render length is cut from.
-                    timeline: resolveMasterPcfTimeline(
-                        automationLanes,
-                        laneTimeline,
-                        timelineDurationSeconds(timeline.totalSteps, input.tempo) / Math.max(1, timeline.totalSteps),
-                    ),
+                    timeline: resolveMasterPcfTimeline(automationLanes, laneTimeline, stepSeconds),
                     settings: pcfSettings,
                     tempo: input.tempo,
                 },
@@ -431,11 +444,11 @@ export async function renderStemFiles(
             routing = 'live-patch';
             routingNote =
                 'Master stem rendered through the live patch bay (master FX chain + loudness stage); '
-                + 'the per-track stems stay dry.';
+                + 'the per-track stems carry their mixer strips and no master FX.';
         } catch (error) {
             if (signal?.aborted) throw error;
             routing = 'dry-exclusive-fallback';
-            automation.report = withMasterPcfNotRendered(automation.report, PCF_DRY_MASTER_SKIP_REASON);
+            automation.report = mixer.withoutSends(withMasterPcfNotRendered(automation.report, PCF_DRY_MASTER_SKIP_REASON));
             fallbackReason = error instanceof Error ? error.message : String(error);
             routingNote =
                 'Live-patch master bounce failed, so the master stem is the dry sum: ' + fallbackReason;

@@ -15,6 +15,7 @@ import { convertToHyphonSong as convertSmf } from '@/importers/smf/SmfImporter';
 import type { HyphonSmfSong } from '@/importers/smf';
 import { convertHyphonLanes } from '@/stores/automationStore';
 import { DEFAULT_BASS2_PARAMS, DEFAULT_SAMPLER_PARAMS } from '@/constants';
+import { NEUTRAL_MIXER, withStrip } from '@/audio/mixer/model';
 import { createDefaultSessionDocument } from '@/session/defaults';
 import {
     SAVED_SONG_DATA_VERSION,
@@ -150,7 +151,7 @@ export function kitchenSinkSong(base: SavedSongData): SavedSongData {
     });
     return {
         ...base,
-        version: 6,
+        version: 7,
         swing: 58,
         stepCount: 32,
         timeSignature: [7, 8],
@@ -194,6 +195,10 @@ export function kitchenSinkSong(base: SavedSongData): SavedSongData {
             { id: 'audio-1', name: 'Vox', gainDb: 0, pan: 0 },
             { id: 'audio-2', name: 'Gtr ünïcödé', gainDb: -6, pan: -0.25 },
         ],
+        mixer: withStrip(
+            withStrip(NEUTRAL_MIXER, 'kick', { gainDb: -4.5, pan: 0.2, reverbSend: 0.3, solo: true, eq: { lowGain: 6, lowFreq: 80 } }),
+            'audio-2', { mute: true, delaySend: 0.5 },
+        ),
         media: { ['ab'.repeat(32)]: { name: 'gtr take 3.wav', sampleRate: 44100, channels: 2, frames: 441000 } },
         session: createDefaultSessionDocument(),
         audioGraph: { schemaVersion: 1, presetId: 'classic-electribe' },

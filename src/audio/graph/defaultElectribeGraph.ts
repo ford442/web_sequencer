@@ -1,3 +1,4 @@
+import { withChannelStrips } from './channelStrips';
 import { engineLayerEdges, engineLayerNodes } from './engineStrips';
 import type { AudioGraphConfig } from './types';
 
@@ -10,9 +11,10 @@ import type { AudioGraphConfig } from './types';
  *
  * The first-party engines (303 voices and their strips, Prophecy, drum kit,
  * sampler worklets, choir sum) are nodes of this patch too — see
- * `engineStrips.ts`, appended at the end of the node and edge lists.
+ * `engineStrips.ts`, appended at the end of the node and edge lists. The mixer's
+ * channel strips (`channelStrips.ts`) are put onto the cables listed here.
  */
-export const CLASSIC_ELECTRIBE_GRAPH: AudioGraphConfig = {
+export const CLASSIC_ELECTRIBE_WITHOUT_STRIPS: AudioGraphConfig = {
     id: 'classic-electribe',
     name: 'Classic Electribe',
     presetId: 'classic-electribe',
@@ -239,6 +241,9 @@ export const CLASSIC_ELECTRIBE_GRAPH: AudioGraphConfig = {
         ...engineLayerEdges(),
     ],
 };
+
+/** The stock patch: the topology above with the mixer's channel strips on its cables. */
+export const CLASSIC_ELECTRIBE_GRAPH: AudioGraphConfig = withChannelStrips(CLASSIC_ELECTRIBE_WITHOUT_STRIPS);
 
 /** Ordered master-chain node ids when the limiter stage is compiled in. */
 export const MASTER_CHAIN_ORDER_WITH_LIMITER: readonly string[] = [

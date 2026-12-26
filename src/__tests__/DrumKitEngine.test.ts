@@ -286,6 +286,34 @@ describe('DrumKitEngine', () => {
     return { engine, bus, posted };
   }
 
+  it('a sound with its own strip leaves the kit on the worklet, and comes back', async () => {
+    const { engine, posted } = await initKit(undefined);
+    const node = (engine as unknown as { workletNode: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> } }).workletNode;
+    const splits = () => posted.filter((m) => m.type === 'set-split').map((m) => m.data);
+    const strip = {} as AudioNode;
+
+    engine.setSoundOutput('closedHat', strip);
+    expect(node.connect).toHaveBeenLastCalledWith(strip, 3);
+    engine.setSoundOutput('kick', strip);
+    engine.setSoundOutput('kick', strip); // no change, no message
+    expect(splits()).toEqual([{ mask: 0b100 }, { mask: 0b101 }]);
+
+    engine.setSoundOutput('closedHat', null);
+    expect(node.disconnect).toHaveBeenCalledWith(strip, 3);
+    expect(splits().at(-1)).toEqual({ mask: 0b001 });
+  });
+
+  it('fallback: a sound with its own strip plays into it, the others into the kit', () => {
+    const engine = new DrumKitEngine('808');
+    const { context, masterGain } = mockAudioGraph();
+    const strip = { connect: vi.fn() } as unknown as AudioNode;
+    const play = vi.spyOn(engine as unknown as { playFallback: (...args: unknown[]) => void }, 'playFallback');
+    engine.setSoundOutput('kick', strip);
+    engine.play(context, masterGain, null, 'kick', PRESET_808.kick, 0);
+    engine.play(context, masterGain, null, 'snare', PRESET_808.snare, 0);
+    expect(play.mock.calls.map((call) => call[1])).toEqual([strip, masterGain]);
+  });
+
   it('init: the route starts on batched messages and moves into the voice ring the ready message offers', async () => {
     const offer = voiceRingOffer();
     const { engine, bus, posted } = await initKit(offer);

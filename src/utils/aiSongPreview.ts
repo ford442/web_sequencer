@@ -39,6 +39,10 @@ import {
 import { pcfFilterToPcfSettings } from '../importers/rbs/applyImportedEngineState';
 import type { Open303LaneTarget } from '../audio/automation/laneResolver';
 import { NUM_STEPS } from '../constants';
+import { OfflineMixer } from '../audio/mixer/renderStrip';
+import { isChannelAudible, normalizeMixer } from '../audio/mixer/model';
+import { transportMixStore } from '../stores/transportMixStore';
+import type { MixTrackKey } from '../types';
 import { primaryAITracks } from '../importers/ai-song/songBlock';
 import { createStem303Renderer, mergeRoutedAutomation, type Stem303Track } from './stemExport303';
 import type { Stem303PartReport } from './stemExportTypes';
@@ -53,6 +57,7 @@ export type PreviewSlotStatus = 'rendered' | 'silent' | 'skipped';
 
 export type PreviewSkipReason =
     | 'no-notes'
+    | 'muted'
     | 'tts-not-rendered'
     | 'sample-not-loaded'
     | 'render-failed';
@@ -190,6 +195,7 @@ export async function renderSongPreview(
 
     const renderTrack = async (
         slot: string,
+        channel: MixTrackKey,
         sequence: PartSequence,
         render: () => Promise<AudioBuffer>,
     ): Promise<void> => {
@@ -198,8 +204,12 @@ export async function renderSongPreview(
             slots.push({ slot, status: 'silent', reason: 'no-notes' });
             return;
         }
+        if (!isChannelAudible(songMixer, channel)) {
+            slots.push({ slot, status: 'silent', reason: 'muted' });
+            return;
+        }
         try {
-            buffers.push(await render());
+            buffers.push(await mixer.apply(channel, await render()));
             slots.push({ slot, status: 'rendered' });
         } catch (error) {
             if (options.signal?.aborted) throw error;
@@ -250,6 +260,16 @@ export async function renderSongPreview(
     // The song's automation lanes, as live playback plays them: pattern mode,
     // or the linear player with clip lanes over the song lanes.
     const laneTimeline = { totalSteps: steps, stepCount: song.stepCount ?? NUM_STEPS, songMode: !!arrangement, arrangement };
+    const songMixer = normalizeMixer(song.mixer);
+    const mixer = new OfflineMixer({
+        mixer: songMixer,
+        lanes: song.automationLanes ?? [],
+        timeline: laneTimeline,
+        stepSeconds: stepDurationSeconds(tempo),
+        sampleRate,
+        reverbType: transportMixStore.getSnapshot().reverbType,
+        sends: true,
+    });
     const automation = resolveSynthLaneAutomation(
         song.automationLanes ?? [],
         laneTimeline,
@@ -268,7 +288,7 @@ export async function renderSongPreview(
         laneTimeline,
     });
     for (const track of synthTracks) {
-        await renderTrack(track.slot, track.sequence, () =>
+        await renderTrack(track.slot, track.track, track.sequence, () =>
             stem303.render({
                 track: track.track,
                 params: track.part,
@@ -283,12 +303,12 @@ export async function renderSongPreview(
             }),
         );
     }
-    automation.report = mergeRoutedAutomation(automation.report, stem303.automation);
+    automation.report = mixer.withLanes(mergeRoutedAutomation(automation.report, stem303.automation));
 
     const drumTracks = ['kick', 'snare', 'closedHat', 'openHat'] as const;
     for (const drum of drumTracks) {
         const sequence = source(drum);
-        await renderTrack(drum, sequence, () =>
+        await renderTrack(drum, drum, sequence, () =>
             renderDrumPattern(drum, song.params[drum], {
                 ...renderOpts,
                 sequence,
@@ -315,6 +335,7 @@ export async function renderSongPreview(
 
     const bounced = await bounceBuffersThroughOfflineGraph({
         buffers,
+        busBuffers: mixer.busBuffers(),
         durationSeconds,
         sampleRate,
         sampleRatePref: options.sampleRatePref,

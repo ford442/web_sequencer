@@ -40,7 +40,7 @@ describe('trackStorageUtils', () => {
   });
 
   it('exports schema version 6 (session launcher + song meter + arrangement + audio clips)', () => {
-    expect(SAVED_SONG_DATA_VERSION).toBe(6);
+    expect(SAVED_SONG_DATA_VERSION).toBe(7);
     expect(MAX_TRACK_PATTERN_SLOTS).toBe(32);
   });
 });

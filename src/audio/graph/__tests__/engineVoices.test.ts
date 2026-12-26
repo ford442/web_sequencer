@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { CLASSIC_ELECTRIBE_WITHOUT_STRIPS } from '../defaultElectribeGraph';
 import { compileAudioGraph } from '../compileGraph';
 import { CLASSIC_ELECTRIBE_GRAPH } from '../defaultElectribeGraph';
 import { EngineVoiceSocket, findEngineVoice, listEngineVoices } from '../engineVoices';
@@ -107,9 +108,9 @@ function prePhaseCGraph(): AudioGraphConfig {
         id: 'classic-electribe',
         name: 'Classic Electribe',
         presetId: 'classic-electribe',
-        nodes: CLASSIC_ELECTRIBE_GRAPH.nodes.filter((node) => kept(node.id)),
+        nodes: CLASSIC_ELECTRIBE_WITHOUT_STRIPS.nodes.filter((node) => kept(node.id)),
         edges: [
-            ...CLASSIC_ELECTRIBE_GRAPH.edges.filter((e) => kept(e.from) && kept(e.to)),
+            ...CLASSIC_ELECTRIBE_WITHOUT_STRIPS.edges.filter((e) => kept(e.from) && kept(e.to)),
             // Before the master PCF stage the panner fed the limiter directly.
             { from: 'masterPanner', to: 'masterLimiter' },
             { from: 'choirLeftPanner', to: 'masterGain' },
@@ -353,8 +354,8 @@ describe('patches saved before Phase C', () => {
         const upgraded = withEngineVoices(old);
 
         for (const node of CLASSIC_ELECTRIBE_GRAPH.nodes) {
-            // The master PCF has its own upgrade (`withMasterPcf`).
-            if (node.id === 'masterPcf') continue;
+            // The master PCF and the channel strips have their own upgrades.
+            if (node.id === 'masterPcf' || node.factory === 'channelStrip') continue;
             expect(upgraded.nodes.some((n) => n.id === node.id)).toBe(true);
         }
         const pairs = upgraded.edges.map((e) => `${e.from}->${e.to}`);

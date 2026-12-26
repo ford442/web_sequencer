@@ -13,6 +13,7 @@ interface AudioPreviewPanelProps {
 
 const SKIP_LABELS: Record<NonNullable<AISongPreviewSlot['reason']>, string> = {
   'no-notes': 'no notes',
+  muted: 'muted in the song',
   'tts-not-rendered': 'TTS runs on import',
   'sample-not-loaded': 'sample loads on import',
   'render-failed': 'render failed',

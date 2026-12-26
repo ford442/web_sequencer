@@ -12,6 +12,8 @@
 import { clamp } from '@/utils/math';
 import { LOWPASS_FILTER_MODES, LOWPASS_MODE_LABELS } from './lowpassMode';
 import { PCF_NODE_DEFAULTS } from '../pcf/pcfNodeConfig';
+import { DEFAULT_EQ4, EQ4_RANGES } from '../mixer/model';
+import type { Eq4Settings } from '@/types/song';
 import type { AudioGraphConfig, GraphNodeConfig, GraphNodeFactory, GraphNodeSpec } from './types';
 
 export interface PaletteParam {
@@ -39,6 +41,15 @@ export interface PaletteEntry {
     params: readonly PaletteParam[];
     choices?: readonly PaletteChoice[];
 }
+
+const eqBand = (key: keyof Eq4Settings, label: string): PaletteParam => ({
+    key,
+    label,
+    min: EQ4_RANGES[key][0],
+    max: EQ4_RANGES[key][1],
+    step: key.endsWith('Freq') ? 1 : 0.1,
+    defaultValue: DEFAULT_EQ4[key],
+});
 
 export const NODE_PALETTE: readonly PaletteEntry[] = [
     {
@@ -77,6 +88,23 @@ export const NODE_PALETTE: readonly PaletteEntry[] = [
         params: [
             { key: 'frequency', label: 'Cutoff', min: 20, max: 8000, step: 1, defaultValue: 120 },
             { key: 'Q', label: 'Q', min: 0.1, max: 18, step: 0.1, defaultValue: 0.7 },
+        ],
+    },
+    {
+        // The mixer strips' EQ (src/audio/mixer/eq4.ts) as an insert.
+        factory: 'eq4',
+        label: 'EQ 4-band',
+        params: [
+            eqBand('lowGain', 'Low dB'),
+            eqBand('lowFreq', 'Low Hz'),
+            eqBand('lowMidGain', 'Lo-mid dB'),
+            eqBand('lowMidFreq', 'Lo-mid Hz'),
+            eqBand('lowMidQ', 'Lo-mid Q'),
+            eqBand('highMidGain', 'Hi-mid dB'),
+            eqBand('highMidFreq', 'Hi-mid Hz'),
+            eqBand('highMidQ', 'Hi-mid Q'),
+            eqBand('highGain', 'High dB'),
+            eqBand('highFreq', 'High Hz'),
         ],
     },
     {

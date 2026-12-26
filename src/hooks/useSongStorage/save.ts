@@ -89,6 +89,7 @@ export async function buildSongData(sources: SaveSources): Promise<SavedSongData
         songStructure: bound.songStructure,
         ...optional('audioTracks', bound.audioTracks as SavedSongData['audioTracks']),
         ...optional('media', bound.media as SavedSongData['media']),
+        mixer: bound.mixer,
         session: bound.session,
         embeddedSamples,
         ttsPhrases: bound.ttsPhrases,

@@ -9,6 +9,9 @@
  * is a record too, so it cannot cancel a hit sent after it. If the
  * worklet/WASM path fails, the existing Web Audio oscillator kit remains the
  * fallback (HUD reason, non-silent).
+ *
+ * A sound the mixer has a strip for leaves the kit's output for the strip's
+ * input (`setSoundOutput`): the worklet's own output for it, or the fallback hit.
  */
 
 import type { KickParams, SnareParams, HatParams, DrumSound, DrumKitType } from '@/types';
@@ -57,6 +60,8 @@ export class DrumKitEngine {
    * fallback hits land here too, so an insert on the kit hears both paths.
    */
   private output: AudioNode | null = null;
+  /** Sounds that play into their mixer strip instead of `output`. */
+  private readonly soundOutputs = new Map<DrumSound, AudioNode>();
   private wasmReady = false;
   private workletNodesCreated = 0;
   /** The worklet's control-plane route; closed while there is no worklet. */
@@ -87,6 +92,25 @@ export class DrumKitEngine {
         data: { kit: kitToNativeId(kitType) },
       });
     }
+  }
+
+  /** Send `sound` to `destination` instead of the kit's output; null puts it back. */
+  setSoundOutput(sound: DrumSound, destination: AudioNode | null): void {
+    const previous = this.soundOutputs.get(sound) ?? null;
+    if (previous === destination) return;
+    if (previous && this.wasmReady) this.workletNode?.disconnect(previous, 1 + DRUMKIT_VOICE[sound]);
+    if (destination) this.soundOutputs.set(sound, destination);
+    else this.soundOutputs.delete(sound);
+    if (!this.wasmReady || !this.workletNode) return;
+    // Cabled before the voice moves over, so nothing is dropped in between.
+    if (destination) this.workletNode.connect(destination, 1 + DRUMKIT_VOICE[sound]);
+    this.postSplit();
+  }
+
+  private postSplit(): void {
+    let mask = 0;
+    for (const sound of this.soundOutputs.keys()) mask |= 1 << DRUMKIT_VOICE[sound];
+    this.workletNode?.port.postMessage({ type: 'set-split', data: { mask } });
   }
 
   /**
@@ -186,7 +210,9 @@ export class DrumKitEngine {
       await loadWorkletModule(audioContext, workletUrl, 'drumkit-processor');
 
       this.workletNode = new AudioWorkletNode(audioContext, 'drumkit-processor', {
-        outputChannelCount: [2],
+        // The kit, then one output per sound for the mixer's strips.
+        numberOfOutputs: 5,
+        outputChannelCount: [2, 2, 2, 2, 2],
       });
       this.workletNodesCreated += 1;
 
@@ -212,7 +238,7 @@ export class DrumKitEngine {
         },
       });
 
-      this.workletNode.connect(destination);
+      this.workletNode.connect(destination, 0);
 
       const initSuccess = await new Promise<boolean>((resolve) => {
         let readyReceived = false;
@@ -252,6 +278,10 @@ export class DrumKitEngine {
         type: 'set-kit',
         data: { kit: kitToNativeId(this._kitType) },
       });
+      if (this.soundOutputs.size > 0) {
+        for (const [sound, strip] of this.soundOutputs) this.workletNode.connect(strip, 1 + DRUMKIT_VOICE[sound]);
+        this.postSplit();
+      }
       try {
         engineTelemetry.registerResolution('drumkit', 'wasm-worklet', 'worklet-ready heapCount=1');
       } catch {
@@ -284,7 +314,7 @@ export class DrumKitEngine {
       this.triggerWorklet(sound, params, time, hitPan);
       return;
     }
-    const dest = this.output ?? masterGain;
+    const dest = this.soundOutputs.get(sound) ?? this.output ?? masterGain;
     this.playFallback(context, hitPan === 0 ? dest : panStage(context, dest, hitPan), noiseBuffer, sound, params, time);
   }
 
@@ -343,6 +373,7 @@ export class DrumKitEngine {
     this.cleanupWorklet();
     this.wasmReady = false;
     this.output = null;
+    this.soundOutputs.clear();
   }
 
   private cleanupWorklet(): void {

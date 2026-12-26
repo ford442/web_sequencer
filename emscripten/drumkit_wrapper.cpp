@@ -11,13 +11,17 @@
  *   drumkit_create / _destroy / _init(handle, sampleRate, maxFrames)
  *   drumkit_push_event(handle, frame, type, target, value, a, b, c, d)
  *   drumkit_render(handle, blockStartFrame, numFrames)  → float*, sample-accurate,
- *       planar stereo: left at the pointer, right maxFrames (init) floats on
+ *       planar stereo pairs, maxFrames (init) floats per channel: the kit's sum
+ *       at channels 0-1, then one pair per voice (2 + 2 * voice)
  *   drumkit_cancel_notes(handle)
  * Events: hyphon::kTrigger (target = voice, value = velocity, args = a..d),
  * kDrumkitChokeOpenHat, kDrumkitSetKit (target = kit),
  * kDrumkitSetPan (target = voice, value = pan -1..1). A pan is latched by the
  * voice's next trigger, so the worklet pushes it just before the trigger on the
  * same frame; a hit that is still ringing keeps the pan it started with.
+ * kDrumkitSetSplit (target = bit mask, 1 << voice) takes voices out of the sum
+ * and onto their own pair, for the mixer's per-drum strips (#1796). With the
+ * mask at 0 (the default) the pairs are silent and the sum is the whole kit.
  *
  * Immediate API (tests and tools/render_hyphon_native_parity.mjs; applies at
  * the next block):
@@ -37,6 +41,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include "core/voice.h"
 #include "core/voice_exports.h"
@@ -324,9 +329,12 @@ enum DrumkitEvent : uint16_t {
     kDrumkitChokeOpenHat = hyphon::kEngine,
     kDrumkitSetKit       = hyphon::kEngine + 1,  // target = kit
     kDrumkitSetPan       = hyphon::kEngine + 2,  // target = voice, value = pan
+    kDrumkitSetSplit     = hyphon::kEngine + 3,  // target = mask of voices on their own output
 };
 
 static constexpr int kDrumkitVoiceCount = 4;
+/** The sum, then each voice, all stereo. */
+static constexpr int kDrumkitChannels = 2 * (1 + kDrumkitVoiceCount);
 
 /**
  * Constant-power pan with unity at the centre: each channel is √2·cos / √2·sin
@@ -357,6 +365,8 @@ struct DrumkitEngine {
     float nextPan[kDrumkitVoiceCount] = {0.0f, 0.0f, 0.0f, 0.0f};
     /** Pan of the hit each voice is playing. */
     PanGains pan[kDrumkitVoiceCount];
+    /** Voices on their own output instead of the sum (kDrumkitSetSplit). */
+    int splitMask = 0;
     int stride = 0;  // channel stride of the planar output (init's maxFrames)
 
     const KitCharacter& character() const {
@@ -416,13 +426,68 @@ struct DrumkitEngine {
             case kDrumkitSetPan:
                 setPan(e.target, e.value);
                 break;
+            case kDrumkitSetSplit:
+                splitMask = e.target & ((1 << kDrumkitVoiceCount) - 1);
+                break;
             default:
                 break;
         }
     }
 
-    /** Planar stereo: left at out[i], right at out[stride + i]. */
+    /** Planar: channel c of frame i at out[c * stride + i] (kDrumkitChannels of them). */
     void render(float* out, int numFrames) {
+        // Written every block: a split can change in the middle of one.
+        for (int c = 2; c < kDrumkitChannels; ++c) {
+            std::memset(out + c * stride, 0, static_cast<size_t>(numFrames) * sizeof(float));
+        }
+        if (splitMask == 0) {
+            renderSum(out, numFrames);
+        } else {
+            renderSplitVoices(out, numFrames);
+        }
+        // The kit's recursive state: the snare's noise band-pass and the hats'
+        // high-pass + band-pass (the kick and the envelopes are closed-form).
+        snare.noiseBp.flushDenormals();
+        closedHat.hp.flushDenormals();
+        closedHat.bp.flushDenormals();
+        openHat.hp.flushDenormals();
+        openHat.bp.flushDenormals();
+    }
+
+private:
+    static float limit(float x) { return std::isfinite(x) ? std::clamp(x, -1.5f, 1.5f) : 0.0f; }
+
+    /** At least one voice on its own pair; the others still sum, in the kit's order. */
+    void renderSplitVoices(float* out, int numFrames) {
+        const float dt = 1.0f / sampleRate;
+        for (int i = 0; i < numFrames; ++i) {
+            const float x[kDrumkitVoiceCount] = {
+                kick.tick(dt, sampleRate),
+                snare.tick(dt, sampleRate),
+                closedHat.tick(dt, sampleRate),
+                openHat.tick(dt, sampleRate),
+            };
+            float l = 0.0f;
+            float r = 0.0f;
+            for (int v = 0; v < kDrumkitVoiceCount; ++v) {
+                const float vl = x[v] * pan[v].left;
+                const float vr = x[v] * pan[v].right;
+                if (splitMask & (1 << v)) {
+                    float* own = out + (2 + 2 * v) * stride;
+                    own[i] = limit(vl);
+                    own[stride + i] = limit(vr);
+                } else {
+                    l += vl;
+                    r += vr;
+                }
+            }
+            out[i] = limit(l);
+            out[stride + i] = limit(r);
+        }
+    }
+
+    /** The whole kit on the sum. */
+    void renderSum(float* out, int numFrames) {
         const float dt = 1.0f / sampleRate;
         float* right = out + stride;
         const PanGains& pk = pan[DRUMKIT_KICK];
@@ -449,17 +514,10 @@ struct DrumkitEngine {
             out[i] = std::clamp(l, -1.5f, 1.5f);
             right[i] = std::clamp(r, -1.5f, 1.5f);
         }
-        // The kit's recursive state: the snare's noise band-pass and the hats'
-        // high-pass + band-pass (the kick and the envelopes are closed-form).
-        snare.noiseBp.flushDenormals();
-        closedHat.hp.flushDenormals();
-        closedHat.bp.flushDenormals();
-        openHat.hp.flushDenormals();
-        openHat.bp.flushDenormals();
     }
 };
 
-using DrumkitNativeVoice = hyphon::NativeVoice<DrumkitEngine, 128, 2>;
+using DrumkitNativeVoice = hyphon::NativeVoice<DrumkitEngine, 128, kDrumkitChannels>;
 
 // One kit per worklet today; the slack covers offline renders and tests.
 HYPHON_EXPORT_VOICE(drumkit, DrumkitNativeVoice, 8)

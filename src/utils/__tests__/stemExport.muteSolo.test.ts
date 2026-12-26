@@ -59,6 +59,7 @@ vi.mock('../songTimeline', () => ({
 
 import { exportStemsToZip, type StemExportInput } from '../stemExport';
 import { trackMuteSoloStore } from '../../stores/trackMuteSoloStore';
+import { OfflineMixer } from '../../audio/mixer/renderStrip';
 
 const SAMPLE_RATE = 44100;
 const LENGTH = SAMPLE_RATE;
@@ -143,6 +144,19 @@ describe('exportStemsToZip mute/solo', () => {
         // partB and bass2 still render; partA does not.
         expect(renderSynthPattern).toHaveBeenCalledTimes(2);
         expect(renderDrumPattern).toHaveBeenCalledTimes(4);
+    });
+
+    it('puts every audible track through its own mixer strip', async () => {
+        trackMuteSoloStore.toggleMute('partB');
+        const apply = vi.spyOn(OfflineMixer.prototype, 'apply').mockImplementation((_track, buffer) => Promise.resolve(buffer));
+        try {
+            await exportStemsToZip(makeInput(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE });
+            expect(apply.mock.calls.map(([track]) => track)).toEqual([
+                'partA', 'bass2', 'kick', 'snare', 'closedHat', 'openHat', ...Array.from({ length: 8 }, () => 'sampler'),
+            ]);
+        } finally {
+            apply.mockRestore();
+        }
     });
 
     it('gates each drum track individually inside the drum stem', async () => {

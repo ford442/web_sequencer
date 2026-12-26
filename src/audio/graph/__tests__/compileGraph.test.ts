@@ -8,6 +8,8 @@ import {
     compileAudioGraph,
     extractMasterChainConnections,
 } from '../index';
+import { bridgeAbsentNodes } from '../compileGraph';
+import { CLASSIC_ELECTRIBE_WITHOUT_STRIPS } from '../defaultElectribeGraph';
 
 interface TrackedNode {
     id: string;
@@ -93,7 +95,20 @@ function createTrackingContext(): {
     return { context, nodes, connections, nodeId };
 }
 
+/** The stock cables with every (neutral) channel strip spliced out, as the compiler plays them. */
+const SPLICED_EDGES = bridgeAbsentNodes(
+    CLASSIC_ELECTRIBE_GRAPH.edges,
+    CLASSIC_ELECTRIBE_GRAPH.nodes.filter((n) => n.factory === 'channelStrip').map((n) => n.id),
+);
+
+const cableSet = (edges: readonly { from: string; to: string; gain?: number }[]) =>
+    edges.map((e) => `${e.from}->${e.to}@${e.gain ?? 1}`).sort();
+
 describe('CLASSIC_ELECTRIBE_GRAPH config', () => {
+    it('is, with the neutral channel strips spliced out, exactly the patch without a mixer', () => {
+        expect(cableSet(SPLICED_EDGES)).toEqual(cableSet(CLASSIC_ELECTRIBE_WITHOUT_STRIPS.edges));
+    });
+
     it('declares the expected master chain node ids', () => {
         const nodeIds = CLASSIC_ELECTRIBE_GRAPH.nodes.map((n) => n.id);
         for (const id of MASTER_CHAIN_ORDER) {
@@ -113,7 +128,7 @@ describe('CLASSIC_ELECTRIBE_GRAPH config', () => {
     });
 
     it('routes track buses and aux returns to masterFxInput', () => {
-        const fxInputEdges = CLASSIC_ELECTRIBE_GRAPH.edges.filter((e) => e.to === 'masterSaturation');
+        const fxInputEdges = SPLICED_EDGES.filter((e) => e.to === 'masterSaturation');
         const sources = fxInputEdges.map((e) => e.from).sort();
         expect(sources).toEqual([
             'bass1Pan',
@@ -130,7 +145,7 @@ describe('CLASSIC_ELECTRIBE_GRAPH config', () => {
     });
 
     it('routes drums, sustain, the choir sum and the audio tracks to masterDryInput (masterGain)', () => {
-        const dryEdges = CLASSIC_ELECTRIBE_GRAPH.edges.filter((e) => e.to === 'masterGain');
+        const dryEdges = SPLICED_EDGES.filter((e) => e.to === 'masterGain');
         const sources = dryEdges.map((e) => e.from).sort();
         expect(sources).toEqual([
             'audioTrack1', 'audioTrack2', 'audioTrack3', 'audioTrack4',
@@ -218,7 +233,7 @@ describe('compileAudioGraph', () => {
         expect(masterPairs).toHaveLength(MASTER_CHAIN_CONNECTIONS.length);
         // Without the master PCF and limiter nodes, panner → PCF → limiter →
         // destination (three edges) collapses into one.
-        expect(graph.connectionLog.length).toBe(CLASSIC_ELECTRIBE_GRAPH.edges.length - 2);
+        expect(graph.connectionLog.length).toBe(CLASSIC_ELECTRIBE_WITHOUT_STRIPS.edges.length - 2);
     });
 });
 
@@ -255,7 +270,7 @@ describe('master limiter stage', () => {
             ['masterPanner', 'masterLimiter'],
             ['masterLimiter', 'destination'],
         ]);
-        expect(graph.connectionLog.length).toBe(CLASSIC_ELECTRIBE_GRAPH.edges.length - 1);
+        expect(graph.connectionLog.length).toBe(CLASSIC_ELECTRIBE_WITHOUT_STRIPS.edges.length - 1);
     });
 
     it('bridges masterPanner → destination when the worklet is unavailable', () => {
@@ -340,7 +355,7 @@ describe('master PCF stage', () => {
             ['masterPcf', 'masterLimiter'],
             ['masterLimiter', 'destination'],
         ]);
-        expect(graph.connectionLog.length).toBe(CLASSIC_ELECTRIBE_GRAPH.edges.length);
+        expect(graph.connectionLog.length).toBe(CLASSIC_ELECTRIBE_WITHOUT_STRIPS.edges.length);
     });
 
     it('bridges the panner to the destination when neither host stage is supplied', () => {

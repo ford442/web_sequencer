@@ -9,6 +9,10 @@ import {
     type EngineVoiceProvider,
 } from './engineVoices';
 import { edgeKey, validateGraph } from './graphOps';
+import { requiredStrips, spliceOut, stripConfigOf } from './channelStrips';
+import { ChannelStrip } from '../mixer/ChannelStrip';
+import { createEq4 } from '../mixer/eq4';
+import { NEUTRAL_STRIP } from '../mixer/model';
 import {
     LowpassModeSwitch,
     isModalLowpass,
@@ -36,7 +40,19 @@ import type {
     StereoPannerConfig,
     TrackMonitorConfig,
     WaveShaperConfig,
+    ChannelStripConfig,
 } from './types';
+import type { Eq4Settings } from '@/types/song';
+
+export interface ChannelStripRequest {
+    nodeId: GraphNodeId;
+    config: ChannelStripConfig;
+    /** The user cabled this strip so that it cannot be left out, neutral or not. */
+    required: boolean;
+}
+
+/** Builds a channel strip, or returns null to leave it out and splice its cables. */
+export type ChannelStripProvider = (context: BaseAudioContext, request: ChannelStripRequest) => ChannelStrip | null;
 
 export interface CompileGraphOptions {
     /** When false, skip masterPanner and connect masterGain → destination directly. */
@@ -74,6 +90,11 @@ export interface CompileGraphOptions {
      */
     createEngineVoice?: EngineVoiceProvider;
     /**
+     * Builds the mixer's channel strips (`liveStripProvider`). The default
+     * plays every strip neutral, so only a strip the cabling needs is built.
+     */
+    createChannelStrip?: ChannelStripProvider;
+    /**
      * Builds the openrb (ReBirth PCF) branch of a low-pass node whose mode can
      * switch (`isModalLowpass`). Returning `null` (the default: the opt-in
      * module is not loaded) leaves the node on its RBJ biquad in every mode.
@@ -94,6 +115,7 @@ const DEFAULT_OPTIONS: Required<CompileGraphOptions> = {
     createMasterPcf: () => null,
     createPcfNode: () => null,
     createEngineVoice: defaultEngineVoiceProvider,
+    createChannelStrip: (context, { required }) => (required ? new ChannelStrip(context, NEUTRAL_STRIP) : null),
     createOpenrbLowpass: () => null,
     validate: true,
     createReverbImpulse: (context, preset) => {
@@ -118,6 +140,7 @@ function createNode(
     options: Required<CompileGraphOptions>,
     analysers: Map<GraphNodeId, AnalyserNode>,
     ports: Map<GraphNodeId, GraphPortPair>,
+    required: ReadonlySet<GraphNodeId>,
 ): AudioNode | null {
     const { factory, id, config } = spec;
 
@@ -246,6 +269,19 @@ function createNode(
             ports.set(id, pair);
             return pair.output;
         }
+        case 'eq4': {
+            const eq = createEq4(context, asConfig<Partial<Eq4Settings>>(config));
+            ports.set(id, { input: eq.input, output: eq.output });
+            return eq.output;
+        }
+        case 'channelStrip': {
+            const stripConfig = stripConfigOf(spec);
+            if (!stripConfig) return null;
+            const strip = options.createChannelStrip(context, { nodeId: id, config: stripConfig, required: required.has(id) });
+            if (!strip) return null;
+            ports.set(id, { input: strip.input, output: strip.output, strip });
+            return strip.output;
+        }
         case 'destination':
             return context.destination;
         case 'wamInstrumentSlot':
@@ -262,38 +298,17 @@ function createNode(
 }
 
 /**
- * Remove edges through nodes that were not compiled, splicing predecessor to
- * successor so the chain stays connected — the optional master limiter, stereo
- * panners on a context without `createStereoPanner`, and engine nodes whose
- * provider declined. Edge order is preserved: the bridged edge takes the slot
- * of the incoming one, and keeps its send level.
+ * The cables between the nodes that were compiled: edges through an absent one
+ * are spliced so the chain stays connected — the optional master limiter,
+ * stereo panners on a context without `createStereoPanner`, engine nodes whose
+ * provider declined, and neutral channel strips.
  */
-function bridgeAbsentNodes(
+export function bridgeAbsentNodes(
     edges: readonly GraphEdgeSpec[],
-    absentIds: readonly GraphNodeId[],
-): GraphEdgeSpec[] {
-    let result = [...edges];
-    for (const id of absentIds) {
-        const successors = result.filter((edge) => edge.from === id).map((edge) => edge.to);
-        const bridged: GraphEdgeSpec[] = [];
-        for (const edge of result) {
-            if (edge.from === id) continue;
-            if (edge.to === id) {
-                for (const to of successors) {
-                    // A loop that only closed through the absent node is gone.
-                    if (to === edge.from) continue;
-                    bridged.push(
-                        edge.gain === undefined
-                            ? { from: edge.from, to }
-                            : { from: edge.from, to, gain: edge.gain },
-                    );
-                }
-                continue;
-            }
-            bridged.push(edge);
-        }
-        result = bridged;
-    }
+    absentIds: Iterable<GraphNodeId>,
+): readonly GraphEdgeSpec[] {
+    let result = edges;
+    for (const id of absentIds) result = spliceOut(result, id);
     return result;
 }
 
@@ -345,9 +360,10 @@ export function compileAudioGraph(
     const analysers = new Map<GraphNodeId, AnalyserNode>();
     const roles = new Map<GraphNodeRole, GraphNodeId | GraphNodeId[]>();
     const connectionLog: GraphConnectionRecord[] = [];
+    const required = requiredStrips(config);
 
     for (const spec of config.nodes) {
-        const node = createNode(context, spec, resolved, analysers, ports);
+        const node = createNode(context, spec, resolved, analysers, ports, required);
         if (node) {
             nodes.set(spec.id, node);
             if (!ports.has(spec.id)) {
@@ -368,6 +384,9 @@ export function compileAudioGraph(
         if (!present.has(hostStage) && !absent.includes(hostStage)) absent.push(hostStage);
     }
     const edges = bridgeAbsentNodes(config.edges, absent);
+    const absentStrips = new Set(
+        config.nodes.filter((spec) => spec.factory === 'channelStrip' && !present.has(spec.id)).map((spec) => spec.id),
+    );
 
     for (const edge of edges) {
         const fromPort = ports.get(edge.from);
@@ -410,6 +429,7 @@ export function compileAudioGraph(
         roles,
         connectionLog,
         sendGains,
+        absentStrips,
         getNode<T extends AudioNode = AudioNode>(id: GraphNodeId): T {
             const node = nodes.get(id);
             if (!node) {
@@ -437,6 +457,14 @@ export function compileAudioGraph(
             return ids.map((nodeId) => nodes.get(nodeId)).filter((n): n is AudioNode => n !== undefined);
         },
     };
+}
+
+/** Add a strip that was left out to a compiled graph's tables. Its cables are `PatchController`'s to move. */
+export function insertStrip(compiled: CompiledAudioGraph, id: GraphNodeId, strip: ChannelStrip): void {
+    // The maps this module built; read-only to everyone else.
+    (compiled.nodes as Map<GraphNodeId, AudioNode>).set(id, strip.output);
+    (compiled.ports as Map<GraphNodeId, GraphPortPair>).set(id, { input: strip.input, output: strip.output, strip });
+    (compiled.absentStrips as Set<GraphNodeId>).delete(id);
 }
 
 /** Extract in-series master chain connections from a compiled graph log. */

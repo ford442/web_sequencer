@@ -26,6 +26,7 @@ import {
     TRACK_KEYS,
 } from '@/constants';
 import { INITIAL_SAMPLER_PARAMS } from '@/constants/appDefaults';
+import { DEFAULT_EQ4, MIX_TRACK_KEYS } from '@/audio/mixer/model';
 import { LAUNCH_QUANTIZATIONS } from '@/session/types';
 import { MAX_STEPS, MIN_STEPS, isRepresentableTimeSignature, isValidStepCount } from '@/utils/songMeter';
 import { MAX_TRACK_PATTERN_SLOTS } from '@/utils/trackStorageUtils';
@@ -147,6 +148,21 @@ const params = shape({
     sampler: list(like(INITIAL_SAMPLER_PARAMS[0]), BANKS, BANKS),
 });
 
+// ---- mixer (#1796) ----
+
+const unit = num(0, 1);
+/** Ranges are clamped by `normalizeMixer`; a channel or field this build lacks is only passed on. */
+const strip = shape({}, {
+    gainDb: num(),
+    pan: num(),
+    eq: like(DEFAULT_EQ4),
+    reverbSend: unit,
+    delaySend: unit,
+    mute: flag,
+    solo: flag,
+});
+const mixer = shape({}, Object.fromEntries(MIX_TRACK_KEYS.map((key) => [key, strip])));
+
 // ---- session, automation ----
 
 const clip = shape({
@@ -213,6 +229,7 @@ const FIELD_CHECKS: Partial<Record<SongField, (value: unknown, read: ReadField) 
         const stepCount = read('stepCount');
         return steps !== null && fewMeasures(steps, isValidStepCount(stepCount) ? stepCount : MIN_STEPS);
     },
+    mixer,
     session,
     automationLanes: list(lane, MAX_LANES),
     audioGraph: (value) => plain(value, 10) && (!isObject(value) || !isObject(value.graph)

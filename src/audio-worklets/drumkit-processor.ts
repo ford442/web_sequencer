@@ -8,6 +8,8 @@
 // EventBus route: batched messages until the kit is ready, then — on the
 // pthread build — straight into the voice's own native ring, which the ready
 // message offers (P2). The 'trigger' message stays for tools and tests.
+// Output 0 is the kit. Outputs 1-4 (kick, snare, closed hat, open hat) carry the
+// voices 'set-split' takes out of it for the mixer's strips (#1796).
 
 import { DRUMKIT_REQUIRED_WASM_EXPORTS, formatMissingWasmExports, hasDrumkitApi } from './hyphonNativeImports';
 import { DrumkitEvent, VoiceEvent } from '../shared/rt/hyphonNativeExports';
@@ -25,6 +27,8 @@ interface DrumkitMessageData {
     d?: number;
     pan?: number;
     audioTime?: number;
+    /** 'set-split': bit mask (1 << voice) of voices on their own output. */
+    mask?: number;
 }
 
 interface DrumkitInitData {
@@ -40,6 +44,7 @@ interface DrumkitInitData {
 class DrumkitProcessor extends NativeVoiceProcessor {
     private voice: NativeVoiceRef | null = null;
     private initializing = false;
+    private split = false;
     /** `events`: the voice's native ring, for the main thread to write in place. */
     private readonly readyMessage: { type: 'ready'; heap: unknown; events: RingTransport | undefined } = {
         type: 'ready',
@@ -93,6 +98,10 @@ class DrumkitProcessor extends NativeVoiceProcessor {
                 if (d.kit !== undefined) {
                     this.pushEvent(voice, this.frameAt(d.audioTime), DrumkitEvent.SetKit, d.kit, 0);
                 }
+                break;
+            case 'set-split':
+                this.split = !!d.mask;
+                this.pushEvent(voice, this.frameAt(d.audioTime), DrumkitEvent.SetSplit, d.mask ?? 0, 0);
                 break;
             case 'allNotesOff':
                 // Transport stop: drop pending hits, including the ones still
@@ -187,7 +196,13 @@ class DrumkitProcessor extends NativeVoiceProcessor {
         this.perf.beginProcess(frames);
         try {
             this.drainEvents(voice);
-            this.renderVoiceStereo(voice, frames, NativeVoiceProcessor.MAX_BLOCK_FRAMES, left, right);
+            const stride = NativeVoiceProcessor.MAX_BLOCK_FRAMES;
+            if (this.renderVoiceStereo(voice, frames, stride, left, right) && this.split) {
+                for (let n = 1; n < outputs.length; n++) {
+                    this.copyPlanarChannel(2 * n, frames, stride, outputs[n][0]);
+                    this.copyPlanarChannel(2 * n + 1, frames, stride, outputs[n][1]);
+                }
+            }
         } catch (e) {
             this.processFailed(e, left, right);
         } finally {

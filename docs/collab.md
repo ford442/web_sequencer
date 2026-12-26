@@ -81,7 +81,7 @@ Yjs-free `updateLog.ts`.
 |----------|--------------------------------------|
 | `patterns` | `pattern`, `trackStorage`, `activeTrackSlots`, `trackParamStorage` |
 | `tracks` | `params`, `noteFx` |
-| `mixer` | `tempo`, `swing`, `stepCount`, `timeSignature`, `trackLengths`, `ambianceUrl` (what `transportMixStore` owns), `audioTracks` (`audioTrackStore`, #1629) |
+| `mixer` | `tempo`, `swing`, `stepCount`, `timeSignature`, `trackLengths`, `ambianceUrl` (what `transportMixStore` owns), `audioTracks` (`audioTrackStore`, #1629), `mixer` (`mixerStore`, one map per channel: [audio-engine/mixer.md](audio-engine/mixer.md)) |
 | `arrangement` | `arrangement`, `songStructure` |
 | `session` | `session` |
 | `automation` | `automationLanes`, `rbsTrakEvents` |

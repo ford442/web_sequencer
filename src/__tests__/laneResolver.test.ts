@@ -274,8 +274,8 @@ describe('laneDispatchGap — which lanes live playback ever plays', () => {
     });
 
     it('names the gap for what it does not', () => {
-        expect(laneDispatchGap('kick', 'decay')).toBe('the scheduler routes no kick lanes');
-        expect(laneDispatchGap('sampler', 'volume')).toBe('the scheduler routes no sampler lanes');
+        expect(laneDispatchGap('kick', 'decay')).toBe('the scheduler has no kick case for "decay"');
+        expect(laneDispatchGap('sampler', 'volume')).toBe('the scheduler has no sampler case for "volume"');
         expect(laneDispatchGap('synthA', 'pitch')).toBe('the scheduler has no synthA case for "pitch"');
         expect(laneDispatchGap('bass2', 'macroTimbre')).toBe('the scheduler has no bass2 case for "macroTimbre"');
         expect(laneDispatchGap('master', 'tempo')).toBe('the scheduler has no master case for "tempo"');

@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { describeEdit, primaryField } from '../editLabels';
 import type { SongFieldValues } from '../binding';
+import { NEUTRAL_MIXER, withStrip, type MixerStripPatch } from '@/audio/mixer/model';
+import type { MixTrackKey } from '@/types';
 
 const track = (id: string, patch: Record<string, unknown> = {}) => ({ id, name: `Audio ${id.slice(6)}`, gainDb: 0, pan: 0, ...patch });
 const clip = (id: string, patch: Record<string, unknown> = {}) => ({
@@ -67,5 +69,29 @@ describe('clip labels', () => {
         expect(label(before, after)).toBe('split clip');
         const elsewhere = { arrangement: arrangement(clip('c1', { lengthSteps: 6 }), clip('c2', { startStep: 32 })) };
         expect(label(before, elsewhere)).toBe('edit 2 clips');
+    });
+});
+
+describe('channel strip labels (#1796)', () => {
+    const mix = (track: MixTrackKey, patch: MixerStripPatch, from = NEUTRAL_MIXER) =>
+        label({ mixer: from }, { mixer: withStrip(from, track, patch) });
+
+    it('names one control with its unit', () => {
+        expect(mix('kick', { eq: { lowGain: 3 } })).toBe('Kick: Low shelf 0 dB → 3 dB');
+        expect(mix('kick', { eq: { lowFreq: 80 } })).toBe('Kick: Low shelf freq 100 Hz → 80 Hz');
+        expect(mix('sampler', { reverbSend: 0.25 })).toBe('Sampler: Reverb send 0 → 0.25');
+        expect(mix('partA', { gainDb: -6 })).toBe('Synth A: Fader 0 dB → -6 dB');
+    });
+
+    it('names mute and solo as the action', () => {
+        expect(mix('kick', { mute: true })).toBe('mute Kick');
+        expect(mix('kick', { mute: false }, withStrip(NEUTRAL_MIXER, 'kick', { mute: true }))).toBe('unmute Kick');
+        expect(mix('audio-2', { solo: true })).toBe('solo Audio 2');
+    });
+
+    it('counts several changes', () => {
+        expect(mix('snare', { gainDb: 1, pan: 1 })).toBe('Snare: 2 mixer settings');
+        const two = withStrip(withStrip(NEUTRAL_MIXER, 'snare', { gainDb: 1 }), 'kick', { gainDb: 1 });
+        expect(label({ mixer: NEUTRAL_MIXER }, { mixer: two })).toBe('mix 2 tracks');
     });
 });
