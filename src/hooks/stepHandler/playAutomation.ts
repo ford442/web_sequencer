@@ -3,6 +3,7 @@
 import type { SamplerBankParams, UnifiedAutomationLane } from '../../types';
 import type { AutomationScheduler } from '../../audio/automation/AutomationScheduler';
 import { isLaneActive, laneReadStep } from '../../audio/automation/laneResolver';
+import { isMixLaneParam } from '../../audio/mixer/mixParams';
 import { automationStore } from '../../stores/automationStore';
 import type { UseStepHandlerOptions } from './options';
 import type { StepContext } from './stepContext';
@@ -54,7 +55,8 @@ export function playAutomation(
             const lane = lanes[i];
             if (!isLaneActive(lane, automationPatternIndex)) continue;
 
-            const isSchedulerTarget = lane.target === 'synthA' || lane.target === 'synthB' || lane.target === 'bass2' || lane.target === 'master';
+            const isSchedulerTarget = lane.target === 'synthA' || lane.target === 'synthB' || lane.target === 'bass2' || lane.target === 'master'
+                || isMixLaneParam(lane.parameter);
 
             if (automationScheduler && isSchedulerTarget) {
                 schedulerLanes.push(lane);

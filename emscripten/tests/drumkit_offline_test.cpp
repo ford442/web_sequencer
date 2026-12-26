@@ -197,6 +197,53 @@ void testEventApi() {
               "half right: louder right, constant power");
     }
 
+    // Split outputs (kDrumkitSetSplit): a voice in the mask leaves the sum for
+    // its own pair (channels 2 + 2 * voice), sample for sample.
+    {
+        struct Take {
+            std::vector<float> ch[kDrumkitChannels];
+        };
+        auto take = [&](int mask, bool withKick, bool withHat, int maskFrame) {
+            Take t;
+            uintptr_t h = drumkit_create();
+            drumkit_init(h, SAMPLE_RATE, BLOCK);
+            drumkit_push_event(h, static_cast<double>(start + maskFrame), kDrumkitSetSplit, mask, 0, 0, 0, 0, 0);
+            drumkit_push_event(h, static_cast<double>(start), kDrumkitSetPan, 0, 0.3f, 0, 0, 0, 0);
+            if (withKick) pushTrigger(h, start, 0, 50.0f, 0.6f, 0.6f, 1.0f);
+            if (withHat) pushTrigger(h, start + 700, 2, 8000.0f, 0.05f, 0.7f, 0.0f);
+            for (int b = 0; b < 40; ++b) {
+                const float* buf = reinterpret_cast<const float*>(
+                    drumkit_render(h, static_cast<double>(start + int64_t{b} * BLOCK), BLOCK));
+                for (int c = 0; c < kDrumkitChannels; ++c) {
+                    t.ch[c].insert(t.ch[c].end(), buf + c * BLOCK, buf + (c + 1) * BLOCK);
+                }
+            }
+            drumkit_destroy(h);
+            return t;
+        };
+        auto silent = [](const std::vector<float>& x) { return rms(x, 0, x.size()) == 0.0f; };
+        const Take kit = take(0, true, true, 0);
+        const Take kickOnly = take(0, true, false, 0);
+        const Take hatOnly = take(0, false, true, 0);
+        const Take split = take(1 << DRUMKIT_KICK, true, true, 0);
+        bool quiet = true;
+        for (int c = 2; c < kDrumkitChannels; ++c) quiet = quiet && silent(kit.ch[c]);
+        check(quiet && !silent(kit.ch[0]), "unsplit: the sum is the kit and every voice output is silent");
+        check(split.ch[2] == kickOnly.ch[0] && split.ch[3] == kickOnly.ch[1] && !silent(split.ch[2]),
+              "split kick: its own pair is exactly the kick alone, pan included");
+        check(split.ch[0] == hatOnly.ch[0] && split.ch[1] == hatOnly.ch[1], "split kick: the sum is exactly the rest of the kit");
+
+        // Taken out mid-block, mid-ring: one output ends on the frame the other begins.
+        const int at = 3 * BLOCK + 50;
+        const Take late = take(1 << DRUMKIT_KICK, true, false, at);
+        bool handover = true;
+        for (size_t i = 0; i < late.ch[0].size(); ++i) {
+            const bool own = i >= static_cast<size_t>(at);
+            handover = handover && late.ch[own ? 2 : 0][i] == kickOnly.ch[0][i] && late.ch[own ? 0 : 2][i] == 0.0f;
+        }
+        check(handover, "a split lands on its frame and the ringing hit moves over without a gap");
+    }
+
     // Stop: pending triggers are dropped.
     {
         uintptr_t h = drumkit_create();

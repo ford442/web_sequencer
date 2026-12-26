@@ -2,6 +2,7 @@ import { useEffect, useRef, type MutableRefObject } from 'react'
 import type { AudioEngine, Bass2Params, SynthParams } from '../../types'
 import { AutomationScheduler } from '../../audio/automation/AutomationScheduler'
 import { getWamHost } from '../../audio/wam'
+import { getMixerHost } from '../../audio/mixer/MixerHost'
 import type { PcfEffect } from '../../engines/PcfEffect'
 import { resolveRealtimeTB303Model } from '../../engines/TB303Models'
 import { Open303Manager } from '../../engines/Open303Manager'
@@ -58,6 +59,7 @@ export function useEngineParamSync(deps: {
             }
             automationSchedulerRef.current.setMacroManager(macroManagerRef?.current ?? null);
             automationSchedulerRef.current.setWamHost(getWamHost());
+            automationSchedulerRef.current.setMixerHost(getMixerHost());
         }
     }, [audioEngine, prophecyManagerRef, macroManagerRef]);
 

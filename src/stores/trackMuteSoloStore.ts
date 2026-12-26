@@ -1,21 +1,22 @@
 /**
- * Runtime-only per-track mute / solo state for the eight sequencer tracks and
- * the audio tracks (#1629): one solo mask across both.
+ * Per-track mute / solo for the eight sequencer tracks and the audio tracks
+ * (#1629): one solo mask across both.
  *
- * Deliberately not part of the song schema, `HyphonSong` or cloud storage: the
- * state is a mix decision for the current session. It survives pattern and slot
- * switches (nothing here is keyed by pattern) and is gone on reload.
+ * Part of the song since v7 (#1796): the flags live in the mixer strips
+ * (`mixerStore`), so they are saved, shared and undone with them. This is the
+ * view of them the step handler reads; it survives pattern and slot switches
+ * (nothing here is keyed by pattern).
  *
  * `isAudible` is the single source of truth for the solo mask and is called
  * once per track per step on the audio hot path, so it stays allocation-free.
  */
 
 import React from 'react';
-import type { TrackKey } from '../constants/appDefaults';
-import type { AudioTrackKey } from '../types/song';
+import { MIX_TRACK_KEYS, withStrip } from '../audio/mixer/model';
+import type { MixTrackKey, SongMixer } from '../types/song';
+import { mixerStore, setMixerStrip } from './mixerStore';
 
-/** A mixer channel: one of the eight sequencer tracks or an audio track (#1629). */
-export type MixTrackKey = TrackKey | AudioTrackKey;
+export type { MixTrackKey };
 
 export interface TrackMuteSoloState {
     muted: MixTrackKey[];
@@ -29,6 +30,32 @@ class TrackMuteSoloStore {
     private muted = new Set<MixTrackKey>();
     private soloed = new Set<MixTrackKey>();
     private listeners = new Set<Listener>();
+
+    constructor() {
+        this.read(mixerStore.getSnapshot());
+        mixerStore.subscribe(() => {
+            if (this.read(mixerStore.getSnapshot())) this.notify();
+        });
+    }
+
+    /** Take the flags from the strips; true when any changed. */
+    private read(mixer: SongMixer): boolean {
+        let changed = false;
+        for (const key of MIX_TRACK_KEYS) {
+            const { mute, solo } = mixer[key];
+            if (this.muted.has(key) !== mute) {
+                changed = true;
+                if (mute) this.muted.add(key);
+                else this.muted.delete(key);
+            }
+            if (this.soloed.has(key) !== solo) {
+                changed = true;
+                if (solo) this.soloed.add(key);
+                else this.soloed.delete(key);
+            }
+        }
+        return changed;
+    }
 
     subscribe(listener: Listener): () => void {
         this.listeners.add(listener);
@@ -67,17 +94,11 @@ class TrackMuteSoloStore {
     }
 
     setMuted(track: MixTrackKey, muted: boolean): void {
-        if (this.muted.has(track) === muted) return;
-        if (muted) this.muted.add(track);
-        else this.muted.delete(track);
-        this.notify();
+        setMixerStrip(track, { mute: muted });
     }
 
     setSoloed(track: MixTrackKey, soloed: boolean): void {
-        if (this.soloed.has(track) === soloed) return;
-        if (soloed) this.soloed.add(track);
-        else this.soloed.delete(track);
-        this.notify();
+        setMixerStrip(track, { solo: soloed });
     }
 
     toggleMute(track: MixTrackKey): void {
@@ -88,11 +109,10 @@ class TrackMuteSoloStore {
         this.setSoloed(track, !this.soloed.has(track));
     }
 
+    /** Unmute and unsolo every channel; the rest of the strips stay. */
     reset(): void {
-        if (this.muted.size === 0 && this.soloed.size === 0) return;
-        this.muted.clear();
-        this.soloed.clear();
-        this.notify();
+        mixerStore.set((mixer) =>
+            MIX_TRACK_KEYS.reduce((next, key) => withStrip(next, key, { mute: false, solo: false }), mixer));
     }
 
     private notify(): void {

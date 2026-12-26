@@ -9,7 +9,8 @@
  *
  *   patterns     pattern, trackStorage, activeTrackSlots, trackParamStorage
  *   tracks       params, noteFx
- *   mixer        tempo, swing, stepCount, timeSignature, trackLengths, ambianceUrl, audioTracks
+ *   mixer        tempo, swing, stepCount, timeSignature, trackLengths, ambianceUrl, audioTracks,
+ *                mixer (the channel strips, #1796)
  *   arrangement  arrangement, songStructure
  *   session      session
  *   automation   automationLanes, rbsTrakEvents
@@ -82,6 +83,7 @@ export const SONG_FIELD_SUBSYSTEM: Readonly<Record<keyof SavedSongData, Exclude<
     session: 'session',
     audioGraph: 'patchBay',
     audioTracks: 'mixer',
+    mixer: 'mixer',
     media: 'assets',
 };
 

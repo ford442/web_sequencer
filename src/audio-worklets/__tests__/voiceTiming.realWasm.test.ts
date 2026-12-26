@@ -402,6 +402,42 @@ describe.skipIf(!haveWasm)('voice timing on the real hyphon_native.st.wasm (#134
     expect(energy(quarter.R)).toBeGreaterThan(energy(quarter.L));
   });
 
+  it('set-split takes a drum out of the kit onto its own output, sample for sample', async () => {
+    const start = SAMPLE_RATE;
+    const blocks = 24;
+    /** The kit and its four split outputs (left lanes) for a kick + hat bar. */
+    const bar = async (mask: number, voices = [0, 2]) => {
+      const { drums } = await bootVoices();
+      if (mask) await drums.port.deliver({ type: 'set-split', data: { mask } });
+      const audioTime = (start + BLOCK + 37) / SAMPLE_RATE;
+      if (voices.includes(0)) await drums.port.deliver({ type: 'trigger', data: { voice: 0, velocity: 1, a: 50, b: 0.6, c: 0.6, d: 1, audioTime } });
+      if (voices.includes(2)) await drums.port.deliver({ type: 'trigger', data: { voice: 2, velocity: 1, a: 400, b: 0.1, c: 0.7, d: 0, audioTime } });
+      const out = Array.from({ length: 5 }, () => new Float32Array(blocks * BLOCK));
+      for (let b = 0; b < blocks; b++) {
+        g.currentFrame = start + b * BLOCK;
+        const outputs = out.map(() => [new Float32Array(BLOCK), new Float32Array(BLOCK)]);
+        drums.process([], outputs, {});
+        outputs.forEach(([left], n) => out[n].set(left, b * BLOCK));
+      }
+      resetHyphonNativeSessionForTests();
+      return out;
+    };
+    const silent = (a: Float32Array) => a.every((v) => v === 0);
+
+    const kick = (await bar(0, [0]))[0];
+    const hat = (await bar(0, [2]))[0];
+    expect(silent(kick)).toBe(false);
+    expect(silent(hat)).toBe(false);
+
+    const joined = await bar(0);
+    expect(joined.slice(1).every(silent)).toBe(true);
+
+    const split = await bar(1 << 0);
+    expect(Array.from(split[0])).toEqual(Array.from(hat));
+    expect(Array.from(split[1])).toEqual(Array.from(kick));
+    expect(split.slice(2).every(silent)).toBe(true);
+  });
+
   it('a timed Prophecy note sounds, then releases to silence; untimed, its noteOff lands first', async () => {
     const run = async (timed: boolean) => {
       const { lead } = await bootVoices();

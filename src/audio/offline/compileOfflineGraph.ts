@@ -19,6 +19,10 @@
  *   `masterPcf` — the song's master PCF lanes pre-timed on the render clock
  *   (`resolveMasterPcfTimeline`) and its imported pattern PCF. Without it, or
  *   if the worklet cannot load, the node is bridged and the report says so.
+ * - **Mixer strips.** The patch's `channelStrip` nodes render neutral here: the
+ *   tracks arrive as one mix, so stems and previews apply each strip to its own
+ *   track first (`mixer/renderStrip.ts`) and pass the sends in as `busBuffers`.
+ *   A track freeze applies none, so a frozen track still plays through its strip.
  * - **WAM2 slots.** Bundled fixtures declare `offline: 'native'` and are
  *   mounted into the offline context. Everything else is `offline:
  *   'unsupported'` per ADR 0001: the slot is bypassed, the mix continues, and
@@ -616,6 +620,11 @@ export interface BounceBuffersOptions extends CompileOfflineGraphOptions {
      * report shows the socket as `silent`.
      */
     voiceBuffers?: readonly OfflineVoiceBuffer[];
+    /**
+     * Audio for the patch's aux nodes: what the mixer strips sent to the reverb
+     * and the delay (`OfflineMixer.busBuffers`). A node the patch lacks is skipped.
+     */
+    busBuffers?: readonly { nodeId: GraphNodeId; buffer: AudioBuffer }[];
     /** Start each source at this offset instead of 0. */
     startTime?: number;
 }
@@ -628,14 +637,22 @@ export interface BounceBuffersOptions extends CompileOfflineGraphOptions {
 export async function bounceBuffersThroughOfflineGraph(
     options: BounceBuffersOptions,
 ): Promise<OfflineGraphRenderResult> {
-    const { buffers, voiceBuffers = [], startTime = 0, ...rest } = options;
+    const { buffers, voiceBuffers = [], busBuffers = [], startTime = 0, ...rest } = options;
     return renderThroughOfflineGraph({
         ...rest,
-        schedule: ({ context, input, engineVoice }) => {
+        schedule: ({ context, graph, input, engineVoice }) => {
             for (const buffer of buffers) {
                 const source = context.createBufferSource();
                 source.buffer = buffer;
                 source.connect(input);
+                source.start(startTime);
+            }
+            for (const { nodeId, buffer } of busBuffers) {
+                const bus = graph.nodes.get(nodeId);
+                if (!bus) continue;
+                const source = context.createBufferSource();
+                source.buffer = buffer;
+                source.connect(bus);
                 source.start(startTime);
             }
             for (const entry of voiceBuffers) {

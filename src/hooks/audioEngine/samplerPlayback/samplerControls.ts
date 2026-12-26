@@ -1,6 +1,6 @@
 import type { SamplerBankParams } from "../../../types";
 import { noteToMidi, type ScaleDefinition } from "../../../utils/musicTheory";
-import type { PlaySamplerFn, PlaySamplerVoiceFn, SamplerPlaybackRefs } from "./types";
+import { samplerOutput, type PlaySamplerFn, type PlaySamplerVoiceFn, type SamplerPlaybackRefs } from "./types";
 
 export function createPlaySampler(
   playSamplerVoice: PlaySamplerVoiceFn,
@@ -62,6 +62,7 @@ export function createNoteOnSampler(
     | "multisampleBanksRef"
     | "loadedSampleBuffersRef"
     | "masterSaturationRef"
+    | "samplerStripRef"
     | "nextSamplerNoteId"
     | "activeSamplerNotes"
   >,
@@ -103,7 +104,7 @@ export function createNoteOnSampler(
     gain.gain.value = params.volume;
 
     source.connect(gain);
-    gain.connect(refs.masterSaturationRef.current);
+    gain.connect(samplerOutput(refs));
     source.start(now);
 
     const id = refs.nextSamplerNoteId.current++;

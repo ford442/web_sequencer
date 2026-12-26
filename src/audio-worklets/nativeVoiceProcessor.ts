@@ -72,6 +72,8 @@ export abstract class NativeVoiceProcessor extends AudioWorkletProcessor {
     private heap: Float32Array | null = null;
     private detach: (() => void) | null = null;
     private blockFrame = 0;
+    /** Heap index of the planar block renderVoiceStereo last rendered; -1 after a failure. */
+    private planarOffset = -1;
     /** Block clock for scopes without `currentFrame` (unit tests). */
     private nextFallbackFrame = 0;
     private renderErrors = 0;
@@ -305,9 +307,11 @@ export abstract class NativeVoiceProcessor extends AudioWorkletProcessor {
             if (this.renderErrors++ < MAX_LOGGED_ERRORS) {
                 console.error(`${this.logPrefix} ${voice.prefix}_render returned an unreadable stereo buffer (ptr=${ptr})`);
             }
+            this.planarOffset = -1;
             NativeVoiceProcessor.silence(left, right);
             return false;
         }
+        this.planarOffset = offset;
         const r = offset + stride;
         // Optimize: use Float32Array.prototype.set for the default gain === 1 case,
         // and hoist existence checks outside of loops (loop unswitching)
@@ -328,6 +332,17 @@ export abstract class NativeVoiceProcessor extends AudioWorkletProcessor {
             }
         }
         return true;
+    }
+
+    /**
+     * Copy channel `channel` of the planar block `renderVoiceStereo` just
+     * rendered (a voice with more than one pair, like the split drum kit).
+     */
+    protected copyPlanarChannel(channel: number, frames: number, stride: number, out: Float32Array | undefined): void {
+        const heap = this.heap;
+        if (!out || !heap || this.planarOffset < 0) return;
+        const at = this.planarOffset + channel * stride;
+        if (at + frames <= heap.length) out.set(heap.subarray(at, at + frames));
     }
 
     /** Copy `frames` mono samples at `ptr` to both channels. */

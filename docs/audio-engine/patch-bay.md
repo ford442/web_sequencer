@@ -144,6 +144,9 @@ else: `{ placement: 'trackInsert', interceptFromNodeId: 'bass1Pan',
 attachToNodeId: 'masterSaturation' }` (or `samplerStretch` → `samplerBus`).
 Playback (`useStepHandler`, `playSynth`) does not know the insert exists.
 
+The mixer's channel strips are patch nodes too, left out of the audio graph while
+they are neutral: [mixer.md](mixer.md).
+
 ### Older patches
 
 A patch saved before Phase C has no engine nodes. `withEngineVoices` adds the
@@ -157,7 +160,7 @@ Electribe, engines included.
 ### Node palette
 
 The editor can add nodes now (`nodePalette.ts` + `PatchBayPalette.tsx`): gain,
-pan, low/high-pass, PCF, drive, compressor, delay, each with its few
+pan, low/high-pass, 4-band EQ, PCF, drive, compressor, delay, each with its few
 parameters set before placing. The **PCF** is ReBirth's Pattern Controlled
 Filter as an insert. Its knobs, pattern and mode stay live after placing,
 and it can follow the master PCF lanes ([pcf-node.md](pcf-node.md)). The low-pass also takes a **Mode**, standard

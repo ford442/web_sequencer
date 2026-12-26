@@ -846,17 +846,17 @@ describe('AutomationScheduler lane sweep (acceptance)', () => {
 /** A scheduler with every engine attached, and the calls each one received. */
 function makeFullyAttachedScheduler() {
   const mgr = makeOpen303Manager();
-  const prophecy = { scheduleParamAtTime: vi.fn() };
-  const macro = { scheduleParamAtTime: vi.fn() };
+  const [prophecy, macro] = [{ scheduleParamAtTime: vi.fn() }, { scheduleParamAtTime: vi.fn() }];
   const pcf = makePcfEffect();
+  const mixer = { automate: vi.fn(), release: vi.fn() };
   const scheduler = new AutomationScheduler(makeAudioContext(), mgr as unknown as Open303Manager);
   scheduler.setProphecyManager(prophecy as never);
   scheduler.setMacroManager(macro as never);
   scheduler.setPcfEffect(pcf as unknown as PcfEffect);
+  scheduler.setMixerHost(mixer);
   // Dispatches only: `is*Ready()` is the scheduler asking, not an engine being set.
-  const dispatchers = [
-    ...Object.entries(mgr), ...Object.entries(prophecy), ...Object.entries(macro), ...Object.entries(pcf),
-  ].filter(([name]) => !/^is[A-Z]/.test(name));
+  const dispatchers = [mgr, prophecy, macro, pcf, mixer].flatMap((engine) => Object.entries(engine))
+    .filter(([name]) => !/^is[A-Z]/.test(name));
   const calls = () => dispatchers.reduce((n, [, fn]) => n + (fn as ReturnType<typeof vi.fn>).mock.calls.length, 0);
   return { scheduler, calls };
 }
@@ -866,7 +866,7 @@ describe('ROUTED_AUTOMATION — the importer and the scheduler share one list', 
     entry.parameters.map((parameter) => [target, parameter] as const));
 
   it('lists the targets the scheduler switch routes', () => {
-    expect(Object.keys(ROUTED_AUTOMATION).sort()).toEqual(['bass2', 'master', 'synthA', 'synthB']);
+    expect(Object.keys(ROUTED_AUTOMATION).sort()).toEqual(['bass2', 'closedHat', 'kick', 'master', 'openHat', 'sampler', 'snare', 'synthA', 'synthB']);
   });
 
   it.each(routed)('%s.%s has a dispatch case that reaches an engine', (target, parameter) => {

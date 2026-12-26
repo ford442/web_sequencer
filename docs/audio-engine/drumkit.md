@@ -12,7 +12,7 @@ kit params; this is the DSP).
 | Function | Role |
 |----------|------|
 | `drumkit_create` / `drumkit_destroy` | One handle for the whole kit |
-| `drumkit_init(handle, sampleRate, maxFrames)` | Allocate the planar stereo buffer (`maxFrames` is the channel stride) |
+| `drumkit_init(handle, sampleRate, maxFrames)` | Allocate the planar buffer (`maxFrames` is the channel stride) |
 | `drumkit_push_event(handle, frame, type, target, value, a, b, c, d)` | Queue an event on its own frame (what the worklet uses) |
 | `drumkit_render(handle, blockStartFrame, numFrames)` | Render a block, sample-accurate; planar stereo, right channel `maxFrames` floats after left |
 | `drumkit_set_kit(handle, 0\|1)` | 808 or 909 character (immediate) |
@@ -22,7 +22,12 @@ kit params; this is the DSP).
 
 Events: `kTrigger` (target = voice, value = velocity, args = a..d),
 `kDrumkitChokeOpenHat`, `kDrumkitSetKit` (target = kit), `kDrumkitSetPan`
-(target = voice, value = pan −1..1).
+(target = voice, value = pan −1..1), `kDrumkitSetSplit` (target = bit mask of voices).
+
+The buffer holds ten channels: the kit, then a stereo pair per voice. A voice in the
+split mask is rendered into its own pair instead of the kit; the others are silent.
+The worklet copies the pairs to its outputs 1–4 for the mixer's strips
+([mixer.md](mixer.md)). With an empty mask, the default, the kit is the sum it always was.
 
 Voice IDs: `0` kick, `1` snare, `2` closed hat, `3` open hat.
 

@@ -25,7 +25,11 @@ vi.mock('../../audio/offline/compileOfflineGraph', () => ({
         bounceBuffersThroughOfflineGraph(...args),
 }));
 
-import { renderAISongPreview, summarizePreviewSkips, AISongPreviewError } from '../aiSongPreview';
+import { renderAISongPreview, renderSongPreview, summarizePreviewSkips, AISongPreviewError } from '../aiSongPreview';
+import { convertAISong } from '../../importers/ai-song';
+import { OfflineMixer } from '../../audio/mixer/renderStrip';
+import { NEUTRAL_MIXER, withStrip } from '../../audio/mixer/model';
+import type { SavedSongData } from '../../types';
 
 function fakeBuffer(length = 1024, sampleRate = 48000): AudioBuffer {
     return {
@@ -104,6 +108,27 @@ describe('renderAISongPreview', () => {
         for (const call of [...renderSynthPattern.mock.calls, ...renderDrumPattern.mock.calls]) {
             const options = call[call.length - 1] as { sampleRate: number };
             expect(options.sampleRate).toBe(44100);
+        }
+    });
+
+    it('leaves out a track the song has muted, and says so', async () => {
+        const { song: converted } = convertAISong(song()) as { song: SavedSongData };
+        const result = await renderSongPreview({ ...converted, mixer: withStrip(NEUTRAL_MIXER, 'kick', { mute: true }) });
+        expect(renderDrumPattern).not.toHaveBeenCalled();
+        expect(result.slots.find((slot) => slot.slot === 'kick')).toEqual({ slot: 'kick', status: 'silent', reason: 'muted' });
+    });
+
+    it('sends every track through the mixer of the song, not the live one', async () => {
+        const apply = vi.spyOn(OfflineMixer.prototype, 'apply').mockImplementation((_track, buffer) => Promise.resolve(buffer));
+        const bus = { nodeId: 'reverbPlate', buffer: fakeBuffer() };
+        const busBuffers = vi.spyOn(OfflineMixer.prototype, 'busBuffers').mockReturnValue([bus]);
+        try {
+            await renderAISongPreview(song());
+            expect(apply.mock.calls.map(([track]) => track)).toEqual(['partA', 'kick']);
+            expect((bounceBuffersThroughOfflineGraph.mock.calls[0][0] as { busBuffers: unknown }).busBuffers).toEqual([bus]);
+        } finally {
+            apply.mockRestore();
+            busBuffers.mockRestore();
         }
     });
 

@@ -179,7 +179,7 @@ describe('AI song importer — strict mode', () => {
       error: {
         type: 'VALIDATION_ERROR',
         field: `automation[${index}]`,
-        message: `automation[${index}] kick.decay is saved but never plays: the scheduler routes no kick lanes.`,
+        message: `automation[${index}] kick.decay is saved but never plays: the scheduler has no kick case for "decay".`,
       },
     });
   });

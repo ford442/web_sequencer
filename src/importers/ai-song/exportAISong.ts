@@ -42,6 +42,7 @@ import { laneDispatchGap } from '../../audio/automation/laneResolver';
 import { VALID_PARAMETERS_BY_TARGET } from './automationParameters';
 import { AI_SONG_TRACK_NAMES, AI_TRACK_TO_TRACK_KEY, resolveSongBlock } from './songBlock';
 import { tilePatternAutomation } from './automation';
+import { deepEqual, songLevelLosses } from './exportSongLosses';
 import {
   AI_SONG_ACCENT_TIMBRE,
   AI_SONG_BASS2_FIXED,
@@ -49,7 +50,6 @@ import {
   AI_SONG_DEFAULT_SAMPLER_BANK,
   AI_SONG_DEFAULT_SYNTH,
   AI_SONG_DEFAULT_VELOCITY,
-  AI_SONG_DRUM_PARAMS,
   AI_SONG_PLAIN_TIMBRE,
   isValidNote,
 } from './convert/defaults';
@@ -97,7 +97,6 @@ export function patternIdSlot(id: string): number | null {
 }
 
 const MELODIC: ReadonlySet<AISongTrackName> = new Set(['synthA', 'synthB', 'bass2']);
-const DRUMS = ['kick', 'snare', 'closedHat', 'openHat'] as const;
 const SAMPLER_BANKS = 8;
 
 /** Note fields the AI note event carries (drums: the hit itself); anything else on a `Note` is a loss. */
@@ -106,16 +105,6 @@ const SAMPLER_NOTE_FIELDS = new Set(['note', 'velocity', 'length']);
 
 const isImportableTimeSignature = (ts: unknown): ts is [number, number] =>
   Array.isArray(ts) && ts.length === 2 && ts.every((n) => Number.isInteger(n) && n >= 1 && n <= 32);
-
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
-  const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
-  if (ka.length !== kb.length) return false;
-  return ka.every((k) => deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
-}
 
 /** The keys of `value` that differ from `base` (undefined values left out). */
 function diffFrom<T extends object>(value: T, base: Readonly<Partial<T>>): Partial<T> {
@@ -478,21 +467,6 @@ function defaultMeta(meta: Partial<AISongData['meta']> | undefined, version: AIS
   };
 }
 
-/** Losses that do not depend on the tracks: song-level features the format lacks. */
-function songLevelLosses(song: SavedSongData, ex: Exporter): void {
-  if (song.noteFx && Object.keys(song.noteFx).length > 0) ex.lose('noteFx', 'note FX chains (arp / ratchet / chord / euclid / humanize) are not in the AI format');
-  if (song.trackLengths && Object.keys(song.trackLengths).length > 0) ex.lose('trackLengths', 'per-track loop lengths (polyrhythm) are not in the AI format');
-  for (const drum of DRUMS) {
-    const params = song.params[drum];
-    if (params && !deepEqual(params, AI_SONG_DRUM_PARAMS[drum])) {
-      ex.lose(`params.${drum}`, 'drum knobs are not in the AI format (get_song reports them as knobs)');
-    }
-  }
-  if (song.pcfFilter?.enabled) ex.lose('pcfFilter', 'the .rbs PCF filter is not in the AI format');
-  if (song.wam2?.plugins?.length) ex.lose('wam2', 'WAM2 plugin slots are not in the AI format');
-  if (song.rbsTrakEvents?.length) ex.lose('rbsTrakEvents', '.rbs TRAK events are not in the AI format');
-}
-
 /** Non-empty pattern slots no exported measure plays. */
 function unplayedSlotLosses(song: SavedSongData, exported: Record<TrackKey, Set<number>>, ex: Exporter): void {
   const storage = song.trackStorage as Partial<Record<TrackKey, (PartSequence | PartSequence[] | null)[]>>;
@@ -534,7 +508,7 @@ function patternTracks(
       }
       tracks.sampler = entries;
     } else {
-      tracks[name as (typeof DRUMS)[number]] = ex.drumTrack(content(key) as PartSequence | null, where);
+      tracks[name as 'kick' | 'snare' | 'closedHat' | 'openHat'] = ex.drumTrack(content(key) as PartSequence | null, where);
     }
   }
   return tracks;
@@ -566,7 +540,7 @@ export function exportAISong(song: SavedSongData, options: AISongExportOptions =
   const steps = meter.stepCount;
   const ex = new Exporter(steps);
   const rows = songRows(song, steps, ex);
-  songLevelLosses(song, ex);
+  songLevelLosses(song, (where, message) => ex.lose(where, message));
 
   const globals: AISongData['globals'] = { tempo: clamp(song.tempo, 30, 300) };
   if (globals.tempo !== song.tempo) ex.lose('tempo', `tempo ${song.tempo} clamped to 30–300 BPM`);

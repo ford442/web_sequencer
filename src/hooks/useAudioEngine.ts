@@ -77,6 +77,8 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
     const synthABusRef = useRef<GainNode | null>(null);
     const synthBBusRef = useRef<GainNode | null>(null);
     const samplerBusRef = useRef<GainNode | null>(null);
+    /** The sampler's mixer strip while it is in the graph; its one-shots play into it. */
+    const samplerStripRef = useRef<AudioNode | null>(null);
     const analyserNodeRef = useRef<AnalyserNode | null>(null);
     const trackAnalysersRef = useRef<TrackAnalysers>({});
     const prophecyManagerRef = useRef<ProphecyManager | null>(null);
@@ -193,6 +195,7 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
                 synthABusRef,
                 synthBBusRef,
                 samplerBusRef,
+                samplerStripRef,
                 masterGainRef,
                 masterPannerRef,
                 masterSaturationRef,
@@ -312,6 +315,7 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
                 multisampleBanksRef,
                 loadedSampleBuffersRef,
                 masterSaturationRef,
+                samplerStripRef,
                 singingVoiceManagerRef,
                 vocalAlignmentsRef,
                 choirLeftGainRef,

@@ -34,6 +34,7 @@ import { Open303Manager } from '../../engines/Open303Manager';
 import { ProphecyManager } from '../../engines/ProphecyManager';
 import { MacroManager } from '../../engines/MacroManager';
 import { DrumKitEngine } from '../../engines/DrumKitEngine';
+import { isDrumSound } from '../../engines/DrumKitCharacter';
 import { SingingVoiceManager } from '../../engines/SingingVoiceManager';
 import { VoiceManager } from '../../engines/VoiceManager';
 import { MultisampleGenerator } from '../../engines/MultisampleGenerator';
@@ -53,6 +54,7 @@ import {
     setActivePatchController,
 } from '../../audio/graph';
 import { WamHost, setWamHost } from '../../audio/wam';
+import { MixerHost, liveStripProvider, setMixerHost } from '../../audio/mixer/MixerHost';
 import {
     createMasterLoudnessStage,
     getMasterLoudnessStage,
@@ -89,6 +91,7 @@ export interface EngineLifecycleRefs {
     synthABusRef: MutableRefObject<GainNode | null>;
     synthBBusRef: MutableRefObject<GainNode | null>;
     samplerBusRef: MutableRefObject<GainNode | null>;
+    samplerStripRef: MutableRefObject<AudioNode | null>;
     masterGainRef: MutableRefObject<GainNode | null>;
     masterPannerRef: MutableRefObject<StereoPannerNode | null>;
     masterSaturationRef: MutableRefObject<WaveShaperNode | null>;
@@ -234,6 +237,7 @@ export async function initializeAudioContextAndEngines(
         createMasterPcf: createMasterPcfProvider(masterPcf, { openrb: openrbLowpass, register: true }),
         createPcfNode: createPcfNodeProvider({ openrb: openrbLowpass, register: true }),
         createOpenrbLowpass: openrbLowpass,
+        createChannelStrip: liveStripProvider,
         patchController,
     });
     const wamHost = new WamHost(context);
@@ -580,6 +584,13 @@ export async function initializeAudioContextAndEngines(
         }
     }
 
+    // The mixer (#1796): strips for the channels the song uses. The kit's sounds
+    // and the sampler's one-shots enter theirs directly, not by cable.
+    setMixerHost(new MixerHost(patchController, graph, (track, input) => {
+        if (track === 'sampler') refs.samplerStripRef.current = input;
+        else if (isDrumSound(track)) refs.drumKitEngineRef.current?.setSoundOutput(track, input);
+    }));
+
     // Audio clips (#1629): the player plugs into the patch's audio track sockets
     // and builds its worklet once the song has an audio clip.
     audioClips.attach(context, graph);
@@ -632,6 +643,7 @@ export async function teardownAudioEngine(
         setMasterPcf(null);
     });
     safely('wam', () => setWamHost(null));
+    safely('mixer', () => setMixerHost(null));
     // The banks hold tables for the old context's sample rate; the next init builds a new cache.
     safely('gpuFilter', () => {
         getGpuFilter()?.dispose();
@@ -657,6 +669,7 @@ export async function teardownAudioEngine(
     refs.macroManagerRef.current = null;
     refs.drumKitEngineRef.current = null;
     refs.sustainNodeRef.current = null;
+    refs.samplerStripRef.current = null;
     refs.singingVoiceManagerRef.current = null;
     refs.phonemeBufferPoolRef.current = null;
     refs.voiceManagerARef.current = null;

@@ -40,6 +40,8 @@ import { isMacroAutomationParam } from '../../engines/MacroParams';
 import type { PcfEffect } from '../../engines/PcfEffect';
 import { pcfLaneFanout } from '../pcf/pcfInsert';
 import type { WamHost } from '../wam/WamHost';
+import type { MixerHost } from '../mixer/MixerHost';
+import { mixLaneTarget, mixLaneValue } from '../mixer/mixParams';
 import {
   playbackHealthMonitor,
   PLAYBACK_THRESHOLDS,
@@ -141,6 +143,7 @@ export class AutomationScheduler {
   private macroManager: MacroManager | null = null;
   private pcfEffect: PcfEffect | null = null;
   private wamHost: WamHost | null = null;
+  private mixerHost: Pick<MixerHost, 'automate' | 'release'> | null = null;
 
   private readonly rampDuration: number;
   private readonly ppq: number;
@@ -182,6 +185,11 @@ export class AutomationScheduler {
   /** Route `target: 'wam'` lanes to a mounted WAM2 slot (`parameter` = `slotId/paramId`). */
   setWamHost(host: WamHost | null): void {
     this.wamHost = host;
+  }
+
+  /** Route the `mix*` lanes to the channel strips. */
+  setMixerHost(host: Pick<MixerHost, 'automate' | 'release'> | null): void {
+    this.mixerHost = host;
   }
 
   /** Update ProphecyManager for audio-clock vowel/portamento automation. */
@@ -286,6 +294,8 @@ export class AutomationScheduler {
   cancelAll(): void {
     // The PCF holds what the lookahead sent until its frame: drop it.
     if (this.pcfEffect) pcfLaneFanout(this.pcfEffect).cancelScheduledAutomation();
+    // The strips go back to the song's own settings.
+    this.mixerHost?.release();
     this.recentScheduleBuckets.clear();
   }
 
@@ -331,6 +341,17 @@ export class AutomationScheduler {
     rampDuration: number
   ): void {
     if (this._shouldSkipDuplicate(target, parameter, audioTime)) return;
+
+    const mix = mixLaneTarget(target, parameter);
+    if (mix) {
+      this.mixerHost?.automate(
+        mix.track,
+        mix.param,
+        mixLaneValue(parameter, value),
+        this._effectiveAudioTime(audioTime, target, parameter),
+      );
+      return;
+    }
 
     const mgr = this.open303Manager;
 

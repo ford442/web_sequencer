@@ -224,6 +224,7 @@ describe('compileOfflineGraph', () => {
         for (const node of CLASSIC_ELECTRIBE_GRAPH.nodes) {
             if (node.factory === 'masterLimiter') continue; // worklet: DSP runs post-render
             if (node.factory === 'masterPcf') continue; // built only when the render asks for it
+            if (node.factory === 'channelStrip') continue; // neutral: spliced out
             expect(compiled.graph.nodes.has(node.id)).toBe(true);
         }
         expect(compiled.input).toBe(compiled.graph.getNode('masterSaturation'));

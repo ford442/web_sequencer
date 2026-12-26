@@ -14,6 +14,8 @@ export interface SamplerPlaybackRefs {
   multisampleBanksRef: MutableRefObject<Map<string, MultisampleBank>>;
   loadedSampleBuffersRef: MutableRefObject<Map<string, AudioBuffer>>;
   masterSaturationRef: MutableRefObject<WaveShaperNode | null>;
+  /** The sampler's mixer strip, when the song uses it: voices play into it instead. */
+  samplerStripRef?: MutableRefObject<AudioNode | null>;
   singingVoiceManagerRef: MutableRefObject<SingingVoiceManager | null>;
   vocalAlignmentsRef: MutableRefObject<Map<string, AlignmentResult>>;
   choirLeftGainRef: MutableRefObject<GainNode | null>;
@@ -24,6 +26,11 @@ export interface SamplerPlaybackRefs {
   harmonizerRef: MutableRefObject<Harmonizer | null>;
   nextSamplerNoteId: MutableRefObject<number>;
   activeSamplerNotes: MutableRefObject<Map<number, ActiveSamplerNote>>;
+}
+
+/** Where a sampler voice plays into: its mixer strip, else the master FX input. */
+export function samplerOutput(refs: Pick<SamplerPlaybackRefs, 'masterSaturationRef' | 'samplerStripRef'>): AudioNode {
+  return refs.samplerStripRef?.current ?? refs.masterSaturationRef.current!;
 }
 
 export type PlaySamplerVoiceFn = (

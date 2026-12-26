@@ -1,4 +1,5 @@
 import type { AudioGraphConfig, GraphEdgeSpec, GraphNodeSpec } from '../graph/types';
+import { insertBefore, insertPoint } from '../graph/channelStrips';
 import type { Wam2Placement, Wam2PluginInstanceState } from './types';
 
 const FACTORY_BY_PLACEMENT: Record<Wam2Placement, GraphNodeSpec['factory']> = {
@@ -15,10 +16,6 @@ const ROLE_BY_PLACEMENT: Record<Wam2Placement, GraphNodeSpec['role']> = {
   sendReturn: 'auxSend',
 };
 
-function incomingTo(edges: readonly GraphEdgeSpec[], nodeId: string): GraphEdgeSpec[] {
-  return edges.filter((e) => e.to === nodeId);
-}
-
 /**
  * Splice WAM2 slots into a declarative graph. Does not compile audio —
  * {@link compileAudioGraph} still owns connections.
@@ -28,7 +25,7 @@ export function applyWamSlotsToGraph(
   instances: readonly Wam2PluginInstanceState[],
 ): AudioGraphConfig {
   const nodes = [...base.nodes];
-  let edges = [...base.edges];
+  let edges: GraphEdgeSpec[] = [...base.edges];
 
   for (const instance of instances) {
     const slotId = instance.slotId;
@@ -55,18 +52,15 @@ export function applyWamSlotsToGraph(
 
     const fromId = instance.interceptFromNodeId;
     if (fromId) {
-      edges = edges.filter((e) => !(e.from === fromId && e.to === attach));
+      // A song names the cable it had before the mixer's strips sat on it.
+      const target = insertPoint(nodes, edges, fromId, attach);
+      edges = edges.filter((e) => !(e.from === fromId && e.to === target));
       edges.push({ from: fromId, to: slotId });
-      edges.push({ from: slotId, to: attach });
+      edges.push({ from: slotId, to: target });
       continue;
     }
 
-    const incoming = incomingTo(edges, attach);
-    edges = edges.filter((e) => e.to !== attach);
-    for (const edge of incoming) {
-      edges.push({ from: edge.from, to: slotId });
-    }
-    edges.push({ from: slotId, to: attach });
+    edges = insertBefore(nodes, edges, attach, slotId);
   }
 
   return {

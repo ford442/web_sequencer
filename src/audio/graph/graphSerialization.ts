@@ -19,6 +19,7 @@ import type {
     GraphNodeRole,
     GraphNodeSpec,
 } from './types';
+import { withChannelStrips } from './channelStrips';
 import { withEngineVoices } from './engineStrips';
 import { validateGraph } from './graphOps';
 
@@ -57,6 +58,8 @@ const KNOWN_FACTORIES: ReadonlySet<string> = new Set<GraphNodeFactory>([
     'samplerVoice',
     'harmonizerBus',
     'audioTrackVoice',
+    'eq4',
+    'channelStrip',
 ]);
 
 const KNOWN_ROLES: ReadonlySet<string> = new Set<GraphNodeRole>([
@@ -148,6 +151,11 @@ export function withMasterPcf(config: AudioGraphConfig): AudioGraphConfig {
     return { ...config, nodes, edges };
 }
 
+/** Every node a patch from an older build lacks. Returns the input object when it has them all. */
+export function upgradeGraph(config: AudioGraphConfig): AudioGraphConfig {
+    return withChannelStrips(withMasterPcf(withEngineVoices(config)));
+}
+
 /** Parse an untrusted graph object. Returns `null` if it is not usable. */
 export function parseAudioGraphConfig(raw: unknown): AudioGraphConfig | null {
     if (!isRecord(raw)) return null;
@@ -217,8 +225,8 @@ export function deserializeAudioGraph(
     // A patch saved before the engines were graph nodes (Phase C) has nowhere
     // for them to attach; the upgrade is additive, so the schema stays at 1.
     const graph = parseAudioGraphConfig(raw.graph);
-    // Likewise for the master PCF stage (additive, same schema).
-    return { presetId, graph: graph ? withMasterPcf(withEngineVoices(graph)) : null };
+    // Likewise for the master PCF stage and the channel strips (additive, same schema).
+    return { presetId, graph: graph ? upgradeGraph(graph) : null };
 }
 
 /** Structural equality — used to decide whether a patch needs storing. */

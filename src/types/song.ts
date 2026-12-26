@@ -87,7 +87,10 @@ export interface AudioClip extends ClipBase {
 /** A clip on the arrangement timeline, discriminated on `kind`. */
 export type ArrangementClip = PatternClip | AudioClip;
 
-/** An audio track's mixer strip (v6). Mute / solo stay runtime-only, like the pattern tracks'. */
+/**
+ * An audio track (v6). `gainDb` and `pan` are its fader and pan; the rest of
+ * its strip (EQ, sends, mute, solo) is `SavedSongData.mixer[id]` (v7).
+ */
 export interface AudioTrack {
   id: AudioTrackKey;
   name: string;
@@ -96,6 +99,43 @@ export interface AudioTrack {
   /** -1 (left) … 1 (right). */
   pan: number;
 }
+
+/** A mixer channel: one of the eight sequencer tracks or an audio track (#1629). */
+export type MixTrackKey = TrackKey | AudioTrackKey;
+
+/**
+ * The strip EQ and the patch bay's `eq4` node (#1796): low shelf, two peaking
+ * bands, high shelf. Frequencies in Hz, gains in dB. All gains at 0 is flat.
+ */
+export interface Eq4Settings {
+  lowFreq: number;
+  lowGain: number;
+  lowMidFreq: number;
+  lowMidGain: number;
+  lowMidQ: number;
+  highMidFreq: number;
+  highMidGain: number;
+  highMidQ: number;
+  highFreq: number;
+  highGain: number;
+}
+
+/** One track's mixer strip (v7, #1796): input → EQ → gain → pan → sends. */
+export interface MixerStrip {
+  /** Fader in dB; 0 = unity, the bottom of the range is off. Always 0 on an audio track (`AudioTrack.gainDb`). */
+  gainDb: number;
+  /** -1 (left) … 1 (right). Always 0 on an audio track (`AudioTrack.pan`). */
+  pan: number;
+  eq: Eq4Settings;
+  /** Post-fader send levels, 0–1 linear. */
+  reverbSend: number;
+  delaySend: number;
+  mute: boolean;
+  solo: boolean;
+}
+
+/** Every channel's strip. Saved whole, so two people editing one strip merge field by field. */
+export type SongMixer = Record<MixTrackKey, MixerStrip>;
 
 /** What the song knows about one piece of media, so it can name and size it without the file. */
 export interface MediaRef {
@@ -125,6 +165,8 @@ export interface SavedSongData {
    * 5 = `arrangement` (timeline clips); v1–v4 derive it from `songStructure`.
    * 6 = audio clips on the arrangement, `audioTracks` and `media`; a v5 song
    *     is a valid v6 song with no audio tracks (the migration is the identity).
+   * 7 = `mixer` (channel strips, mute and solo, #1796); a v6 song gets neutral
+   *     strips, which add nothing to the signal path.
    */
   version?: number;
   pattern: Pattern;
@@ -151,6 +193,8 @@ export interface SavedSongData {
    * the media store (`media/<id>.f32`), never in the song. Absent = none.
    */
   media?: Record<string, MediaRef>;
+  /** Channel strips, mute and solo (v7, #1796). Absent = neutral strips, nothing muted. */
+  mixer?: SongMixer;
   tempo: number;
   /**
    * Time signature as `[numerator, denominator]` (e.g. `[4, 4]`, `[3, 4]`).

@@ -3,6 +3,8 @@
  * Describes node topology and roles without UI — compiled into Web Audio connections.
  */
 
+import type { Eq4Settings, MixTrackKey } from '@/types/song';
+
 export type GraphNodeId = string;
 
 /** Semantic roles used by playback code to find entry/exit points. */
@@ -54,7 +56,11 @@ export type GraphNodeFactory =
     | 'samplerVoice'
     | 'harmonizerBus'
     // One per audio track (#1629): the audio clip player's output for that track.
-    | 'audioTrackVoice';
+    | 'audioTrackVoice'
+    // The mixer (#1796): a four-band EQ, and one channel's strip. A neutral
+    // strip is left out of the compiled graph (`channelStrips.ts`).
+    | 'eq4'
+    | 'channelStrip';
 
 export interface BiquadFilterConfig {
     type: BiquadFilterType;
@@ -140,6 +146,13 @@ export interface EngineVoiceConfig {
     voice?: string;
 }
 
+/** `channelStrip`: the mixer channel whose settings (`SavedSongData.mixer`) it plays. */
+export interface ChannelStripConfig {
+    track: MixTrackKey;
+    /** Audio also enters from outside the patch; while the strip is left out it goes to this node. */
+    entry?: GraphNodeId;
+}
+
 export type GraphNodeConfig =
     | BiquadFilterConfig
     | DynamicsCompressorConfig
@@ -152,6 +165,8 @@ export type GraphNodeConfig =
     | TrackMonitorConfig
     | EngineVoiceConfig
     | PcfNodeConfig
+    | Partial<Eq4Settings>
+    | ChannelStripConfig
     | Record<string, never>;
 
 export interface GraphNodeSpec {
@@ -217,6 +232,8 @@ export interface GraphPortPair {
     lowpass?: import('./lowpassMode').LowpassModeSwitch;
     /** Present on PCF nodes (`pcf`, `masterPcf`) whose host built a `PcfInsert`. */
     pcf?: import('../pcf/pcfInsert').PcfInsert;
+    /** Present on `channelStrip` nodes that are in the audio graph. */
+    strip?: import('../mixer/ChannelStrip').ChannelStrip;
 }
 
 export interface CompiledAudioGraph {
@@ -234,6 +251,8 @@ export interface CompiledAudioGraph {
      * adjusts send amounts through these without recompiling the graph.
      */
     sendGains: ReadonlyMap<string, GainNode>;
+    /** Neutral channel strips that were left out, their cables spliced. */
+    absentStrips: ReadonlySet<GraphNodeId>;
     getNode<T extends AudioNode = AudioNode>(id: GraphNodeId): T;
     getPort(id: GraphNodeId): GraphPortPair;
     getRoleNode(role: GraphNodeRole): AudioNode | undefined;

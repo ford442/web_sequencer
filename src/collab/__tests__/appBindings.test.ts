@@ -1,7 +1,7 @@
 /**
  * The app's real stores bound to the project doc (#1597 P2): an edit in each
  * bound domain — pattern, knobs, mixer, track storage, automation,
- * arrangement, audio tracks, session, note FX, patch bay — lands in the doc as
+ * arrangement, audio tracks, channel strips, session, note FX, patch bay — lands in the doc as
  * one labelled human step, and undo / redo put the store back.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,6 +14,8 @@ import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { arrangementStore, sessionDocumentStore } from '@/stores/songRecordStore';
 import { audioTrackStore } from '@/stores/audioTrackStore';
+import { mixerStore, setMixerStrip } from '@/stores/mixerStore';
+import { trackMuteSoloStore } from '@/stores/trackMuteSoloStore';
 import { addAudioTrack, updateAudioTrack } from '@/arrangement/audioTracks';
 import { automationStore } from '@/stores/automationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
@@ -28,6 +30,7 @@ function resetStores(): void {
     transportMixStore.reset();
     arrangementStore.reset();
     audioTrackStore.reset();
+    mixerStore.reset();
     sessionDocumentStore.reset();
     automationStore.reset();
     noteFxStore.reset();
@@ -79,7 +82,7 @@ describe('app bindings: every bound domain is undoable', () => {
             label: /^Bass 2: Cutoff \d+ → 1234$/,
         },
         {
-            name: 'mixer',
+            name: 'transport mix',
             read: () => transportMixStore.getSnapshot().tempo,
             write: () => transportMixStore.setTempo(141),
             label: /^Tempo 120 → 141$/,
@@ -115,6 +118,24 @@ describe('app bindings: every bound domain is undoable', () => {
             read: () => audioTrackStore.getSnapshot().tracks.length,
             write: () => audioTrackStore.set((s) => addAudioTrack(s).state),
             label: /^add Audio 1$/,
+        },
+        {
+            name: 'channel strip',
+            read: () => mixerStore.getSnapshot().kick,
+            write: () => setMixerStrip('kick', { eq: { lowGain: 3 } }),
+            label: /^Kick: Low shelf 0 dB → 3 dB$/,
+        },
+        {
+            name: 'mute',
+            read: () => trackMuteSoloStore.isMuted('kick'),
+            write: () => trackMuteSoloStore.toggleMute('kick'),
+            label: /^mute Kick$/,
+        },
+        {
+            name: 'solo',
+            read: () => trackMuteSoloStore.isSoloed('audio-3'),
+            write: () => trackMuteSoloStore.toggleSolo('audio-3'),
+            label: /^solo Audio 3$/,
         },
         {
             name: 'session',

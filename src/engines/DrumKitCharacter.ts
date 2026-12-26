@@ -12,6 +12,8 @@ export const DRUMKIT_VOICE = {
   openHat: 3,
 } as const;
 
+export const isDrumSound = (key: string): key is keyof typeof DRUMKIT_VOICE => key in DRUMKIT_VOICE;
+
 export type DrumkitVoiceId = (typeof DRUMKIT_VOICE)[keyof typeof DRUMKIT_VOICE];
 
 export interface KitSynthCharacter {

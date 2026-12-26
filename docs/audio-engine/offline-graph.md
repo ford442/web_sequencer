@@ -245,7 +245,8 @@ for them; a part that falls back (see Stem export) still has it. Details:
   instrument track still renders whatever the sequencer path produced.
 - **MP3 / other download formats.** WAV only; `lamejs` stays out until a format
   is explicitly requested.
-- **Per-stem patch routing.** Stems are dry by design; only the master stem goes
+- **Per-stem patch routing.** Stems carry their mixer strip ([mixer.md](mixer.md)) and no
+  master FX by design; only the master stem goes
   through the patch. Feeding each stem in at its engine node (above) is the
   mechanism; it waits on the strip values travelling with the patch, and on the
   "Export Dry Stems" preset (per-track taps before master FX).

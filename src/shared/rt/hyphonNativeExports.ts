@@ -118,4 +118,5 @@ export const DrumkitEvent = {
   ChokeOpenHat: 0x100,
   SetKit: 0x101,
   SetPan: 0x102,
+  SetSplit: 0x103,
 } as const;

@@ -25,6 +25,7 @@ import type { AutomationTarget, UnifiedAutomationLane } from '../../types';
 import { interpolateLaneAtStep } from '../../utils/knobAutomationCurve';
 import { isNoteFxParameter } from '../../sequencer/noteFx/params';
 import { MACRO_AUTOMATION_PARAMS } from '../../engines/MacroParams';
+import { MIX_LANE_PARAMS } from '../mixer/mixParams';
 import type { Arrangement } from '../../types/song';
 import { layerClipLanes } from '../../arrangement/playback';
 
@@ -174,9 +175,15 @@ const OPEN303_PARAMETERS = Object.keys(OPEN303_LANE_PARAMS);
  * `isNoteFxParameter` and `wam` are handled in {@link laneDispatchGap}.
  */
 export const ROUTED_AUTOMATION: Readonly<Partial<Record<AutomationTarget, RoutedAutomationTarget>>> = {
-  synthA: { parameters: [...OPEN303_PARAMETERS, ...PROPHECY_LANE_PARAMS, ...MACRO_AUTOMATION_PARAMS] },
-  synthB: { parameters: [...OPEN303_PARAMETERS, ...PROPHECY_LANE_PARAMS, ...MACRO_AUTOMATION_PARAMS] },
-  bass2: { parameters: OPEN303_PARAMETERS },
+  synthA: { parameters: [...OPEN303_PARAMETERS, ...PROPHECY_LANE_PARAMS, ...MACRO_AUTOMATION_PARAMS, ...MIX_LANE_PARAMS] },
+  synthB: { parameters: [...OPEN303_PARAMETERS, ...PROPHECY_LANE_PARAMS, ...MACRO_AUTOMATION_PARAMS, ...MIX_LANE_PARAMS] },
+  bass2: { parameters: [...OPEN303_PARAMETERS, ...MIX_LANE_PARAMS] },
+  // The mixer's channel strips (#1796).
+  kick: { parameters: MIX_LANE_PARAMS },
+  snare: { parameters: MIX_LANE_PARAMS },
+  closedHat: { parameters: MIX_LANE_PARAMS },
+  openHat: { parameters: MIX_LANE_PARAMS },
+  sampler: { parameters: MIX_LANE_PARAMS },
   // The engine builds the master PCF (`masterPcf` patch-bay node) at start.
   master: { parameters: [...PCF_LANE_PARAMS] },
 };

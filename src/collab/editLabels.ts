@@ -286,12 +286,60 @@ function describeAudioTracks(before: Json, after: Json): string | null {
     return `${trackName(next)}: ${AUDIO_STRIP_NAMES[key] ?? humanizeKey(key)} ${value(from)} → ${value(to)}`;
 }
 
+const STRIP_NAMES: Record<string, string> = {
+    gainDb: 'Fader',
+    pan: 'Pan',
+    reverbSend: 'Reverb send',
+    delaySend: 'Delay send',
+    lowGain: 'Low shelf',
+    lowFreq: 'Low shelf freq',
+    lowMidGain: 'Low mid',
+    lowMidFreq: 'Low mid freq',
+    lowMidQ: 'Low mid Q',
+    highMidGain: 'High mid',
+    highMidFreq: 'High mid freq',
+    highMidQ: 'High mid Q',
+    highGain: 'High shelf',
+    highFreq: 'High shelf freq',
+};
+
+const channelName = (key: string) => TRACK_NAMES[key] ?? key.replace(/^audio-/, 'Audio ');
+
+function stripValue(key: string, value: Json): string {
+    if (/(?:gainDb|Gain)$/.test(key)) return dB(value);
+    return key.endsWith('Freq') ? `${formatValue(value)} Hz` : formatValue(value);
+}
+
+/** Channel strips (#1796): "mute Kick", "Kick: Low shelf 0 dB → 3 dB", "Snare: 2 mixer settings". */
+function describeMixer(before: Json, after: Json): string | null {
+    if (!isObj(after)) return null;
+    // Every strip is neutral in a song that has no mixer yet; there is no value to name.
+    const prev = isObj(before) ? before : {};
+    const changes: Array<[string, string, Json, Json]> = [];
+    for (const [track, strip] of Object.entries(after)) {
+        if (!isObj(strip) || prev[track] === strip) continue;
+        const flat = (s: Json): Obj => (isObj(s) ? { ...s, eq: undefined, ...(isObj(s.eq) ? s.eq : {}) } : {});
+        const [a, b] = [flat(prev[track]), flat(strip)];
+        for (const key of Object.keys(b)) if (!same(a[key], b[key])) changes.push([track, key, a[key], b[key]]);
+    }
+    if (changes.length === 0) return null;
+    const tracks = new Set(changes.map(([track]) => track));
+    if (changes.length === 1) {
+        const [track, key, from, to] = changes[0];
+        if (key === 'mute' || key === 'solo') return `${to ? '' : 'un'}${key} ${channelName(track)}`;
+        return `${channelName(track)}: ${STRIP_NAMES[key] ?? humanizeKey(key)} ${stripValue(key, from)} → ${stripValue(key, to)}`;
+    }
+    if (tracks.size === 1) return `${channelName(changes[0][0])}: ${plural(changes.length, 'mixer setting')}`;
+    return `mix ${plural(tracks.size, 'track')}`;
+}
+
 /** Field order of precedence: the first one that changed names the step. */
 const DESCRIBERS: Array<[SongField, (before: Json, after: Json) => string | null]> = [
     ['pattern', describePattern],
     ['params', describeParams],
     ['arrangement', describeArrangement],
     ['audioTracks', describeAudioTracks],
+    ['mixer', describeMixer],
     ['automationLanes', (a, b) => (same(a ?? [], b ?? []) ? null : 'edit automation')],
     ['session', (a, b) => (same(a, b) ? null : 'edit session')],
     ['audioGraph', (a, b) => (same(a, b) ? null : 'edit patch')],

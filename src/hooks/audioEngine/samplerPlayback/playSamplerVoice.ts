@@ -5,7 +5,7 @@ import { tunedNoteToFrequency } from "../../../utils/musicTheory";
 import { makeDistortionCurve } from "../distortion";
 import { releaseStretchFxRouting, wireStretchFxRouting } from "./samplerStretchFx";
 import { performanceBudget } from "../../../utils/performanceBudget";
-import type { PlaySamplerVoiceFn, SamplerPlaybackRefs } from "./types";
+import { samplerOutput, type PlaySamplerVoiceFn, type SamplerPlaybackRefs } from "./types";
 import type { ConcatenativeHybrid } from "../../../engines/rubberband/ConcatenativeHybrid";
 import { connectVowelCrossfade, planVowelLayer, type VowelLayerRole } from "./vowelLayer";
 
@@ -179,7 +179,7 @@ export function createPlaySamplerVoice(
         voice.disconnectOutput();
         releaseStretchFxRouting(voice);
 
-        const mainDest = destination || refs.masterSaturationRef.current!;
+        const mainDest = destination || samplerOutput(refs);
         const driveAmount = noteParams?.drive !== undefined ? noteParams.drive : params.drive ?? 0;
         const stretchReverbNode =
           reverbSendAmount > 0 && targetReverbNode ? targetReverbNode : null;
@@ -626,11 +626,11 @@ export function createPlaySamplerVoice(
         shaper.curve = null;
       }
 
-      let finalDestination: AudioNode = refs.masterSaturationRef.current!;
+      let finalDestination: AudioNode = samplerOutput(refs);
       if (params.pan !== undefined && params.pan !== 0) {
         const panner = context.createStereoPanner();
         panner.pan.value = params.pan;
-        panner.connect(refs.masterSaturationRef.current!);
+        panner.connect(finalDestination);
         finalDestination = panner;
       }
 
