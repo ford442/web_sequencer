@@ -358,6 +358,24 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: 'midi-out',
+    title: 'MIDI out — play external synths and drum machines',
+    summary: 'MAP → MIDI OUT sends any track to a MIDI port: internal, MIDI, or both.',
+    body:
+      'Each of the eight tracks can play internally, on MIDI, or both, on its own port and channel. Drum tracks send one note per sound (General MIDI: kick 36, snare 38, closed hat 42, open hat 46). Note FX, mute and solo, probability, ratchets, swing, session clips and the arrangement all apply.\n\n' +
+      'Slide (303 language): the slid step\'s note-on goes out before the previous note-off, so the two overlap; a slide to the same pitch is a tie. Accent: a synth note with a velocity above the accent threshold (default 100, as the built-in 303) is sent at velocity 127.\n\n' +
+      'CC out sends a knob or automation lane as a controller. The port delay, in ms, lines external gear up with the internal sound and also moves MIDI clock sent to that port. Routing is saved on this computer by port name, not in the song.\n\n' +
+      'PANIC (here or on the transport) sends note-offs and All Notes Off on every output. Microtuning, TUNE knobs and sampler effects are not sent.',
+    keywords: ['midi', 'out', 'output', 'external', 'hardware', 'tb-303', 'drum machine', 'slide', 'accent', 'cc', 'panic', 'latency'],
+    category: 'general',
+    steps: [
+      'Connect the instrument, then open MAP in the toolbar.',
+      'Under MIDI OUT, set a track to MIDI or Both and choose its port and channel.',
+      'Press Play; the light next to the track flashes with each note.',
+      'If the instrument sounds early, raise the delay of its port.',
+    ],
+  },
+  {
     id: 'shortcuts-overview',
     title: 'Keyboard shortcuts',
     summary: 'Press ? or click Help in the bottom bar. Space = play, Ctrl+C/V = copy/paste steps.',

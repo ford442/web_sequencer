@@ -3,6 +3,7 @@ import type { AudioEngine } from '../../types'
 import { nudgePatternLength } from '../../utils/meterActions'
 import { ensureRunning } from '../../audio/runtime/AudioRuntime'
 import { redoHuman, undoHuman } from '../../collab/liveProject'
+import { midiNoteOut } from '../../midi/noteOut'
 
 export function useTransportHandlers(deps: {
     isInitialized: boolean;
@@ -47,6 +48,7 @@ export function useTransportHandlers(deps: {
     }, [adjustTempo]);
 
     const handlePanic = useCallback(() => {
+        midiNoteOut.panic();
         if (!audioEngine || !audioEngine.stopAllNotes) return;
         audioEngine.stopAllNotes();
         activeKeyboardNotesRef.current.clear();

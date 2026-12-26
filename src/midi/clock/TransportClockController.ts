@@ -27,12 +27,19 @@ export class TransportClockController {
   private stepListeners = new Set<StepCallback>();
   private adapterUnsub: (() => void) | null = null;
   private onExternalStop: (() => void) | null = null;
+  private stopListeners = new Set<() => void>();
   private startPlanner: StartPlanner | null = null;
   private onPlannedStart: ((start: ClockStart) => void) | null = null;
   private firstStep = 0;
 
   setOnExternalStop(cb: (() => void) | null): void {
     this.onExternalStop = cb;
+  }
+
+  /** Told of every stop, ours or an external clock's. */
+  onStop(cb: () => void): () => void {
+    this.stopListeners.add(cb);
+    return () => this.stopListeners.delete(cb);
   }
 
   /** Lets `planner` decide where a run begins (a collab room); null: at step 0, right away. */
@@ -134,6 +141,7 @@ export class TransportClockController {
     if (this.mode !== 'slave') {
       this.disposeAdapter();
     }
+    this.emitStop();
   }
 
   resync(): void {
@@ -224,6 +232,7 @@ export class TransportClockController {
           this.playing = false;
           this.run++;
           this.slaveArmed = false;
+          this.emitStop();
           this.onExternalStop?.();
         });
         this.adapter = slave;
@@ -236,6 +245,10 @@ export class TransportClockController {
     if (wasPlaying && this.mode !== 'slave') {
       this.adapter?.start();
     }
+  }
+
+  private emitStop(): void {
+    for (const cb of this.stopListeners) cb();
   }
 
   private readonly planStart: StartPlanner = (context) => {

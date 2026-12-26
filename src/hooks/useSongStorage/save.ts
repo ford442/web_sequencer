@@ -22,6 +22,8 @@ import type { SongFieldValues } from '@/collab/binding';
 import { audioBufferToWav, blobToBase64 } from '@/utils/audioExport';
 import { SAVED_SONG_DATA_VERSION } from '@/utils/trackStorageUtils';
 import { midiMapStore } from '@/stores/midiMapStore';
+import { midiOutStore } from '@/stores/midiOutStore';
+import { hintsForSong } from '@/midi/noteOut/routing';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { instrumentStore } from '@/stores/instrumentStore';
 import { patternStore } from '@/stores/patternStore';
@@ -96,6 +98,7 @@ export async function buildSongData(sources: SaveSources): Promise<SavedSongData
         ...optional('automationLanes', bound.automationLanes as SavedSongData['automationLanes']),
         ...optional('noteFx', bound.noteFx as SavedSongData['noteFx']),
         ...optional('midiMappings', exportedMidi.length > 0 ? exportedMidi : undefined),
+        ...optional('midiOutHints', hintsForSong(midiOutStore.getSnapshot().routes)),
         ...optional('rbsLoopStart', extras?.loopStart ?? undefined),
         ...optional('rbsLoopEnd', extras?.loopEnd ?? undefined),
         ...optional('pcfFilter', savedPcfFilter ?? undefined),

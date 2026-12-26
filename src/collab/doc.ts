@@ -17,7 +17,7 @@
  *   patchBay     audioGraph, pcfFilter
  *   wam2Slots    wam2
  *   lyrics       ttsPhrases (a slot array of `Y.Text`, so two people can type at once)
- *   meta         version, midiMappings, rbsLoopStart, rbsLoopEnd
+ *   meta         version, midiMappings, midiOutHints, rbsLoopStart, rbsLoopEnd
  *   assets       embeddedSamples, backgroundImage (opaque strings — see ProjectStore),
  *                media (refs into the media store by hash, never the audio itself)
  *   extra        any field this table does not know yet (forward compatibility)
@@ -79,6 +79,7 @@ export const SONG_FIELD_SUBSYSTEM: Readonly<Record<keyof SavedSongData, Exclude<
     trackParamStorage: 'patterns',
     rbsTrakEvents: 'automation',
     midiMappings: 'meta',
+    midiOutHints: 'meta',
     wam2: 'wam2Slots',
     session: 'session',
     audioGraph: 'patchBay',

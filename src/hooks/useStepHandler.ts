@@ -36,6 +36,9 @@ import { triggerSynths } from './stepHandler/triggerSynths';
 import { triggerDrums } from './stepHandler/triggerDrums';
 import { triggerSampler } from './stepHandler/triggerSampler';
 import { playAutomation } from './stepHandler/playAutomation';
+import { midiBeginStep, midiLaneCcs } from './stepHandler/midiSink';
+import { midiNoteOut } from '../midi/noteOut';
+import { samplerBanksStore } from '../stores/samplerBanksStore';
 
 export type { UseStepHandlerOptions } from './stepHandler/options';
 
@@ -159,12 +162,15 @@ export const useStepHandler = ({
             const audible = trackMuteSoloStore.isAudible(key);
             if (prevAudible[key] && !audible) {
                 audioEngine.stopTrackNotes?.(key);
+                midiNoteOut.releaseTrack(key);
                 lastFreqRef.current[key] = 0;
             }
             prevAudible[key] = audible;
         }
 
         let activePattern = patternRef.current;
+        // What each track plays from: MIDI notes are released when it changes (#1798).
+        let sessionSlots: Partial<Record<TrackKey, number | null>> | null = null;
 
         if (sessionClockRef) {
             sessionClockRef.current = { step, audioTime: time, tempo };
@@ -183,6 +189,7 @@ export const useStepHandler = ({
             if (tick.preemptSongMode) setIsSongModeActive?.(false);
             for (const track of tick.flushTracks) {
                 audioEngine.stopTrackNotes?.(track);
+                midiNoteOut.releaseTrack(track, time);
                 lastFreqRef.current[track] = 0;
             }
             const slots = sessionEngine.playingSlots();
@@ -210,6 +217,7 @@ export const useStepHandler = ({
         // Session clip playback overlays the live pattern (stopped tracks are silent).
         if (sessionEngine?.hasPlaying()) {
             const slots = sessionEngine.playingSlots();
+            sessionSlots = slots;
             const getSessionSeq = (key: TrackKey) => {
                 const slot = slots[key];
                 if (slot === null) return key === 'sampler' ? EMPTY_SAMPLER_SEQUENCE : EMPTY_SEQ;
@@ -365,6 +373,11 @@ export const useStepHandler = ({
             sampler: samplerRef.current, samplerVoiceParams: samplerVoiceParamsRef.current,
             lastFreq: lastFreqRef.current, lastSamplerMidi: lastSamplerMidiRef.current, lastSamplerFormant: lastSamplerFormantRef.current,
         };
+        midiBeginStep(ctx, (key) => {
+            if (sessionSlots) return `session:${sessionSlots[key]}`;
+            if (arrangementSteps) return `song:${arrangementSteps[key].slot}`;
+            return `live:${samplerBanksStore.getSnapshot().activeTrackSlots[key]}`;
+        });
         triggerSynths(ctx);
         triggerDrums(ctx);
         triggerSampler(ctx);
@@ -373,6 +386,7 @@ export const useStepHandler = ({
             activeSamplerBank: activeSamplerBankRef.current,
             onParamChange,
         });
+        midiLaneCcs(ctx);
     }, [audioEngine, tempo, onParamChange, currentScaleRef, automationSchedulerRef, activeSamplerBankRef, bass2Ref, closedHatRef, currentStepRef, isFirstStepRef, isSongModeActiveRef, kickRef, lastFreqRef, lastSamplerFormantRef, lastSamplerMidiRef, onSessionTick, openHatRef, patternRef, rbsArrangementExtrasRef, samplerRef, samplerVoiceParamsRef, sequencerRef, sessionClockRef, sessionEngineRef, setBass2, setCurrentSongMeasure, setIsSongModeActive, setSynthA, setSynthB, snareRef, songMeasureRef, arrangementRef, synthARef, synthBRef, trackStorageRef, trakEventsRef]);
 
     return { onStep };

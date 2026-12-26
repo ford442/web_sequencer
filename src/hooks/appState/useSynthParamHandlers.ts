@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { automationStore } from '../../stores/automationStore'
+import { midiKnob } from '../../midi/noteOut'
 import type { AutomationTarget, Bass2Params, HatParams, KickParams, SamplerBankParams, SamplerParams, SnareParams, SynthParams } from '../../types'
 import { MACRO_AUTOMATION_TARGETS, isMacroAutomationParam, macroControlValue } from '../../engines/MacroParams'
 
@@ -25,6 +26,7 @@ export function useSynthParamHandlers(deps: {
     const handleSynthChange = useCallback((isA: boolean, id: string, val: number) => {
         const updater = isA ? updateSynthA : updateSynthB;
         const target: AutomationTarget = isA ? 'synthA' : 'synthB';
+        midiKnob(target, id, val);
         if (isMacroAutomationParam(id)) {
             // Macro knobs live in SynthParams.macro (the updater merges it field by field).
             const knob = Math.max(0, Math.min(1, val));
@@ -51,6 +53,7 @@ export function useSynthParamHandlers(deps: {
     }, [updateSynthA, updateSynthB, currentStepRef]);
 
     const handleBass2Change = useCallback((id: string, val: number) => {
+        midiKnob('bass2', id, val);
         let realVal = val;
         if (id === 'waveform') realVal = val > 0.5 ? 1 : 0;
         else if (id === 'cutoff') realVal = val * 8000;
@@ -66,6 +69,7 @@ export function useSynthParamHandlers(deps: {
     }, [updateBass2, currentStepRef]);
 
     const handleKickChange = useCallback((id: string, val: number) => {
+        midiKnob('kick', id, val);
         let realVal = val;
         if (id === 'pitch') realVal = val * 130 + 20;
         updateKick({ [id]: realVal });
@@ -76,6 +80,7 @@ export function useSynthParamHandlers(deps: {
     }, [updateKick, currentStepRef]);
 
     const handleSnareChange = useCallback((id: string, val: number) => {
+        midiKnob('snare', id, val);
         let realVal = val;
         if (id === 'tone') realVal = val * 300 + 100;
         else if (id === 'noise') realVal = val * 7000 + 1000;
@@ -88,6 +93,7 @@ export function useSynthParamHandlers(deps: {
     }, [updateSnare, currentStepRef]);
 
     const handleClosedHatChange = useCallback((id: string, val: number) => {
+        midiKnob('closedHat', id, val);
         updateClosedHat({ [id]: val });
         if (automationStore.isParameterArmed('closedHat', id)) {
             const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
@@ -96,6 +102,7 @@ export function useSynthParamHandlers(deps: {
     }, [updateClosedHat, currentStepRef]);
 
     const handleOpenHatChange = useCallback((id: string, val: number) => {
+        midiKnob('openHat', id, val);
         updateOpenHat({ [id]: val });
         if (automationStore.isParameterArmed('openHat', id)) {
             const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
@@ -104,6 +111,7 @@ export function useSynthParamHandlers(deps: {
     }, [updateOpenHat, currentStepRef]);
 
     const handleSamplerChange = useCallback((id: string, val: number) => {
+        midiKnob('sampler', id, val);
         let realVal = val;
         if (id === 'playbackSpeed') realVal = val * 4.0;
         else if (id === 'filterCutoff') realVal = val * 20000;
