@@ -40,13 +40,19 @@ export async function buildRbsFile(
 ): Promise<FileExportResult> {
     // Dynamically imported so the ~9K-line RBS import/export surface never
     // lands in the entry chunk — only an actual "Export RBS" click does.
-    const { RbsExporter, hyphonSongFromSavedData, shouldExportRbsSongMode } = await import('@/importers/rbs');
+    const { RbsExporter, hyphonSongFromSavedData, shouldExportRbsSongMode, pickTb303BSource } = await import('@/importers/rbs');
     const hyphonSong = hyphonSongFromSavedData(song, {
         trakEvents: options.trakEvents ?? undefined,
         isSongModeActive: options.isSongModeActive,
     });
     const mode = shouldExportRbsSongMode(song, options.isSongModeActive) ? 'song' : 'pattern';
-    const result = new RbsExporter().exportToBlob(hyphonSong, { songName: hyphonSong.metadata.name, mode });
+    const second303 = pickTb303BSource(hyphonSong);
+    const result = new RbsExporter().exportToBlob(hyphonSong, {
+        songName: hyphonSong.metadata.name,
+        mode,
+        tb303BSource: second303.source,
+    });
+    if (second303.warning) result.warnings.push(second303.warning);
     if (!result.success || !result.blob) {
         return { success: false, error: result.error ?? 'RBS export failed', warnings: result.warnings };
     }

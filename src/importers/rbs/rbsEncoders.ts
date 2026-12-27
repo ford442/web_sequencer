@@ -2,9 +2,8 @@
  * Hyphon → ReBirth RBS encoders (inverse of RbsImporter mapping).
  */
 
-import type { Note, PartSequence, RestStep, SynthParams, Bass2Params } from '../../types';
-import type { DrumPattern, HyphonSong, PcfSettings, Tb303PatternA, Tb303Step } from './types';
-import { noteToMidi } from '../../utils/musicTheory';
+import type { Note, PartSequence, SynthParams, Bass2Params } from '../../types';
+import type { DrumPattern, HyphonSong, PcfSettings, Tb303PatternA } from './types';
 import type { Tb303DeviceParams } from './iffBuilder';
 import { macroEngineForWaveform } from '../../engines/MacroParams';
 
@@ -60,77 +59,9 @@ export function collapseHyphonStepsTo16(steps: (Note | null)[]): (Note | null)[]
   }
   const out: (Note | null)[] = [];
   for (let i = 0; i < 16; i++) {
-    out.push(steps[i * 2] ?? steps[i] ?? null);
+    out.push(steps[i * 2] ?? steps[i * 2 + 1] ?? null);
   }
   return out;
-}
-
-/**
- * A step that is empty, or whose name is not a note, is written as a rest
- * (`note: -1`), never as note 0. A non-blank name that does not parse is added
- * to `skipped` (`name → steps`) so the export can say it left the note out.
- */
-export function hyphonNoteToTb303Step(
-  note: Note | null,
-  index: number,
-  skipped?: Map<string, number>,
-  rest?: RestStep | null,
-): Tb303Step {
-  const midi = note ? noteToMidi(note.note) : null;
-  if (!note || midi === null) {
-    if (note && skipped && note.note && note.note.trim() !== '') skipped.set(note.note, (skipped.get(note.note) ?? 0) + 1);
-    // An imported rest (PartSequence.rests) on an empty step keeps its pitch byte.
-    const restMidi = !note && rest ? noteToMidi(rest.note) : null;
-    if (rest && restMidi !== null) {
-      return {
-        index,
-        note: -1,
-        octave: Math.max(1, Math.min(5, Math.floor(restMidi / 12) - 1)),
-        accent: rest.velocity >= 0.9,
-        slide: rest.slide === true,
-        tie: false,
-        gate: 100,
-        restPitch: restMidi % 12,
-      };
-    }
-    return {
-      index,
-      note: -1,
-      octave: 3,
-      accent: false,
-      slide: false,
-      tie: false,
-      gate: 100,
-    };
-  }
-
-  const noteNum = midi % 12;
-  const octave = Math.max(1, Math.min(5, Math.floor(midi / 12) - 1));
-
-  return {
-    index,
-    note: noteNum,
-    octave,
-    accent: note.velocity >= 0.9,
-    slide: !!note.slide || (note.length ?? 1) >= 2,
-    tie: false,
-    gate: 100,
-  };
-}
-
-export function partSequenceToTb303Steps(
-  seq: PartSequence,
-  collapse32: boolean,
-  skipped?: Map<string, number>,
-): Tb303Step[] {
-  const raw = collapse32 ? collapseHyphonStepsTo16(seq.steps) : seq.steps.slice(0, 16);
-  // The rest kept for each written step: the first sub-step of a collapsed 32-step pattern.
-  const restAt = (index: number): RestStep | null => {
-    const rests = seq.rests;
-    if (!rests) return null;
-    return (collapse32 && seq.steps.length === 32 ? rests[index * 2] : rests[index]) ?? null;
-  };
-  return raw.map((note, index) => hyphonNoteToTb303Step(note, index, skipped, restAt(index)));
 }
 
 export function partSequenceToDrumBooleans(
@@ -141,6 +72,7 @@ export function partSequenceToDrumBooleans(
   return raw.map((n) => n !== null);
 }
 
+/** The 303 knobs as ReBirth bytes. TUNE is not one of them: the exporter picks it from the notes. */
 export function synthParamsToTb303DeviceParams(
   params: SynthParams | Bass2Params,
   metadata?: Omit<Tb303PatternA, 'steps'>,
@@ -254,11 +186,20 @@ const PROPHECY_PREFIX = 'prophecy-';
 /** Waveform prefixes with no ReBirth equivalent — exported as a TB-303 saw. */
 const UNSUPPORTED_WAVEFORM_PREFIXES = ['wav-', 'wgsl-', 'wam-', 'rust-', 'cpp-', 'dwgs-', 'pyodide-'];
 
+export const SAMPLER_NOT_EXPORTED_WARNING = 'Sampler banks are not exported to ReBirth format.';
+
+/** True when any `steps` array inside `value` (a sequence, a bank list, slot storage) has a note. */
+export function holdsNotes(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(holdsNotes);
+  if (!value || typeof value !== 'object') return false;
+  const { steps } = value as { steps?: unknown };
+  return Array.isArray(steps) && steps.some((step) => !!step);
+}
+
 export function collectExportWarnings(song: HyphonSong): string[] {
   const warnings: string[] = [];
 
-  warnings.push('Sampler banks are not exported to ReBirth format.');
-  warnings.push('Prophecy formant waveforms are not exported — TB-303 saw/square used instead.');
+  if (holdsNotes(song.pattern.sampler)) warnings.push(SAMPLER_NOT_EXPORTED_WARNING);
 
   const checkWave = (wf: string, label: string) => {
     const macro = macroEngineForWaveform(wf);

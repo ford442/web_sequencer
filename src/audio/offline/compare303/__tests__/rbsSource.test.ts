@@ -64,7 +64,7 @@ describe('patternToScript', () => {
   });
 
   it('holds the previous note into a slide step: no noteOff before the slide noteOn', () => {
-    const s = patternToScript(pattern([note(0, 0), note(1, 3, { slide: true }), rest(2)]), OPTS);
+    const s = patternToScript(pattern([note(0, 0, { slide: true }), note(1, 3), rest(2)]), OPTS);
     const ordered = s.events.filter((e) => e.kind === 'on' || e.kind === 'off');
     expect(ordered.map((e) => `${e.kind}${'note' in e ? e.note : ''}@${e.frame}`)).toEqual([
       'on48@0',
@@ -80,7 +80,7 @@ describe('patternToScript', () => {
   });
 
   it('puts a slide across the loop wrap and repeats loops', () => {
-    const steps = [note(0, 0, { slide: true }), rest(1), rest(2), note(3, 5)];
+    const steps = [note(0, 0), rest(1), rest(2), note(3, 5, { slide: true })];
     const s = patternToScript(pattern(steps), { ...OPTS, loops: 2 });
     expect(kinds(s.events, 'on')).toHaveLength(4);
     // step 3 of loop 0 slides into step 0 of loop 1: no noteOff for it

@@ -29,7 +29,10 @@ describe.skipIf(!process.env.GENERATE_RBS_CORPUS)('generate RBS corpus files', (
           playMode: 1,
           tempo: 128_000,
           includeDevl: true,
+          complete: true,
           tb303ASteps,
+          // The PCF on TB-303 #1: tests/rbs-automation.spec.ts watches its cutoff lane.
+          mixrPcfId: 1,
           trakEvents: [
             { delta: 0, ctrl: 0x01, value: 0 },
             { delta: 768, ctrl: 0x01, value: 1 },
@@ -44,6 +47,7 @@ describe.skipIf(!process.env.GENERATE_RBS_CORPUS)('generate RBS corpus files', (
           playMode: 1,
           tempo: 135_000,
           includeDevl: true,
+          complete: true,
           tb303ASteps,
           trakEvents: [
             { delta: 0, ctrl: 0x01, value: 0 },
@@ -60,8 +64,32 @@ describe.skipIf(!process.env.GENERATE_RBS_CORPUS)('generate RBS corpus files', (
           playMode: 0,
           tempo: 120_000,
           includeDevl: true,
+          complete: true,
           tb303ASteps,
           trakEvents: [],
+        }),
+      },
+      {
+        // A PCF routed to TB-303 #1 plus knob moves between the steps of bar 1.
+        name: 'generated_v20_trak_filter_automation.rbs',
+        bytes: buildSyntheticIffFile({
+          playMode: 1,
+          tempo: 128_000,
+          includeDevl: true,
+          complete: true,
+          tb303ASteps,
+          mixrPcfId: 1,
+          pcf: { enabled: true, cutoff: 80, resonance: 40, envAmount: 60, wave: 1, decay: 40 },
+          trakEvents: [
+            { delta: 0, ctrl: 0x01, value: 0 },
+            { delta: 48, ctrl: 0x03, value: 40 },
+            { delta: 48, ctrl: 0x04, value: 30 },
+            { delta: 48, ctrl: 0x06, value: 25 },
+            { delta: 576, ctrl: 0x03, value: 100 },
+            { delta: 48, ctrl: 0x04, value: 80 },
+            { delta: 48, ctrl: 0x06, value: 90 },
+            { delta: 48, ctrl: 0x01, value: 0 },
+          ],
         }),
       },
       {
@@ -69,8 +97,9 @@ describe.skipIf(!process.env.GENERATE_RBS_CORPUS)('generate RBS corpus files', (
         bytes: buildSyntheticIffFile({
           playMode: 0,
           tempo: 118_000,
-          headVersionString: 'ReBirth RB-338 v1.5',
+          headVersion: [1, 5],
           includeDevl: true,
+          complete: true,
           include303B: false,
           tb303ASteps,
           trakEvents: [],

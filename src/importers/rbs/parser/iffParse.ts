@@ -1,13 +1,15 @@
 import { log } from '@/utils/log';
 import type {
-  RawRbsData, RbsGlobData, RbsTrakEvent, RbsTrakData, RbsSongData, PcfSettings,
+  RawRbsData, RbsGlobData, RbsTrakEvent, RbsTrakData, RbsSongData, PcfSettings, Tb303PatternA,
 } from '../types';
-import { TICKS_PER_BAR } from '../types';
-import { isTrakPatternSelectEvent, resolveTrakEventKind } from '../trakControllers';
+import { TICKS_PER_BAR, TRAK_TRACK_INDEX } from '../types';
+import { isTrakPatternSelectEvent, resolveTrakEventKind, TB303_TRAK_CONTROLLER } from '../trakControllers';
 import type { RbsParserError, IffChunk } from '../parser-types';
 import { MAX_TRAK_EVENTS, SUPPORTED_VERSIONS } from '../parser-types';
-import { inferDevicesPresent } from '../deviceInference';
-import { rbsShuffleToSwingPercent } from '../shuffle';
+import { drumBankHasTriggers, inferDevicesPresent } from '../deviceInference';
+import { rbsShuffleToSwingPercent, RBS_SHUFFLE_NEUTRAL } from '../shuffle';
+import { decodeTrakPayload } from '../trakCodec';
+import { HEAD_MAGIC, HEAD_VERSION } from '../rebirthFormat';
 import {
   DEVL_CHUNK_IDS,
   parseTb303DeviceChunk,
@@ -19,7 +21,7 @@ import {
   disabledPcfSettings,
 } from '../devlLayout';
 import type { ParserBinaryContext } from './parserContext';
-import { readAsciiString, readNullTerminatedString } from './binaryIO';
+import { readAsciiString } from './binaryIO';
 import {
   generateEmptyTb303Pattern,
   generateEmptyTb303PatternB,
@@ -112,18 +114,28 @@ export function parseNestedChunks(
   return chunks;
 }
 
+/** Shown when a file carries the text header Hyphon used to write. */
+export const OLD_HYPHON_EXPORT_MESSAGE =
+  'This .rbs was written by an older Hyphon exporter and is not a real ReBirth file. ' +
+  'Export it again from the saved Hyphon project.';
+
+/** True for the pre-fix Hyphon export, whose HEAD was a text string. */
+export function isOldHyphonExport(ctx: ParserBinaryContext, chunk: IffChunk): boolean {
+  return readAsciiString(ctx, chunk.offset, Math.min(chunk.size, 14)) === 'ReBirth RB-338';
+}
+
+/**
+ * Version of an RBS file from its `HEAD` chunk (`[T[T`, 0xBC, major, minor).
+ * Every 4.x file is what ReBirth 2.0 / 2.0.1 writes; other majors are reported
+ * as they are so `validateVersion` can refuse them.
+ */
 export function parseIffHead(ctx: ParserBinaryContext, chunk: IffChunk): string {
-  const offset = chunk.offset;
-  const sig = readNullTerminatedString(ctx, offset, Math.min(chunk.size, 64));
-
-  const versionMatch = sig.match(/(\d+\.\d+(?:\.\d+)?)/);
-  if (versionMatch) return versionMatch[1];
-
-  if (sig.includes('RB40') || sig.includes('RB-338')) return '2.0';
-  if (sig.includes('RB15') || sig.includes('v1.5') || sig.includes('1.5')) return '1.5';
-  if (sig.includes('v1.0') || sig.includes('1.0')) return '1.0';
-
-  return '2.0';
+  const hasMagic =
+    chunk.size >= 8 && HEAD_MAGIC.every((byte, i) => ctx.rawBytes[chunk.offset + i] === byte);
+  if (!hasMagic) return 'unknown';
+  const major = ctx.rawBytes[chunk.offset + HEAD_MAGIC.length];
+  const minor = ctx.rawBytes[chunk.offset + HEAD_MAGIC.length + 1];
+  return major === HEAD_VERSION[0] ? '2.0' : `${major}.${minor}`;
 }
 
 export function parseIffGlob(ctx: ParserBinaryContext, chunk: IffChunk): RbsGlobData {
@@ -133,7 +145,7 @@ export function parseIffGlob(ctx: ParserBinaryContext, chunk: IffChunk): RbsGlob
   const tempo = tempoRaw > 0 ? tempoRaw / 1000 : 120;
   const loopStartTicks = ctx.dataView.getUint32(o + 6, false);
   const loopEndTicks = ctx.dataView.getUint32(o + 10, false);
-  const shuffle = ctx.rawBytes[o + 14] ?? 64;
+  const shuffle = ctx.rawBytes[o + 14] ?? RBS_SHUFFLE_NEUTRAL;
   const vintage = ctx.rawBytes[o + 0x1ea] || 0;
 
   return {
@@ -147,7 +159,7 @@ export function parseIffGlob(ctx: ParserBinaryContext, chunk: IffChunk): RbsGlob
 }
 
 export function defaultGlob(): RbsGlobData {
-  return { playMode: 0, tempo: 120, shuffle: 64, loopStart: 0, loopEnd: 0, vintage: 0 };
+  return { playMode: 0, tempo: 120, shuffle: RBS_SHUFFLE_NEUTRAL, loopStart: 0, loopEnd: 0, vintage: 0 };
 }
 
 export function parseDevlPatterns(
@@ -226,39 +238,80 @@ export function parseSingleTrak(
   index: number,
   name: string,
 ): RbsTrakData {
-  const offset = chunk.offset;
-  const events: RbsTrakEvent[] = [];
-
-  if (chunk.size < 4) {
-    return { trackIndex: index, trackName: name, eventCount: 0, events: [] };
-  }
-
-  const eventCount = ctx.dataView.getUint32(offset, true);
-  let pos = offset + 4;
-  let absoluteTicks = 0;
-
-  const maxEvents = Math.min(eventCount, MAX_TRAK_EVENTS);
-  for (let e = 0; e < maxEvents; e++) {
-    if (pos + 4 > offset + chunk.size) break;
-
-    const deltaTicks = ctx.dataView.getUint16(pos, true);
-    const controllerId = ctx.rawBytes[pos + 2];
-    const value = ctx.rawBytes[pos + 3];
-    pos += 4;
-
-    absoluteTicks += deltaTicks;
-    const eventKind = resolveTrakEventKind(index, controllerId);
-    events.push({
+  const payload = ctx.rawBytes.subarray(chunk.offset, chunk.offset + chunk.size);
+  let previous = 0;
+  const events: RbsTrakEvent[] = decodeTrakPayload(payload, MAX_TRAK_EVENTS).map((ev) => {
+    const deltaTicks = ev.tick - previous;
+    previous = ev.tick;
+    return {
       deltaTicks,
-      absoluteTicks,
+      absoluteTicks: ev.tick,
       trackIndex: index,
-      controllerId,
-      value,
-      eventKind,
-    });
-  }
+      controllerId: ev.ctrl,
+      value: ev.value,
+      eventKind: resolveTrakEventKind(index, ev.ctrl),
+    };
+  });
 
   return { trackIndex: index, trackName: name, eventCount: events.length, events };
+}
+
+/** The value a track's tick-0 event gives a controller, if it has one. */
+function initialValue(track: RbsTrakData | undefined, controllerId: number): number | undefined {
+  let value: number | undefined;
+  for (const ev of track?.events ?? []) {
+    if (ev.absoluteTicks > 0) break;
+    if (ev.controllerId === controllerId) value = ev.value;
+  }
+  return value;
+}
+
+/**
+ * In song mode ReBirth takes each knob from the track's tick-0 event, not from
+ * the device chunk, so the parsed device settings follow the events.
+ */
+function applySongKnobs<T extends Tb303PatternA>(patterns: T[], track: RbsTrakData | undefined): T[] {
+  const knob = (controllerId: number, fallback: number) => initialValue(track, controllerId) ?? fallback;
+  return patterns.map((pattern) => ({
+    ...pattern,
+    tune: knob(TB303_TRAK_CONTROLLER.TUNE, pattern.tune ?? 64),
+    cutoff: knob(TB303_TRAK_CONTROLLER.CUTOFF, pattern.cutoff),
+    resonance: knob(TB303_TRAK_CONTROLLER.RESONANCE, pattern.resonance),
+    envMod: knob(TB303_TRAK_CONTROLLER.ENVMOD, pattern.envMod),
+    decay: knob(TB303_TRAK_CONTROLLER.DECAY, pattern.decay),
+    accent: knob(TB303_TRAK_CONTROLLER.ACCENT, pattern.accent),
+    waveform: knob(TB303_TRAK_CONTROLLER.WAVEFORM, pattern.waveform) === 0 ? 0 : 1,
+  }));
+}
+
+/** The pattern a device opens on: its `pattern` byte, or its tick-0 event in song mode. */
+function selectedPattern(
+  devlChunks: IffChunk[],
+  ctx: ParserBinaryContext,
+  chunkId: string,
+  occurrence: number,
+  track: RbsTrakData | undefined,
+  songMode: boolean,
+): number {
+  const chunk = devlChunks.filter((c) => c.id === chunkId)[occurrence];
+  const stored = chunk ? ctx.rawBytes[chunk.offset + 1] : 0;
+  const event = songMode ? initialValue(track, TB303_TRAK_CONTROLLER.PATTERN_SELECT) : undefined;
+  return event ?? stored;
+}
+
+/**
+ * Song swing of the file: the GLOB shuffle amount when the patterns that play
+ * anything have their shuffle flag on, straight when none does.
+ */
+function songSwing(glob: RbsGlobData, banks: RbsSongData['patternBanks']): number {
+  const used = [
+    ...[...banks.tb303A, ...banks.tb303B].filter((p) => p.steps.some((s) => s.note >= 0)),
+    ...[...banks.drums808, ...banks.drums909].filter((p) =>
+      [p.kick, p.snare, p.closedHat, p.openHat].some((hits) => hits.some(Boolean)),
+    ),
+  ];
+  const straight = used.length > 0 && !used.some((p) => p.shuffle);
+  return rbsShuffleToSwingPercent(straight ? RBS_SHUFFLE_NEUTRAL : glob.shuffle);
 }
 
 export function parseTrklTracks(ctx: ParserBinaryContext, trklChunks: IffChunk[]): RbsTrakData[] {
@@ -325,6 +378,13 @@ export function parseIffSongData(ctx: ParserBinaryContext, topChunks: IffChunk[]
   ctx.onProgress?.(70);
 
   const tracks = parseTrklTracks(ctx, trklChunks);
+  const tb303ATrack = tracks[TRAK_TRACK_INDEX.TB303_1];
+  const tb303BTrack = tracks[TRAK_TRACK_INDEX.TB303_2];
+  const songMode = glob.playMode === 1;
+  if (songMode) {
+    patternBanks.tb303A = applySongKnobs(patternBanks.tb303A, tb303ATrack);
+    patternBanks.tb303B = applySongKnobs(patternBanks.tb303B, tb303BTrack);
+  }
 
   ctx.onProgress?.(90);
 
@@ -338,7 +398,8 @@ export function parseIffSongData(ctx: ParserBinaryContext, topChunks: IffChunk[]
       }
     }
   }
-  const totalLengthBars = Math.ceil(maxTick / TICKS_PER_BAR) || 1;
+  // An event on a bar line opens that bar, and the loop end counts too.
+  const totalLengthBars = Math.max(Math.floor(maxTick / TICKS_PER_BAR) + 1, songMode ? glob.loopEnd : 1);
 
   const songData: RbsSongData = {
     glob,
@@ -349,9 +410,16 @@ export function parseIffSongData(ctx: ParserBinaryContext, topChunks: IffChunk[]
     usedPatternCount: usedPatterns.size || 1,
   };
 
-  const tb303PatternA = patternBanks.tb303A[0] ?? generateEmptyTb303Pattern();
-  const tb303PatternB = patternBanks.tb303B[0] ?? generateEmptyTb303PatternB();
-  const drums = patternBanks.drums808[0] ?? patternBanks.drums909[0] ?? generateEmptyDrumPattern();
+  const selectedA = selectedPattern(devlChunks, ctx, DEVL_CHUNK_IDS.TB303, 0, tb303ATrack, songMode);
+  const selectedB = selectedPattern(devlChunks, ctx, DEVL_CHUNK_IDS.TB303, 1, tb303BTrack, songMode);
+  const tb303PatternA = patternBanks.tb303A[selectedA] ?? patternBanks.tb303A[0] ?? generateEmptyTb303Pattern();
+  const tb303PatternB = patternBanks.tb303B[selectedB] ?? patternBanks.tb303B[0] ?? generateEmptyTb303PatternB();
+  // Both drum machines are always in the file; take the one that plays.
+  const drumBank = drumBankHasTriggers(patternBanks.drums808) || !drumBankHasTriggers(patternBanks.drums909)
+    ? { id: DEVL_CHUNK_IDS.TR808, patterns: patternBanks.drums808, track: tracks[TRAK_TRACK_INDEX.TR808] }
+    : { id: DEVL_CHUNK_IDS.TR909, patterns: patternBanks.drums909, track: tracks[TRAK_TRACK_INDEX.TR909] };
+  const selectedDrums = selectedPattern(devlChunks, ctx, drumBank.id, 0, drumBank.track, songMode);
+  const drums = drumBank.patterns[selectedDrums] ?? drumBank.patterns[0] ?? generateEmptyDrumPattern();
 
   const pcf = hasDevlCatalog
     ? parseDevlPcfSettings(ctx, devlChunks)
@@ -366,8 +434,8 @@ export function parseIffSongData(ctx: ParserBinaryContext, topChunks: IffChunk[]
       tempo: glob.tempo || 120,
       timeSignatureNum: 4,
       timeSignatureDen: 4,
-      // GLOB shuffle is 0–127 (64 = none); project.swing is song percent.
-      swing: rbsShuffleToSwingPercent(glob.shuffle),
+      // GLOB shuffle is 0–127 (0 = none); project.swing is song percent.
+      swing: songSwing(glob, patternBanks),
       patternLength: 16,
       createdAt: new Date(),
       sourceSoftware: 'ReBirth RB-338',

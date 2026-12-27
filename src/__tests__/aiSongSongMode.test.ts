@@ -265,8 +265,9 @@ describe('song-mode.json — patterns arranged into measures', () => {
         .find((t) => t.trackIndex === trackIndex)
         ?.events.filter((e) => e.eventKind === 'patternSelect')
         .map((e) => e.value);
-    // synthA: groove → drop → break → drop → groove.
-    expect(selects(TRAK_TRACK_INDEX.TB303_1)).toEqual([0, 1, 2, 1, 0]);
+    // synthA: silent → groove → drop → break → drop → groove → silent.
+    // Pattern 3 is the empty one: ReBirth has no "nothing" to select.
+    expect(selects(TRAK_TRACK_INDEX.TB303_1)).toEqual([3, 0, 1, 2, 1, 0, 3]);
     // kick (the drum machine's pattern select): intro → groove → drop → intro.
     expect(selects(TRAK_TRACK_INDEX.TR808)).toEqual([0, 1, 2, 0]);
   });

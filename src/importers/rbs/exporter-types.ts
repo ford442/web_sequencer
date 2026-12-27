@@ -8,7 +8,7 @@ export type RbsExportVersionTarget = '1.5' | '2.0';
 export type RbsExportMode = 'pattern' | 'song';
 
 export interface RbsExportOptions {
-  /** ReBirth file version string target. */
+  /** Both write the RBS 4.2 format; '1.5' leaves TB-303 #2 empty. */
   versionTarget: RbsExportVersionTarget;
   /** Pattern mode (GLOB playMode 0) or song mode (GLOB + TRKL/TRAK). */
   mode: RbsExportMode;
@@ -20,11 +20,11 @@ export interface RbsExportOptions {
   tb303BSource: TrackKey;
   /** Drum kit chunk to populate. */
   drumKit: '808' | '909' | 'auto';
-  /** Optional song name embedded in HEAD chunk. */
+  /** Optional song name, shown in ReBirth's title bar (USRI). */
   songName?: string;
   /** Include PCF chunk from rbsMetadata / pcfFilter. */
   includePcf: boolean;
-  /** Include second TB-303 device (false for v1.5 subset). */
+  /** Write notes to TB-303 #2 (false leaves it empty). */
   include303B: boolean;
 }
 

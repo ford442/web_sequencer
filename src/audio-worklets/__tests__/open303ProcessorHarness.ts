@@ -11,7 +11,7 @@ import {
   parseTb303DeviceChunk,
   TB303_CHUNK_PAYLOAD_SIZE,
   TB303_FLAG_ACCENT,
-  TB303_FLAG_NOTE,
+  TB303_FLAG_REST,
   TB303_FLAG_TRANSPOSE_UP,
   TB303_PATTERN_DATA_OFFSET,
 } from '../../importers/rbs/devlLayout';
@@ -155,14 +155,15 @@ export function openRoute(rate: number) {
 
 /** DEVL "303 " steps as `[pitch byte, flags]`: notes, plain and accented rests, a transposed rest. */
 export const REST_FIXTURE_STEPS: ReadonlyArray<readonly [number, number]> = [
-  [0, TB303_FLAG_NOTE], [7, 0], [3, TB303_FLAG_NOTE | TB303_FLAG_ACCENT], [10, TB303_FLAG_ACCENT],
-  [5, TB303_FLAG_TRANSPOSE_UP], [0, TB303_FLAG_NOTE], [2, 0], [9, TB303_FLAG_NOTE],
+  [0, 0], [7, TB303_FLAG_REST], [3, TB303_FLAG_ACCENT], [10, TB303_FLAG_REST | TB303_FLAG_ACCENT],
+  [5, TB303_FLAG_REST | TB303_FLAG_TRANSPOSE_UP], [0, 0], [2, TB303_FLAG_REST], [9, 0],
 ];
 
 /** One DEVL "303 " pattern of `steps`, imported through the real parser and converter (rests kept). */
 export function importDevlTb303Part(steps: ReadonlyArray<readonly [number, number]>): PartSequence {
   const payload = new Uint8Array(TB303_CHUNK_PAYLOAD_SIZE);
   const base = TB303_PATTERN_DATA_OFFSET;
+  payload[2] = 64; // TUNE centred
   payload[base + 1] = steps.length;
   steps.forEach(([pitch, flags], s) => {
     payload[base + 2 + s * 2] = pitch;

@@ -210,8 +210,8 @@ export const DEVL_TB303_PATTERN = {
   FLAG_SLIDE: 0x01,
   /** Step flag bit 1 — accent. */
   FLAG_ACCENT: 0x02,
-  /** Step flag bit 4 — note on (clear = rest). */
-  FLAG_NOTE: 0x10,
+  /** Step flag bit 4 — rest (clear = the step plays). */
+  FLAG_REST: 0x10,
 } as const;
 
 /**

@@ -86,7 +86,7 @@ export { RbsImporter, convertToHyphonSong } from './RbsImporter';
 export type { RbsImportResult, ImportReport, RbsImportError } from './importer-types';
 
 // Exporter
-export { RbsExporter, exportRbsFile, hyphonSongFromSavedData, shouldExportRbsSongMode } from './RbsExporter';
+export { RbsExporter, exportRbsFile, hyphonSongFromSavedData, shouldExportRbsSongMode, pickTb303BSource } from './RbsExporter';
 export { applyPcfFilterToEffect, applyTrackParamSlotToEngine, pcfFilterToPcfSettings } from './applyImportedEngineState';
 export type { TrackParamStorage } from './applyImportedEngineState';
 export { trakEventsFromAutomationLanes } from './trakExport';

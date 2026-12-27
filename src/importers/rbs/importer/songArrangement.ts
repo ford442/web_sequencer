@@ -2,7 +2,14 @@ import type { RawRbsData, HyphonSong, RbsSongData } from '../types';
 import { TICKS_PER_BAR, TRAK_TRACK_INDEX } from '../types';
 import { MAX_TRACK_PATTERN_SLOTS } from '../../../constants';
 import { deriveActiveTrackSlotsFromStructure } from '../../../utils/trackStorageUtils';
-import { isTrakParamAutomationEvent, isTrakPatternSelectEvent } from '../trakControllers';
+import {
+  isTrakParamAutomationEvent,
+  isTrakPatternSelectEvent,
+  MIXER_TRAK_CONTROLLER,
+  TB303_TRAK_CONTROLLER,
+} from '../trakControllers';
+import { drumBankHasTriggers } from '../deviceInference';
+import { tuneToSemitones } from '../rebirthFormat';
 import type { Bass2Params, Pattern } from '../../../types';
 import {
   convertTb303ToPartSequence,
@@ -35,6 +42,18 @@ export function findActivePatternAtTick(
   return activePattern;
 }
 
+/** True when a 303 track moves TUNE to a different transposition after the song starts. */
+function changesTune(track: RbsSongData['tracks'][number]): boolean {
+  if (track.trackIndex !== TRAK_TRACK_INDEX.TB303_1 && track.trackIndex !== TRAK_TRACK_INDEX.TB303_2) return false;
+  let opening = 0;
+  return track.events
+    .filter((ev) => ev.controllerId === TB303_TRAK_CONTROLLER.TUNE)
+    .some((ev) => {
+      if (ev.absoluteTicks === 0) opening = tuneToSemitones(ev.value);
+      return tuneToSemitones(ev.value) !== opening;
+    });
+}
+
 /** Build songArrangement data from parsed IFF song data. */
 export function buildSongArrangement(
   ctx: ImporterContext,
@@ -60,7 +79,7 @@ export function buildSongArrangement(
   for (let i = 0; i < numA; i++) {
     const pat = songData.patternBanks.tb303A[i];
     if (isExpansion) {
-      partASlots[i] = expandPattern16To32(ctx, pat.steps, false);
+      partASlots[i] = expandPattern16To32(ctx, pat.steps, false, pat.tune);
     } else {
       partASlots[i] = convertTb303ToPartSequence(ctx, pat, numSteps, false);
     }
@@ -70,22 +89,26 @@ export function buildSongArrangement(
   for (let i = 0; i < numB; i++) {
     const pat = songData.patternBanks.tb303B[i];
     if (isExpansion) {
-      partBSlots[i] = expandPattern16To32(ctx, pat.steps, false);
+      partBSlots[i] = expandPattern16To32(ctx, pat.steps, false, pat.tune);
     } else {
       partBSlots[i] = convertTb303ToPartSequence(ctx, pat, numSteps, false);
     }
     if (ctx.options.tb303BTarget === 'bass2') {
       if (isExpansion) {
-        bass2Slots[i] = expandPattern16To32(ctx, pat.steps, true);
+        bass2Slots[i] = expandPattern16To32(ctx, pat.steps, true, pat.tune);
       } else {
         bass2Slots[i] = convertTb303ToPartSequence(ctx, pat, numSteps, true);
       }
     }
   }
 
-  const drumBank = songData.patternBanks.drums808.length > 0
-    ? songData.patternBanks.drums808
-    : songData.patternBanks.drums909;
+  // Both drum machines are in every file; Hyphon has one kit, so take the one that plays.
+  const { drums808, drums909 } = songData.patternBanks;
+  const use909 = !drumBankHasTriggers(drums808) && drumBankHasTriggers(drums909);
+  if (drumBankHasTriggers(drums808) && drumBankHasTriggers(drums909)) {
+    warnings.push('The song plays both the TR-808 and the TR-909; only the TR-808 patterns are imported.');
+  }
+  const drumBank = use909 || drums808.length === 0 ? drums909 : drums808;
   const numDrums = Math.min(maxSlots, drumBank.length);
   for (let i = 0; i < numDrums; i++) {
     const dp = drumBank[i];
@@ -100,8 +123,8 @@ export function buildSongArrangement(
 
   const tb303_1Track = songData.tracks.find(t => t.trackIndex === TRAK_TRACK_INDEX.TB303_1);
   const tb303_2Track = songData.tracks.find(t => t.trackIndex === TRAK_TRACK_INDEX.TB303_2);
-  const drumsTrack = songData.tracks.find(t => t.trackIndex === TRAK_TRACK_INDEX.TR808)
-    || songData.tracks.find(t => t.trackIndex === TRAK_TRACK_INDEX.TR909);
+  const drumsTrackIndex = drumBank === drums909 ? TRAK_TRACK_INDEX.TR909 : TRAK_TRACK_INDEX.TR808;
+  const drumsTrack = songData.tracks.find(t => t.trackIndex === drumsTrackIndex);
 
   for (let bar = 0; bar < totalBars; bar++) {
     const barStart = bar * TICKS_PER_BAR;
@@ -122,7 +145,17 @@ export function buildSongArrangement(
     });
   }
 
-  const allTrakEvents = songData.tracks.flatMap((t) => t.events);
+  if (songData.tracks.some((t) => changesTune(t))) {
+    warnings.push('The song moves a 303 TUNE knob while playing; only its opening value is imported.');
+  }
+
+  // ReBirth's new song has the PCF on but routed nowhere: its knobs then mean nothing.
+  const pcfRouted = songData.tracks
+    .find((t) => t.trackIndex === TRAK_TRACK_INDEX.MIXER)
+    ?.events.some((ev) => ev.controllerId === MIXER_TRAK_CONTROLLER.PCF_DEVICE_ID && ev.value !== 0);
+  const allTrakEvents = songData.tracks
+    .flatMap((t) => t.events)
+    .filter((ev) => pcfRouted || raw.pcf.enabled || ev.trackIndex !== TRAK_TRACK_INDEX.PCF);
   const trakParamEvents = allTrakEvents.filter((ev) =>
     isTrakParamAutomationEvent(ev.trackIndex, ev.controllerId, ev.eventKind),
   );

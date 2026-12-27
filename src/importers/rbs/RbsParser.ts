@@ -19,6 +19,8 @@ import {
   parseIffChunks,
   parseIffSongData,
   parseIffHead,
+  isOldHyphonExport,
+  OLD_HYPHON_EXPORT_MESSAGE,
 } from './parser/iffParse';
 import {
   generateEmptyTb303PatternB,
@@ -108,6 +110,9 @@ export class RbsParser {
 
         const headChunk = iffChunks.find((c) => c.id === 'HEAD');
         if (headChunk) {
+          if (isOldHyphonExport(ctx, headChunk)) {
+            return { success: false, error: { type: 'INVALID_FORMAT', message: OLD_HYPHON_EXPORT_MESSAGE } };
+          }
           const iffVersion = parseIffHead(ctx, headChunk);
           const versionError = validateVersion(iffVersion);
           if (versionError) {

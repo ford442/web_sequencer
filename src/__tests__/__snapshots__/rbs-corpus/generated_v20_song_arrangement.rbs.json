@@ -9,10 +9,10 @@
   "hasSongData": true,
   "partAActiveSteps": 12,
   "playMode": 1,
-  "songLengthBars": 3,
+  "songLengthBars": 8,
   "tb303APatternCount": 32,
   "tempo": 128,
-  "trakEventCount": 4,
+  "trakEventCount": 12,
   "usedPatternCount": 3,
   "version": "2.0",
 }
