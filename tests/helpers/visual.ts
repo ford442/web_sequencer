@@ -36,6 +36,12 @@ export interface LayoutAudit {
   headerClipped: string[];
   /** Visible bottom-bar controls that extend past the window edge (unreachable: the bar does not scroll). */
   bottomBarClipped: string[];
+  /** Buttons of the engine warning banner that extend past the window edge (it does not scroll). */
+  bannerClipped: string[];
+  /** Pattern slots whose box a step key of the same row overlaps. */
+  slotsUnderSteps: string[];
+  /** Step keys drawn past the edge of the sequencer SVG, which clips them. */
+  stepsOutsideGrid: string[];
   /** The header and the scrolling main region must not overlap. */
   headerOverlapsMain: boolean;
   /** Visible, interactive controls under MIN_TOUCH_PX in either axis (only reported on a coarse pointer). */
@@ -77,6 +83,30 @@ export async function auditLayout(page: Page): Promise<LayoutAudit> {
       if (r.right > vw + 1 || r.left < -1) bottomBarClipped.push(`${label(el)} ${Math.round(r.left)}..${Math.round(r.right)}`);
     });
 
+    const bannerClipped: string[] = [];
+    document.querySelectorAll('[aria-label="Engine degradation warnings"] button').forEach((el) => {
+      const r = rectOf(el);
+      if (visible(el) && (r.right > vw + 1 || r.left < -1)) bannerClipped.push(`${label(el)} ${Math.round(r.left)}..${Math.round(r.right)}`);
+    });
+
+    // Painted boxes, not the wider invisible hit areas.
+    const slotsUnderSteps: string[] = [];
+    const stepsOutsideGrid: string[] = [];
+    document.querySelectorAll('#main-sequencer [role="row"]').forEach((row) => {
+      const bodies = [...row.querySelectorAll('.svg-step .step-body')];
+      if (bodies.length === 0) return;
+      const firstStep = Math.min(...bodies.map((el) => rectOf(el).left));
+      row.querySelectorAll('.track-slot').forEach((slot) => {
+        const box = slot.querySelector('rect');
+        if (box && rectOf(box).right > firstStep + 0.5) slotsUnderSteps.push(label(slot));
+      });
+      const svg = bodies[0].closest('svg');
+      const svgRight = svg ? rectOf(svg).right : Infinity;
+      bodies.forEach((el) => {
+        if (rectOf(el).right > svgRight + 1) stepsOutsideGrid.push(label(el.closest('.svg-step') ?? el));
+      });
+    });
+
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const small: string[] = [];
     if (coarse) {
@@ -101,6 +131,9 @@ export async function auditLayout(page: Page): Promise<LayoutAudit> {
       pageOverflowX: Math.max(0, document.documentElement.scrollWidth - vw),
       headerClipped,
       bottomBarClipped,
+      bannerClipped,
+      slotsUnderSteps,
+      stepsOutsideGrid,
       headerOverlapsMain: !!header && !!main && rectOf(header).bottom > rectOf(main).top + 1,
       smallTargets: small,
       minStepPx: Math.round(minStepPx),
@@ -126,10 +159,27 @@ export async function blurryCanvases(page: Page): Promise<string[]> {
 export async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   const closeToast = page.getByRole('button', { name: 'Close notification' });
+  // Dispatched, not clicked by position: a toast closes itself after 3 s, and a positional click that
+  // loses that race lands on (and focuses, or triggers) whatever is underneath.
   for (let i = 0; i < 6 && (await closeToast.count()) > 0; i++) {
-    await closeToast.first().click({ force: true }).catch(() => undefined);
+    await closeToast.first().dispatchEvent('click', undefined, { timeout: 1_000 }).catch(() => undefined);
   }
   await expect(closeToast).toHaveCount(0);
+}
+
+/**
+ * The rack mounts behind the boot overlay just after START is enabled, and takes its touch zoom and
+ * panel size a frame or two later: wait until a step key has kept one size for 300 ms.
+ */
+export async function gridSettled(page: Page): Promise<void> {
+  const step = page.locator('.svg-step').first();
+  await expect(step).toBeAttached({ timeout: 30_000 });
+  const width = () => step.evaluate((el) => el.getBoundingClientRect().width);
+  await expect(async () => {
+    const before = await width();
+    await page.waitForTimeout(300);
+    expect(await width()).toBe(before);
+  }).toPass({ timeout: 15_000 });
 }
 
 /** Cumulative layout shift observed since the page started (Chromium only; others return null). */

@@ -7,6 +7,7 @@ import {
     VIEWPORTS,
     auditLayout,
     blurryCanvases,
+    gridSettled,
     installClsObserver,
     readCls,
     settle,
@@ -182,6 +183,15 @@ const INTENTIONAL: Record<string, RegExp[]> = {
     ],
 };
 
+/**
+ * Worklets the app skips on WebKit by design (engineLifecycle.ts, masterLoudnessStage.ts), in every state.
+ * Exact subsystem and reason: any other fallback on WebKit, or one of these on another browser, still fails.
+ */
+const INTENTIONAL_WEBKIT: readonly RegExp[] = [
+    /\[EngineFallback\] (masterLoudness|sustain): requested "wasm-worklet" → JS fallback \(AudioWorklet addModule skipped on WebKit\)/,
+    /\[EngineFallback\] singingVoice: requested "wasm" → JS fallback \(rubberband AudioWorklet aborts Playwright WebKit \/ Safari\)/,
+];
+
 type Captured = { state: string; viewport: string; browser: string; intentional: string[]; layout: unknown };
 const captured: Captured[] = [];
 
@@ -242,13 +252,23 @@ async function expectSoundLayout(page: Page, vp: Viewport, label: string): Promi
     expect.soft(audit.headerClipped, `${label}: header controls clipped by the window edge`).toEqual([]);
     expect.soft(audit.bottomBarClipped, `${label}: bottom-bar controls clipped by the window edge`).toEqual([]);
     expect.soft(audit.headerOverlapsMain, `${label}: header overlaps the scrolling region`).toBe(false);
+    expect.soft(audit.bannerClipped, `${label}: warning-banner controls clipped by the window edge`).toEqual([]);
+    expect.soft(audit.slotsUnderSteps, `${label}: pattern slots covered by step keys`).toEqual([]);
+    expect.soft(audit.stepsOutsideGrid, `${label}: step keys outside the grid, where no scrolling reaches them`).toEqual([]);
     if (audit.coarse) expect.soft(audit.smallTargets, `${label}: touch targets under 32px`).toEqual([]);
     if (vp.width < 600) await expect.soft(page.getByTestId('phone-notice'), `${label}: phone notice`).toBeVisible();
     else await expect.soft(page.getByTestId('phone-notice'), `${label}: phone notice must not show on a tablet`).toHaveCount(0);
     return audit;
 }
 
-async function snapshot(page: Page, testInfo: import('@playwright/test').TestInfo, name: string): Promise<void> {
+async function snapshot(
+    page: Page,
+    testInfo: import('@playwright/test').TestInfo,
+    name: string,
+    opts: { keepToasts?: boolean } = {},
+): Promise<void> {
+    // An engine can report its fallback seconds after boot: a late toast must not cover the state under test.
+    if (!opts.keepToasts) await settle(page);
     const png = await page.screenshot({ animations: 'disabled', caret: 'hide' });
     await testInfo.attach(name, { body: png, contentType: 'image/png' });
     // Also keep a plain file per browser: scripts/visual-report.mjs builds the "State of the App" grid from these.
@@ -257,12 +277,17 @@ async function snapshot(page: Page, testInfo: import('@playwright/test').TestInf
     writeFileSync(join(dir, `${name}.png`), png);
     // WebKit baselines are not generated yet (it cannot launch on the machine that made the others).
     if (COMPARE_PIXELS && testInfo.project.name !== 'webkit') {
-        await expect(page).toHaveScreenshot(`${name}.png`, SCREENSHOT_OPTS);
+        // Soft: the test still fails, but goes on, so one run yields the actual image of every state.
+        await expect.soft(page).toHaveScreenshot(`${name}.png`, SCREENSHOT_OPTS);
     }
 }
 
 function assertNoUnexpected(guard: ReleaseGuard, state: string, testInfo: import('@playwright/test').TestInfo) {
-    const patterns = [...INTENTIONAL.always, ...(INTENTIONAL[state] ?? [])];
+    const patterns = [
+        ...INTENTIONAL.always,
+        ...(INTENTIONAL[state] ?? []),
+        ...(testInfo.project.name === 'webkit' ? INTENTIONAL_WEBKIT : []),
+    ];
     const fresh = guard.drain();
     const intentional = fresh.filter((f) => patterns.some((re) => re.test(f.detail)));
     const unexpected = fresh.filter((f) => !intentional.includes(f));
@@ -275,8 +300,7 @@ function assertNoUnexpected(guard: ReleaseGuard, state: string, testInfo: import
 }
 
 test.describe('viewport matrix', () => {
-    test.describe.configure({ mode: 'serial' });
-
+    // Not `serial`: every test boots its own context, and serial mode skipped all later sizes after one failure.
     for (const vp of VIEWPORTS) {
         test.describe(vp.name, () => {
             test(`boot overlay @ ${vp.name}`, async ({ browser }, testInfo) => {
@@ -284,6 +308,7 @@ test.describe('viewport matrix', () => {
                 try {
                     await openApp(page);
                     await expect(page.getByTestId('initialize-system')).toBeEnabled({ timeout: 180_000 });
+                    await gridSettled(page);
                     await settle(page);
                     // The boot card must be fully on screen, whatever the size.
                     const card = await page.getByTestId('initialize-system').boundingBox();
@@ -348,6 +373,7 @@ test.describe('designed states', () => {
                 await snapshot(page, testInfo, `state-wasm-fallback-boot-${vp.name}`);
                 await enterApp(page);
                 await expect(page.getByLabel('Engine degradation warnings')).toContainText(/hyphon-native|fallback/i);
+                await expectSoundLayout(page, vp, `wasm-fail main ${vp.name}`);
                 await snapshot(page, testInfo, `state-wasm-fallback-main-${vp.name}`);
                 assertNoUnexpected(guard, 'wasm-fallback', testInfo);
             } finally {
@@ -473,7 +499,7 @@ test.describe('designed states', () => {
                 // The person is told in words, in the toast and in the banner.
                 await expect(page.getByLabel('Engine degradation warnings')).toContainText(/wam2/i);
                 await expectSoundLayout(page, vp, `wam-missing ${vp.name}`);
-                await snapshot(page, testInfo, `state-wam-missing-${vp.name}`);
+                await snapshot(page, testInfo, `state-wam-missing-${vp.name}`, { keepToasts: true });
                 assertNoUnexpected(guard, 'main', testInfo);
             } finally {
                 await context.close();
