@@ -4,8 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './components/EngineHUD' // side-effect: register Engine HUD mount
 import App from './App'
-import { AppStateProvider } from './contexts/AppStateContext'
-import { CompactLayoutProvider } from './contexts/CompactLayoutContext'
+import { AppProviders } from './contexts/AppProviders'
 import { engineTelemetry, getActiveEngineFallbacks } from './utils/engineTelemetry'
 import { getHyphonNativeStatus, probeHyphonNative } from './engines/hyphonNativeProbe'
 import { automationStore } from './stores/automationStore'
@@ -203,10 +202,8 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).has(
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AppStateProvider>
-      <CompactLayoutProvider>
-        <App />
-      </CompactLayoutProvider>
-    </AppStateProvider>
+    <AppProviders>
+      <App />
+    </AppProviders>
   </StrictMode>,
 )

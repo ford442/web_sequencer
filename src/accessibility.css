@@ -458,6 +458,16 @@
 .hyphon-main-scroll {
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+  /* The fixed bottom bar lies over the foot of this scroller: focus and
+     scrollIntoView stop above it. */
+  scroll-padding-bottom: var(--hyphon-bottom-bar-h, 2.5rem);
+}
+
+/* The phone transport dock (MobileTransportDock, below `sm`) sits on the bar. */
+@media (max-width: 639px) {
+  .hyphon-main-scroll {
+    scroll-padding-bottom: calc(var(--hyphon-bottom-bar-h, 2.5rem) + 4.5rem);
+  }
 }
 
 .hyphon-sequencer-scroll {

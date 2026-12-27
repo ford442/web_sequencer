@@ -1,12 +1,12 @@
 import React, {
-    createContext, useContext, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+    useContext, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from 'react';
 import { useAppState } from '../hooks/useAppState';
 import { createAppStateStore, shallowEqual, type AppStateStore } from '../stores/appStateStore';
+import { AppStateStoreContext } from './appStateStoreContext';
 
 export type AppState = ReturnType<typeof useAppState>;
 
-const AppStateStoreContext = createContext<AppStateStore<AppState> | undefined>(undefined);
 
 /**
  * Owns the single `useAppState()` instance and publishes it to an external

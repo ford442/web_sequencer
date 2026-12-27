@@ -7,7 +7,7 @@
  * in it, so a panel that needs a context has to come wrapped in its provider.
  */
 import { createRoot, extend, type ReconcilerRoot } from '@react-three/fiber';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
     AmbientLight, BufferAttribute, BufferGeometry, CircleGeometry, Color, Fog, Group, Mesh, MeshBasicMaterial,
     MeshStandardMaterial, OrthographicCamera, PlaneGeometry, PointLight, Points, ShaderMaterial, SpotLight,
@@ -20,6 +20,23 @@ extend({
 });
 
 const CAMERA = { position: [0, 5, 18] as [number, number, number], fov: 50 };
+
+/** Errors in the scene's root stop there; this hands them to the DOM tree. */
+class SceneErrorForwarder extends Component<{ onError: (error: Error) => void; children: ReactNode }, { failed: boolean }> {
+    state = { failed: false };
+
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+
+    componentDidCatch(error: Error) {
+        this.props.onError(error);
+    }
+
+    render() {
+        return this.state.failed ? null : this.props.children;
+    }
+}
 
 export interface StudioCanvasProps {
     children: ReactNode;
@@ -35,6 +52,8 @@ export function StudioCanvas({ children, dpr, frameloop, shadows }: StudioCanvas
     const rootRef = useRef<ReconcilerRoot<HTMLCanvasElement> | null>(null);
     /** Null until the first layout, which is when the scene starts. */
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+    /** A failure in the scene, or no WebGL at all. Thrown below, for the boundary around this component. */
+    const [error, setError] = useState<Error | null>(null);
 
     useLayoutEffect(() => {
         const host = hostRef.current;
@@ -66,12 +85,16 @@ export function StudioCanvas({ children, dpr, frameloop, shadows }: StudioCanvas
             frameloop,
             shadows: shadows && 'percentage',
         }).then(() => {
-            if (!stale) root.render(children);
+            if (!stale) root.render(<SceneErrorForwarder onError={setError}>{children}</SceneErrorForwarder>);
+        }).catch((e: unknown) => {
+            if (!stale) setError(e instanceof Error ? e : new Error(String(e)));
         });
         return () => {
             stale = true;
         };
     }, [children, dpr, frameloop, shadows, size]);
+
+    if (error) throw error;
 
     return <div ref={hostRef} className="relative w-full h-full overflow-hidden" />;
 }

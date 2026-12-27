@@ -2,6 +2,7 @@
 import React, { useRef } from 'react';
 import { getNoteColor } from '../utils/noteColors';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { OverlayPortal } from './OverlayPortal';
 import {
     TRACK_PATTERN_SLOT_INDICES,
     MAX_TRACK_PATTERN_SLOT_INDEX,
@@ -52,75 +53,77 @@ export const PatternSelector: React.FC<PatternSelectorProps> = React.memo(({
     const focusIndex = currentPattern !== null ? currentPattern : 0;
 
     return (
-        <>
-            {/* Backdrop for click-outside */}
-            <div
-                className="fixed inset-0 z-40 bg-transparent"
-                onClick={onClose}
-                aria-hidden="true"
-            />
-
-            <div
-                ref={dialogRef}
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="pattern-selector-title"
-                tabIndex={-1}
-                className="fixed z-50 bg-gray-900 border border-gray-700 rounded shadow-xl p-2 outline-none max-h-[min(420px,80vh)] overflow-y-auto"
-                style={{
-                    left: Math.min(x, window.innerWidth - 220),
-                    top: Math.min(y, window.innerHeight - 420)
-                }}
-            >
-                <div className="flex justify-between items-center mb-2 px-1">
-                    <span id="pattern-selector-title" className="text-xs font-bold text-gray-400">SELECT PTN (1–{MAX_TRACK_PATTERN_SLOT_INDEX + 1})</span>
-                    <button type="button" onClick={onClose} aria-label="Close pattern selector" title="Close pattern selector" className="text-gray-500 hover:text-white text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-white rounded"><span aria-hidden="true">✕</span></button>
-                </div>
+        <OverlayPortal>
+            <>
+                {/* Backdrop for click-outside */}
+                <div
+                    className="fixed inset-0 z-popover bg-transparent"
+                    onClick={onClose}
+                    aria-hidden="true"
+                />
 
                 <div
-                    className="grid grid-cols-8 gap-1"
-                    role="radiogroup"
+                    ref={dialogRef}
+                    role="dialog"
+                    aria-modal="true"
                     aria-labelledby="pattern-selector-title"
+                    tabIndex={-1}
+                    className="fixed z-popover bg-gray-900 border border-gray-700 rounded shadow-xl p-2 outline-none max-h-[min(420px,80vh)] overflow-y-auto"
+                    style={{
+                        left: Math.min(x, window.innerWidth - 220),
+                        top: Math.min(y, window.innerHeight - 420)
+                    }}
                 >
-                    {TRACK_PATTERN_SLOT_INDICES.map(slot => {
-                        const color = getPatternColor(slot);
-                        const isSelected = currentPattern === slot;
+                    <div className="flex justify-between items-center mb-2 px-1">
+                        <span id="pattern-selector-title" className="text-xs font-bold text-gray-400">SELECT PTN (1–{MAX_TRACK_PATTERN_SLOT_INDEX + 1})</span>
+                        <button type="button" onClick={onClose} aria-label="Close pattern selector" title="Close pattern selector" className="text-gray-500 hover:text-white text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-white rounded"><span aria-hidden="true">✕</span></button>
+                    </div>
 
-                        return (
-                            <button type="button"
-                                key={slot}
-                                ref={(el) => { buttonRefs.current[slot] = el; }}
-                                onClick={() => onSelect(slot)}
-                                onKeyDown={(e) => handleKeyDown(e, slot)}
-                                tabIndex={slot === focusIndex ? 0 : -1}
-                                aria-label={`Pattern ${slot + 1}`}
-                                title={`Pattern ${slot + 1}`}
-                                role="radio"
-                                aria-checked={isSelected}
-                                className="w-8 h-7 rounded text-[10px] font-bold flex items-center justify-center transition-all hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ring-offset-gray-900"
-                                style={{
-                                    backgroundColor: isSelected ? '#fff' : color,
-                                    color: '#000',
-                                    opacity: 0.9,
-                                    border: isSelected ? `2px solid ${color}` : 'none',
-                                    boxShadow: isSelected ? '0 0 8px rgba(255,255,255,0.5)' : 'none'
-                                }}
-                            >
-                                {slot + 1}
-                            </button>
-                        );
-                    })}
+                    <div
+                        className="grid grid-cols-8 gap-1"
+                        role="radiogroup"
+                        aria-labelledby="pattern-selector-title"
+                    >
+                        {TRACK_PATTERN_SLOT_INDICES.map(slot => {
+                            const color = getPatternColor(slot);
+                            const isSelected = currentPattern === slot;
+
+                            return (
+                                <button type="button"
+                                    key={slot}
+                                    ref={(el) => { buttonRefs.current[slot] = el; }}
+                                    onClick={() => onSelect(slot)}
+                                    onKeyDown={(e) => handleKeyDown(e, slot)}
+                                    tabIndex={slot === focusIndex ? 0 : -1}
+                                    aria-label={`Pattern ${slot + 1}`}
+                                    title={`Pattern ${slot + 1}`}
+                                    role="radio"
+                                    aria-checked={isSelected}
+                                    className="w-8 h-7 rounded text-[10px] font-bold flex items-center justify-center transition-all hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ring-offset-gray-900"
+                                    style={{
+                                        backgroundColor: isSelected ? '#fff' : color,
+                                        color: '#000',
+                                        opacity: 0.9,
+                                        border: isSelected ? `2px solid ${color}` : 'none',
+                                        boxShadow: isSelected ? '0 0 8px rgba(255,255,255,0.5)' : 'none'
+                                    }}
+                                >
+                                    {slot + 1}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <button type="button"
+                        onClick={() => onSelect(null)}
+                        aria-label="Clear pattern from step"
+                        title="Clear pattern from step"
+                        className="w-full mt-2 py-1 bg-red-900/40 text-red-400 border border-red-900/60 rounded text-[10px] font-bold hover:bg-red-900/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                    >
+                        CLEAR
+                    </button>
                 </div>
-
-                <button type="button"
-                    onClick={() => onSelect(null)}
-                    aria-label="Clear pattern from step"
-                    title="Clear pattern from step"
-                    className="w-full mt-2 py-1 bg-red-900/40 text-red-400 border border-red-900/60 rounded text-[10px] font-bold hover:bg-red-900/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
-                >
-                    CLEAR
-                </button>
-            </div>
-        </>
+            </>
+        </OverlayPortal>
     );
 });

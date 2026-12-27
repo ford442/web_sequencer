@@ -1,4 +1,4 @@
-/** First-person camera: WASD, Space and Shift move it, the mouse turns it a little. */
+/** First-person camera: WASD move it, E and Shift raise and lower it, the mouse turns it a little. */
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { Vector3 } from 'three';
@@ -11,6 +11,13 @@ const MAX_FRAME_SECONDS = 0.1;
 const direction = new Vector3();
 const right = new Vector3();
 const lookTarget = new Vector3();
+
+/** Keys typed into a field, or meant for a shortcut, do not move the camera. */
+function isCameraKey(e: KeyboardEvent): boolean {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const target = e.target;
+    return !(target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select')));
+}
 
 export interface CameraRigProps {
     /** Turn with the mouse. Off for people who asked for less motion. */
@@ -28,6 +35,7 @@ export function CameraRig({ parallax }: CameraRigProps) {
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (!isCameraKey(e)) return;
             keys.current.add(e.code);
             invalidate();
         };
@@ -73,8 +81,8 @@ export function CameraRig({ parallax }: CameraRigProps) {
         if (keys.current.has('KeyA')) target.addScaledVector(right, -distance);
         if (keys.current.has('KeyD')) target.addScaledVector(right, distance);
 
-        // Vertical Movement (Space/Shift)
-        if (keys.current.has('Space')) target.y += distance;
+        // Vertical Movement (E/Shift). Not Space: that is play/stop.
+        if (keys.current.has('KeyE')) target.y += distance;
         if (keys.current.has('ShiftLeft')) target.y -= distance;
 
         // Clamp Position (Stay within the "studio")

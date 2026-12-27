@@ -26,6 +26,7 @@ import { PhoneNotice } from './components/PhoneNotice'
 import { RecoveredTakesGate } from './components/RecoveredTakesGate'
 import { A11yAnnouncer } from './components/A11yAnnouncer'
 import { PanelErrorBoundary } from './components/errors/PanelErrorBoundary'
+import { StudioExit } from './components/studio3d/StudioExit'
 import { IsolationNotice } from './components/errors/IsolationNotice'
 import { useCompactLayoutContext } from './contexts/compactLayoutStore'
 import { useSurfaceTexture } from './hooks/useSurfaceTexture'
@@ -83,17 +84,24 @@ export const App: React.FC = () => {
 
     if (is3DMode) {
         return (
-            <Suspense fallback={<div className="flex items-center justify-center h-screen w-screen bg-black text-cyan-400 font-orbitron text-xl tracking-widest animate-pulse">LOADING 3D STUDIO...</div>}>
+            <>
                 <AppEffects />
-                <CollabBridge mode={COLLAB_MODE} />
-                <Studio3D
-                    header={<TransportHeader />}
-                    sequencer={<SequencerNode />}
-                    keyboard={<KeyboardNode />}
-                    rack={<RackNode />}
-                    onExit={() => setIs3DMode(false)}
-                />
-            </Suspense>
+                <style>{SEQUENCER_STYLES}</style>
+                <Suspense fallback={null}><CollabBridge mode={COLLAB_MODE} /></Suspense>
+                <div className="relative w-full h-screen bg-black overflow-hidden">
+                    <PanelErrorBoundary panel="3d-studio">
+                        <Suspense fallback={<div className="flex items-center justify-center h-screen w-screen bg-black text-cyan-400 font-orbitron text-xl tracking-widest animate-pulse">LOADING 3D STUDIO...</div>}>
+                            <Studio3D
+                                header={<TransportHeader />}
+                                sequencer={<SequencerNode />}
+                                keyboard={<KeyboardNode />}
+                                rack={<RackNode />}
+                            />
+                        </Suspense>
+                    </PanelErrorBoundary>
+                    <StudioExit onExit={() => setIs3DMode(false)} />
+                </div>
+            </>
         )
     }
 

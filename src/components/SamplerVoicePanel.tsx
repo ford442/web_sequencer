@@ -421,6 +421,7 @@ export const SamplerVoicePanel: React.FC<SamplerVoicePanelProps> = React.memo(({
                                     isActive={isHarmonizeActive}
                                     onApply={onHarmonizerConfigChange || noop}
                                     colorHex={colorHex}
+                                    anchorRef={harmonizeTriggerRef}
                                 />
                             </div>
                         </div>
