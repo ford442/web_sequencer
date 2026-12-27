@@ -2,6 +2,12 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { App } from '../App';
+// App starts fetching these two chunks when it is imported (the chassis) or
+// mounted (the project runtime). Importing them here finishes that while the
+// file is collected, so no import is still in flight when the environment is
+// torn down ("Cannot load … after the environment was torn down", #1811).
+import '../collab/CollabBridge';
+import '../components/appParts/ChassisNode';
 import { AppStateProvider } from '../contexts/AppStateContext';
 import { CompactLayoutProvider } from '../contexts/CompactLayoutContext';
 

@@ -46,6 +46,16 @@ vi.mock('../hooks/usePyodideEngine', () => ({
     usePyodideEngine: () => ({ pyodide: null, isPyodideReady: true, pyodideStatus: 'ready' }),
 }));
 
+/**
+ * How long the mounted app may take to show the deck. Mounting the whole app in
+ * StrictMode on happy-dom is 6-10 s of CPU with this file alone on four cores
+ * (development JSX, DOM nodes, GC) and more than 30 s beside the rest of the
+ * unit tier, which is what failed on CI (#1811). The app was never stuck: it
+ * renders in slices and gets there. The assertions below are what this test
+ * checks; this only says how long to wait for the page.
+ */
+const MOUNT_WAIT_MS = 120_000;
+
 const NESTED_UPDATE = /Maximum update depth|Minified React error #185/;
 
 type ActGlobal = { IS_REACT_ACT_ENVIRONMENT?: boolean };
@@ -118,11 +128,11 @@ describe('TTS phrase editing with the Voice/TTS deck open', () => {
                 </AppStateProvider>
             </StrictMode>,
         );
-        await waitFor(() => expect(liveProject.isAttached()).toBe(true), { timeout: 30_000 });
+        await waitFor(() => expect(liveProject.isAttached()).toBe(true), { timeout: MOUNT_WAIT_MS });
 
-        const ttsKey = await screen.findByTestId('chassis-mode-tts', {}, { timeout: 30_000 });
+        const ttsKey = await screen.findByTestId('chassis-mode-tts', {}, { timeout: MOUNT_WAIT_MS });
         act(() => { fireEvent.click(ttsKey); });
-        const box = await screen.findByTestId('chassis-tts-phrase', {}, { timeout: 30_000 });
+        const box = await screen.findByTestId('chassis-tts-phrase', {}, { timeout: MOUNT_WAIT_MS });
 
         // Outside act(), as in the browser: one keystroke per task, with React
         // and the engine's prepareVocal settling on their own in between.
@@ -149,5 +159,5 @@ describe('TTS phrase editing with the Voice/TTS deck open', () => {
         expect(screen.getByTestId('chassis-tts-phrase')).toHaveValue(phrase);
         // The project doc holds the edit too.
         expect((liveProject.readField('ttsPhrases') as string[])[0]).toBe(phrase);
-    }, 120_000);
+    }, MOUNT_WAIT_MS + 120_000);
 });

@@ -10,6 +10,12 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+// App starts fetching these two chunks when it is imported (the chassis) or
+// mounted (the project runtime). Importing them here finishes that while the
+// file is collected, so no import is still in flight when the environment is
+// torn down ("Cannot load … after the environment was torn down", #1811).
+import '../collab/CollabBridge';
+import '../components/appParts/ChassisNode';
 import { AppProviders } from '../contexts/AppProviders';
 import { uiModalsStore } from '@/stores/uiModalsStore';
 
