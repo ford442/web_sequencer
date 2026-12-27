@@ -292,7 +292,7 @@ export const MainSequencer = memo(forwardRef<MainSequencerHandle, MainSequencerP
 
             {/* Alt+Click hint for sampler */}
             {onPhonemeUpdate && (
-                <div className="absolute top-3 left-1/2 -translate-x-1/2 text-[10px] text-cyan-500/60 font-mono pointer-events-none" style={{ position: 'sticky', left: '50%' }}>
+                <div className="sticky top-3 left-0 w-full text-center text-[10px] text-cyan-500/60 font-mono pointer-events-none">
                     Alt+Click sampler step for Phoneme Painter
                 </div>
             )}

@@ -21,12 +21,18 @@ interface NativeManifest {
 }
 // Audited boundary: the untyped .mjs modules are viewed through the shapes the script JSDoc/code defines.
 const { buildNativeManifest, validateNativeManifest } = manifestScript as unknown as {
-  buildNativeManifest: (opts: { repoRoot: string; profile: string }) => NativeManifest;
+  buildNativeManifest: (opts: {
+    repoRoot: string;
+    profile: string;
+    toolchains?: Record<string, string | null>;
+  }) => NativeManifest;
   validateNativeManifest: (manifest: unknown) => string[];
 };
 const { defaultRepoRoot } = worldsScript as unknown as { defaultRepoRoot: () => string };
 
 const REPO_ROOT = defaultRepoRoot();
+// Fixed versions: the unit tier has no compilers, and probing for one made rustup download it.
+const TOOLCHAINS = { emcc: null, rustc: null, asc: null, node: process.version };
 const schemaPath = join(REPO_ROOT, 'docs/schemas/native-artifacts.schema.json');
 
 const REQUIRED_WHEN_PRESENT = [
@@ -55,7 +61,7 @@ describe('native-artifacts manifest', () => {
   });
 
   it('builds a schema-valid manifest from whatever artifacts exist', () => {
-    const manifest = buildNativeManifest({ repoRoot: REPO_ROOT, profile: 'release' });
+    const manifest = buildNativeManifest({ repoRoot: REPO_ROOT, profile: 'release', toolchains: TOOLCHAINS });
     expect(validateNativeManifest(manifest)).toEqual([]);
     expect(manifest.schemaVersion).toBe(1);
     expect(manifest.exportContract.mapPath).toBe('public/hyphon_wasm_export_map.json');
@@ -74,7 +80,7 @@ describe('native-artifacts manifest', () => {
     const budget = JSON.parse(
       readFileSync(join(REPO_ROOT, 'emscripten/wasm_memory_budget.json'), 'utf8'),
     ) as { hyphonNative: { initialMemoryMb: number; stackSizeMb: number } };
-    const manifest = buildNativeManifest({ repoRoot: REPO_ROOT, profile: 'release' });
+    const manifest = buildNativeManifest({ repoRoot: REPO_ROOT, profile: 'release', toolchains: TOOLCHAINS });
     const native = manifest.artifacts.find((a) => a.id === 'hyphon_native.wasm');
     if (!native) return;
     expect(native.memory).toMatchObject({

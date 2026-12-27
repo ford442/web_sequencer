@@ -304,3 +304,25 @@ Both are in the budget PR, each with the measured bytes in the commit message an
 - Shader template literals ship without comments and indentation (`scripts/shader-strings.mjs`), starter packs write runs of empty steps as a count (`scripts/pack-json.mjs`), and Tailwind no longer emits `--tw-*-opacity` variables that nothing sets: 4,372,749 → 4,310,003 B.
 - Both generated validators drop the parts of their embedded schemas that nothing reads, and write plain type errors through a shorter helper (`scripts/ajvStandalone.ts`). Verdicts and errors were compared with the old ones on about 25,000 randomised tool inputs and 3,000 mutated packs: no difference. `agentHookChunkMaxBytes` is lowered with it.
 - STAGE and the video export are one new lazy chunk, `StageRoot`, with the new row `stageChunkMaxBytes`.
+
+## 2026-12-27 `main` red since #1803 (#1811)
+
+CI and Playwright E2E failed on every push from `879ecc1` to `699354c`. Causes, and whether the test or the product was wrong:
+
+| Failure | Cause | Wrong side | Fix |
+|---|---|---|---|
+| `nativeArtifactsManifest.test.ts` timeout | `buildNativeManifest` ran `rustc --version` inside `rust-audio/`; with the pinned toolchain missing, rustup downloaded it (12 s here) | test and script | the test passes fixed tool versions; the probe sets `RUSTUP_AUTO_INSTALL=0` |
+| 444 `ECONNREFUSED :3000` lines per unit run | the fetch guard let page-relative `.wasm` URLs through to happy-dom's `http://localhost:3000` | test setup | refused before a socket is opened |
+| `EnvironmentTeardownError` (`VoiceDesignerSurface`) | `App` starts importing the chassis chunk when it is imported; a short test ended first | tests | the six full-app tests import the chassis and project-runtime chunks at collection |
+| `ttsPhraseUpdateDepth.test.tsx` | mounting the whole app is 6–10 s of CPU alone, over the 30 s wait beside the rest of the tier; nothing was stuck | test | one stated mount wait |
+| `visual-showcase` × 33 | baselines from 30 Nov showed the dark rack; the white chassis is the default | baselines | the 34 images CI rendered on `699354c` (identical on both attempts), reviewed, are the baselines |
+| hint under a chassis screw | found in that review: "Alt+Click sampler step…" sat under the top-left screw on a tablet and off-screen on a desktop | product | centred (`MainSequencer.tsx`) |
+| WebKit "playing" console finding | the clock's main-thread fallback on WebKit is by design, like the two already listed | test | added to `INTENTIONAL_WEBKIT` |
+| `ai-song-render` centroid 2.57 | the control assumed the notes alone hold the centroid still; since #1772 they do not (424 / 338 / 870 Hz) | test premise | the lane's lift is compared bar by bar against the render without it |
+
+Still red, not changed here:
+- `collab-webrtc.spec.ts:215` (two peers ≤ 10 ms apart at the first step): 4 of the last 5 full runs. Passes on an idle machine. With two busy loops beside it the audio clock itself runs slow (step intervals up to 2× nominal) and the peers measure 11–23 ms apart, so the runner's audio, not the room code, sets the result. Needs a decision: a runner with real-time audio, or a transport that corrects steady drift (#1801).
+- `collab-undo.spec.ts:45` on WebKit, intermittent, three shapes in three runs: the eight paints split into two steps (presses more than the 500 ms capture window apart); the knob not undone after two Ctrl+Z; the paint not undone after two Ctrl+Z, where the first press took 4.5 s. Not reproduced: no WebKit on the machine this was done on.
+- "Lint (strict ratchet, informational)" fails by design (`continue-on-error`) until the gradual rules are on everywhere.
+
+Baselines are refreshed from the `visual-report` artifact the E2E workflow now uploads on every run, after review; a developer's machine has other fonts (5–40 % of pixels differ).

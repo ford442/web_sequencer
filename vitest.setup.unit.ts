@@ -44,6 +44,12 @@ async function guardedFetchImpl(
   if (!originalFetch) {
     throw new Error(`[test:unit] fetch allowed for ${url} but no underlying fetch implementation`);
   }
+  // A page-relative .wasm URL resolves against happy-dom's http://localhost:3000,
+  // where nothing listens. Fail it here as the refused connection would, without
+  // opening a socket: the unit tier makes no network attempts (#1811).
+  if (/^https?:/i.test(new URL(url, globalThis.location?.href ?? 'http://localhost/').href)) {
+    throw new TypeError(`[test:unit] no server in the unit tier: ${url}`);
+  }
   return originalFetch(input, init);
 }
 

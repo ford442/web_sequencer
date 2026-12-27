@@ -29,7 +29,14 @@ function exists(p) {
 
 function toolVersion(repoRoot, cmd, args) {
   try {
-    const r = spawnSync(cmd, args, { cwd: repoRoot, encoding: 'utf8' });
+    // RUSTUP_AUTO_INSTALL=0: asking for a version must never download a compiler.
+    // In rust-audio/ a bare `rustc --version` made rustup fetch the pinned
+    // toolchain when it was missing, which took the unit tier past its timeout (#1811).
+    const r = spawnSync(cmd, args, {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: { ...process.env, RUSTUP_AUTO_INSTALL: '0' },
+    });
     if (r.status !== 0) return null;
     const line = (r.stdout || r.stderr || '').trim().split('\n')[0];
     return line || null;
@@ -161,7 +168,24 @@ function linkFlagsFor(world, rel, budget) {
   return ['ALLOW_MEMORY_GROWTH=0'];
 }
 
-export function buildNativeManifest({ repoRoot = defaultRepoRoot(), profile = 'release' } = {}) {
+function probeToolchains(repoRoot, pkg) {
+  return {
+    emcc: toolVersion(repoRoot, 'emcc', ['-dumpversion']) ??
+      toolVersion(repoRoot, 'emcc', ['--version']) ??
+      pinnedEmccVersion(repoRoot),
+    // Asked inside the crate: rust-audio/rust-toolchain.toml picks the compiler there.
+    rustc: toolVersion(path.join(repoRoot, 'rust-audio'), 'rustc', ['--version']),
+    asc: pkg.devDependencies?.assemblyscript ?? null,
+    node: process.version,
+  };
+}
+
+/**
+ * @param {{ repoRoot?: string, profile?: string, toolchains?: Record<string, string | null> }} [opts]
+ *   `toolchains` replaces the probed versions, so a caller that only wants the
+ *   artifact list (the unit tests) starts no compiler.
+ */
+export function buildNativeManifest({ repoRoot = defaultRepoRoot(), profile = 'release', toolchains } = {}) {
   const worlds = defineWorlds(repoRoot);
   const budget = loadMemoryBudget(repoRoot);
   const artifacts = [];
@@ -195,15 +219,7 @@ export function buildNativeManifest({ repoRoot = defaultRepoRoot(), profile = 'r
     schemaVersion: SCHEMA_VERSION,
     generatedAt: new Date().toISOString(),
     profile,
-    toolchains: {
-      emcc: toolVersion(repoRoot, 'emcc', ['-dumpversion']) ??
-        toolVersion(repoRoot, 'emcc', ['--version']) ??
-        pinnedEmccVersion(repoRoot),
-      // Asked inside the crate: rust-audio/rust-toolchain.toml picks the compiler there.
-      rustc: toolVersion(path.join(repoRoot, 'rust-audio'), 'rustc', ['--version']),
-      asc: pkg.devDependencies?.assemblyscript ?? null,
-      node: process.version,
-    },
+    toolchains: toolchains ?? probeToolchains(repoRoot, pkg),
     sources: {
       gitHead: gitRev(repoRoot, '.'),
     },

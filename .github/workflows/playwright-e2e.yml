@@ -83,6 +83,19 @@ jobs:
       - name: Run Playwright tests
         run: pnpm exec playwright test --workers=1 --reporter=github
 
+      # What every state looked like on this commit, on the runner that compares
+      # pixels (tests/visual-showcase.spec.ts writes it on every run). The visual
+      # baselines in tests/__screenshots__/ are taken from here after review, not
+      # rendered on a developer's machine, where the fonts differ (#1811).
+      - name: Upload rendered states
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report
+          path: visual-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
       # Traces are retain-on-failure (playwright.config.ts). Without this,
       # a red run leaves only the truncated GitHub-reporter log to debug from.
       - name: Upload Playwright report

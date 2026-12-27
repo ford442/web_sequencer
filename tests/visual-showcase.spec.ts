@@ -190,6 +190,8 @@ const INTENTIONAL: Record<string, RegExp[]> = {
 const INTENTIONAL_WEBKIT: readonly RegExp[] = [
     /\[EngineFallback\] (masterLoudness|sustain): requested "wasm-worklet" → JS fallback \(AudioWorklet addModule skipped on WebKit\)/,
     /\[EngineFallback\] singingVoice: requested "wasm" → JS fallback \(rubberband AudioWorklet aborts Playwright WebKit \/ Safari\)/,
+    // Reported when playback starts (InternalClockAdapter): WebKit runs the clock on the main thread by design.
+    /\[EngineFallback\] clock: requested "wasm-worklet" → JS fallback \(clock-processor AudioWorklet skipped on WebKit; using main-thread timer\)/,
 ];
 
 type Captured = { state: string; viewport: string; browser: string; intentional: string[]; layout: unknown };

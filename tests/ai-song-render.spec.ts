@@ -65,11 +65,22 @@ test.describe('ai-song:render — agent render hook', () => {
         expect(bar2).toBeGreaterThan(bar1 * 1.3);
         expect(bar2).toBeGreaterThan(bar3 * 1.1);
 
-        // Without the lane the same notes hold still: the movement is the lane's.
+        // The movement is the lane's: against the same notes rendered without it,
+        // the lane lifts bar 2 by more than it lifts the bars either side.
+        //
+        // The notes alone do not hold still, and are not meant to: since the
+        // offline 303 follows its envelope like the live voice (#1772) the
+        // per-bar centroid moves with which notes are accented and where one
+        // starts from silence (424 / 338 / 870 Hz here, #1800). So the control
+        // is taken bar by bar, not as "the flat render is flat".
         const flat = JSON.stringify({ ...editable('full'), automation: [] });
         const still = (await renderAISongInPage(page, flat, { ...ALL, formats: ['wav'], stems: true })).report;
-        const centroids = still.metrics!.stems.partA.bars.map((b) => b.centroidHz!);
-        expect(Math.max(...centroids) / Math.min(...centroids)).toBeLessThan(1.3);
+        expect(still.exitCode).toBe(EXIT.ok);
+        expect(still.render!.report.automation.applied).not.toContain('synthA.filterCutoff');
+        const [flat1, flat2, flat3] = still.metrics!.stems.partA.bars.map((b) => b.centroidHz!);
+        const [lift1, lift2, lift3] = [bar1 / flat1, bar2 / flat2, bar3 / flat3];
+        expect(lift2).toBeGreaterThan(lift1 * 1.3);
+        expect(lift2).toBeGreaterThan(lift3 * 1.1);
     });
 
     test('rave-303-sketch.json --compare-live → a timbre report per 303 stem, live and export side by side', async () => {
