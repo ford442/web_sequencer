@@ -1,14 +1,18 @@
 /** SYNTH A, SYNTH B and BASS 2 for one step: note FX or the step's own note, slides, rests, WAM takeover. */
 
-import type { Bass2Params, Note, SynthParams } from '../../types';
+import type { Bass2Params, Note, PartSequence, SynthParams } from '../../types';
 import { getWamHost } from '../../audio/wam';
 import { MACRO_AUTOMATION_PARAMS, MACRO_AUTOMATION_TARGETS, macroControlValue } from '../../engines/MacroParams';
 import { applyInversion } from '../../sequencer/chordInversion';
 import { groupSimultaneous } from '../../sequencer/noteFx/chain';
 import { trackMuteSoloStore } from '../../stores/trackMuteSoloStore';
+import { midiDestination } from '../../midi/noteOut';
 import { midiToNote, tunedNoteToFrequency } from '../../utils/musicTheory';
 import { sendRestStep, type SynthNoteParams } from '../audioEngine/audioPlayback';
+import { playMidiNote } from './midiSink';
 import { automationValue, fxBucket, fxTime, stepNotes, type StepContext } from './stepContext';
+
+type MidiPeek = { seq: PartSequence; tStep: number } | undefined;
 
 export function triggerSynths(ctx: StepContext): void {
     const { audioEngine, pattern, time, stepTime, trackStep, currentScale } = ctx;
@@ -61,6 +65,27 @@ export function triggerSynths(ctx: StepContext): void {
         return noteParams;
     };
 
+    // The same note for external gear (#1798). True when the track is MIDI only.
+    const sendMidi = (
+        track: 'partA' | 'partB' | 'bass2',
+        notes: string | string[],
+        at: number,
+        lengthSteps: number | undefined,
+        noteParams: SynthNoteParams,
+        slide: boolean | undefined,
+        peek: MidiPeek,
+    ): boolean => {
+        const destination = midiDestination(track);
+        if (destination === 'internal') return false;
+        playMidiNote(ctx, {
+            track, voice: track, notes, at, lengthSteps, slide, peek,
+            velocity: noteParams.velocity ?? 0.8,
+            microtiming: noteParams.microtiming,
+            retrigger: noteParams.retrigger,
+        });
+        return destination === 'midi';
+    };
+
     const playSynthNotes = (
         trackKey: 'partA' | 'partB',
         params: SynthParams,
@@ -70,7 +95,10 @@ export function triggerSynths(ctx: StepContext): void {
         velocity: number,
         slideFrom: number | undefined,
         noteParams: SynthNoteParams,
+        slide: boolean | undefined,
+        peek: MidiPeek,
     ) => {
+        if (sendMidi(trackKey, notes, at, lengthSteps, noteParams, slide, peek)) return;
         const wamHost = getWamHost();
         if (wamHost?.takesOverTrack(trackKey)) {
             wamHost.scheduleTrackNotes(trackKey, notes, at, (lengthSteps ?? 1) * stepTime, velocity);
@@ -86,7 +114,8 @@ export function triggerSynths(ctx: StepContext): void {
 
         const fx = fxBucket(ctx, trackKey, trackKey, seq, tStep, 0);
         if (fx) {
-            for (const group of groupSimultaneous(fx)) {
+            const groups = groupSimultaneous(fx);
+            for (const group of groups) {
                 const head = group[0];
                 const source = seq.steps[head.sourceStep];
                 if (!source) continue;
@@ -94,14 +123,15 @@ export function triggerSynths(ctx: StepContext): void {
                 const noteParams = buildSynthNoteParams(trackKey, source, head.sourceStep, false);
                 noteParams.velocity = head.velocity;
                 const slideFrom = head.slide && ctx.lastFreq[trackKey] > 0 ? ctx.lastFreq[trackKey] : undefined;
-                playSynthNotes(trackKey, params, notes, fxTime(ctx, head, tStep), head.length, head.velocity, slideFrom, noteParams);
+                const peek = group === groups[groups.length - 1] ? { seq, tStep } : undefined;
+                playSynthNotes(trackKey, params, notes, fxTime(ctx, head, tStep), head.length, head.velocity, slideFrom, noteParams, head.slide, peek);
                 ctx.lastFreq[trackKey] = tunedNoteToFrequency(midiToNote(head.pitch), currentScale) ?? 0;
             }
             return;
         }
 
         const stepData = seq.steps[tStep];
-        if (!stepData) return void (seq.rests && sendRestStep(audioEngine, trackKey, seq, tStep, time, stepTime, getWamHost(), () => params, (n) => buildSynthNoteParams(trackKey, n, tStep, false)));
+        if (!stepData) return void (seq.rests && midiDestination(trackKey) !== 'midi' && sendRestStep(audioEngine, trackKey, seq, tStep, time, stepTime, getWamHost(), () => params, (n) => buildSynthNoteParams(trackKey, n, tStep, false)));
 
         if (stepData.probability !== undefined && Math.random() > stepData.probability) return;
 
@@ -114,7 +144,7 @@ export function triggerSynths(ctx: StepContext): void {
             : undefined;
 
         const noteParams = buildSynthNoteParams(trackKey, stepData, tStep, true);
-        playSynthNotes(trackKey, params, notes, time, stepData.length, stepData.velocity ?? 1, slideFrom, noteParams);
+        playSynthNotes(trackKey, params, notes, time, stepData.length, stepData.velocity ?? 1, slideFrom, noteParams, stepData.slide, { seq, tStep });
 
         // Update last frequency for future slides (0 = no slide source)
         ctx.lastFreq[trackKey] = tunedNoteToFrequency(stepData.note, currentScale) ?? 0;
@@ -156,7 +186,9 @@ export function triggerSynths(ctx: StepContext): void {
     const applyBass2Params = () =>
         (audioEngine.open303Engine as { applyBass2Params?: (p: Bass2Params) => void } | null | undefined)?.applyBass2Params?.(ctx.bass2);
 
-    const playBass2Notes = (notes: string | string[], at: number, lengthSteps: number | undefined, velocity: number, noteParams: SynthNoteParams) => {
+    const playBass2Notes = (notes: string | string[], at: number, lengthSteps: number | undefined, velocity: number, noteParams: SynthNoteParams, slide: boolean | undefined, peek: MidiPeek) => {
+        // The built-in BASS 2 voice takes no slide or per-step velocity on a plain step; external gear gets both.
+        if (sendMidi('bass2', notes, at, lengthSteps, { ...noteParams, velocity }, slide, peek)) return;
         const wamBass = getWamHost();
         if (wamBass?.takesOverTrack('bass2')) {
             wamBass.scheduleTrackNotes('bass2', notes, at, (lengthSteps ?? 1) * stepTime, velocity);
@@ -174,7 +206,8 @@ export function triggerSynths(ctx: StepContext): void {
         const fx = fxBucket(ctx, 'bass2', 'bass2', pattern.bass2, tStep, 0);
         if (fx) {
             if (fx.length > 0) applyBass2Params();
-            for (const group of groupSimultaneous(fx)) {
+            const groups = groupSimultaneous(fx);
+            for (const group of groups) {
                 const head = group[0];
                 const source = pattern.bass2.steps[head.sourceStep];
                 if (!source) continue;
@@ -182,13 +215,14 @@ export function triggerSynths(ctx: StepContext): void {
                 // FX events carry their own velocity (ratchet decay, humanize).
                 const noteParams = bass2NoteParamsFor(source);
                 noteParams.velocity = head.velocity;
-                playBass2Notes(notes, fxTime(ctx, head, tStep), head.length, head.velocity, noteParams);
+                const peek = group === groups[groups.length - 1] ? { seq: pattern.bass2, tStep } : undefined;
+                playBass2Notes(notes, fxTime(ctx, head, tStep), head.length, head.velocity, noteParams, head.slide, peek);
             }
             return;
         }
 
         const stepData = pattern.bass2.steps[tStep];
-        if (!stepData) return void (pattern.bass2.rests && sendRestStep(audioEngine, 'bass2', pattern.bass2, tStep, time, stepTime, getWamHost(), (len) => (applyBass2Params(), bass2SynthParams(len)), bass2NoteParamsFor));
+        if (!stepData) return void (pattern.bass2.rests && midiDestination('bass2') !== 'midi' && sendRestStep(audioEngine, 'bass2', pattern.bass2, tStep, time, stepTime, getWamHost(), (len) => (applyBass2Params(), bass2SynthParams(len)), bass2NoteParamsFor));
         if (stepData.probability !== undefined && Math.random() > stepData.probability) return;
 
         const rawNotes = stepNotes(stepData);
@@ -197,7 +231,7 @@ export function triggerSynths(ctx: StepContext): void {
 
         applyBass2Params();
 
-        playBass2Notes(notes, time, stepData.length, stepData.velocity ?? 1, bass2NoteParamsFor(stepData));
+        playBass2Notes(notes, time, stepData.length, stepData.velocity ?? 1, bass2NoteParamsFor(stepData), stepData.slide, { seq: pattern.bass2, tStep });
     };
 
     triggerSynth('partA', ctx.synthA);

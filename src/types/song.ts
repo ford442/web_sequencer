@@ -250,6 +250,11 @@ export interface SavedSongData {
   };
   /** Preserved TRAK events for .rbs re-export. */
   rbsTrakEvents?: ResolvedTrakEvent[];
+  /**
+   * MIDI note output hint (#1798): channel and drum note per track. Routing
+   * itself is machine-local; the local settings override this.
+   */
+  midiOutHints?: import('../midi/noteOut/routing').SongMidiOutHints;
   /** Per-song MIDI CC / note → control mappings */
   midiMappings?: import('./midi').MidiBinding[];
   /** WAM2 plugin slots (identity, version, param/plugin state). */

@@ -3,6 +3,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import { midiPortManager } from '../midi/MidiPortManager';
 import { midiMapStore, useMidiMapStore } from '../stores/midiMapStore';
 import { formatMidiBindingLabel, parseMidiControlId } from '../types/midi';
+import { MidiOutSection } from './midi/MidiOutSection';
 
 interface MidiMapPanelProps {
   onClose: () => void;
@@ -17,7 +18,7 @@ export const MidiMapPanel = memo(function MidiMapPanel({ onClose }: MidiMapPanel
       <div className="absolute inset-0 z-0" onClick={onClose} aria-hidden="true" />
       <div
         ref={modalRef}
-        className="w-full max-w-lg z-10 bg-[#0f1215] border border-purple-900/50 rounded-xl shadow-[0_0_50px_rgba(168,85,247,0.2)] overflow-hidden flex flex-col max-h-[70vh]"
+        className="w-full max-w-2xl z-10 bg-[#0f1215] border border-purple-900/50 rounded-xl shadow-[0_0_50px_rgba(168,85,247,0.2)] overflow-hidden flex flex-col max-h-[80vh]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="midi-map-title"
@@ -153,6 +154,8 @@ export const MidiMapPanel = memo(function MidiMapPanel({ onClose }: MidiMapPanel
               CLEAR ALL MAPPINGS
             </button>
           )}
+
+          <MidiOutSection />
         </div>
       </div>
     </div>

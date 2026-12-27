@@ -86,6 +86,14 @@ class MidiPortManagerImpl {
     }));
   }
 
+  /** Outputs that can be sent to now (an unplugged port may stay listed). */
+  getConnectedOutputs(): MidiPortInfo[] {
+    if (!this.access) return [];
+    return Array.from(this.access.outputs.values())
+      .filter((p) => p.state !== 'disconnected')
+      .map((p) => ({ id: p.id, name: p.name || p.id || 'MIDI Output' }));
+  }
+
   selectInput(id: string | null): void {
     this.selectedInputId = id;
   }
@@ -104,7 +112,16 @@ class MidiPortManagerImpl {
 
   /** Send bytes to the selected output (immediate if no timestamp). */
   send(data: number[] | Uint8Array, domTimestamp?: number): boolean {
-    const output = this.resolveOutput(this.selectedOutputId);
+    return this.write(this.resolveOutput(this.selectedOutputId), data, domTimestamp);
+  }
+
+  /** Send bytes to one output, leaving the selected (clock) output alone; no fallback to another port. */
+  sendTo(portId: string, data: number[] | Uint8Array, domTimestamp?: number): boolean {
+    const output = this.access?.outputs.get(portId);
+    return this.write(output && output.state !== 'disconnected' ? output : null, data, domTimestamp);
+  }
+
+  private write(output: MIDIOutput | null, data: number[] | Uint8Array, domTimestamp?: number): boolean {
     if (!output) return false;
     try {
       if (domTimestamp != null && Number.isFinite(domTimestamp)) {

@@ -1,9 +1,11 @@
 /** Every sampler bank for one step: note FX or the step's own note, lock-to-sequencer, slides. */
 
 import type { SamplerBankParams } from '../../types';
+import { midiDestination } from '../../midi/noteOut';
 import { groupSimultaneous } from '../../sequencer/noteFx/chain';
 import { trackMuteSoloStore } from '../../stores/trackMuteSoloStore';
 import { midiToNote, noteToMidi } from '../../utils/musicTheory';
+import { playMidiNote } from './midiSink';
 import { automationValue, fxBucket, fxTime, stepNotes, type StepContext } from './stepContext';
 
 const _bankParamsScratch: Partial<SamplerBankParams> = {};
@@ -15,6 +17,9 @@ export function triggerSampler(ctx: StepContext): void {
     // ⚡ Bolt Optimization: Replacing forEach with for loop to prevent closure allocations on hot path
     const samplerAudible = trackMuteSoloStore.isAudible('sampler');
     const samplerStep = trackStep('sampler');
+    const destination = midiDestination('sampler');
+    const toMidi = destination !== 'internal';
+    const toEngine = destination !== 'midi';
     const buildBankParams = (bankIdx: number, pan: number | undefined) => {
         const voiceParams = ctx.samplerVoiceParams;
         const baseSampler = ctx.sampler[bankIdx];
@@ -45,22 +50,32 @@ export function triggerSampler(ctx: StepContext): void {
         // Note FX: one chain for the sampler track, salted per bank.
         const fx = fxBucket(ctx, 'sampler', `sampler:${bankIdx}`, seq, samplerStep, bankIdx);
         if (fx) {
-            for (const group of groupSimultaneous(fx)) {
+            const groups = groupSimultaneous(fx);
+            for (const group of groups) {
                 const head = group[0];
                 const source = seq.steps[head.sourceStep];
                 if (!source) continue;
                 const notes = group.length === 1 ? midiToNote(head.pitch) : group.map((e) => midiToNote(e.pitch));
                 const slideFromMidi = head.slide ? ctx.lastSamplerMidi[bankIdx] : undefined;
                 const slideFromFormant = (head.slide || source.slideFormant) ? ctx.lastSamplerFormant[bankIdx] : undefined;
-                audioEngine.playSampler(
-                    buildBankParams(bankIdx, source.pan),
-                    notes,
-                    fxTime(ctx, head, samplerStep),
-                    head.length,
-                    stepTime,
-                    { ...source, velocity: head.velocity, microtiming: undefined, retrigger: undefined, slideFromMidi, slideFromFormant },
-                    currentScale,
-                );
+                if (toMidi) {
+                    playMidiNote(ctx, {
+                        track: 'sampler', voice: `sampler:${bankIdx}`, notes, at: fxTime(ctx, head, samplerStep),
+                        lengthSteps: head.length, velocity: head.velocity, slide: head.slide,
+                        peek: group === groups[groups.length - 1] ? { seq, tStep: samplerStep } : undefined,
+                    });
+                }
+                if (toEngine) {
+                    audioEngine.playSampler(
+                        buildBankParams(bankIdx, source.pan),
+                        notes,
+                        fxTime(ctx, head, samplerStep),
+                        head.length,
+                        stepTime,
+                        { ...source, velocity: head.velocity, microtiming: undefined, retrigger: undefined, slideFromMidi, slideFromFormant },
+                        currentScale,
+                    );
+                }
                 ctx.lastSamplerMidi[bankIdx] = head.pitch;
                 ctx.lastSamplerFormant[bankIdx] = source.formantShift !== undefined ? source.formantShift : (ctx.samplerVoiceParams.formantShift || 0);
             }
@@ -102,8 +117,18 @@ export function triggerSampler(ctx: StepContext): void {
             }
         }
 
-        const bankParams = buildBankParams(bankIdx, stepData.pan);
-        audioEngine.playSampler(bankParams, finalNotes, time, stepData.length, stepTime, { ...stepData, slideFromMidi, slideFromFormant }, currentScale);
+        if (toMidi) {
+            playMidiNote(ctx, {
+                track: 'sampler', voice: `sampler:${bankIdx}`, notes: finalNotes, at: time,
+                lengthSteps: stepData.length, velocity: stepData.velocity ?? 1,
+                microtiming: stepData.microtiming, retrigger: stepData.retrigger,
+                slide: stepData.slide, peek: { seq, tStep: samplerStep },
+            });
+        }
+        if (toEngine) {
+            const bankParams = buildBankParams(bankIdx, stepData.pan);
+            audioEngine.playSampler(bankParams, finalNotes, time, stepData.length, stepTime, { ...stepData, slideFromMidi, slideFromFormant }, currentScale);
+        }
 
         const samplerMidi = noteToMidi(stepData.note);
         if (samplerMidi !== null) ctx.lastSamplerMidi[bankIdx] = samplerMidi;

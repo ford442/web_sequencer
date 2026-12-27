@@ -18,6 +18,7 @@ import { applySongToBoundStores } from '@/collab/appBindings';
 import { automationStore } from '@/stores/automationStore';
 import { instrumentStore } from '@/stores/instrumentStore';
 import { midiMapStore } from '@/stores/midiMapStore';
+import { midiOutStore } from '@/stores/midiOutStore';
 import { patternStore } from '@/stores/patternStore';
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { transportMixStore } from '@/stores/transportMixStore';
@@ -66,6 +67,7 @@ export async function loadSongData(song: SavedSongData, targets: LoadTargets): P
         if (song.backgroundImage !== undefined) transportMixStore.setBackgroundImage(song.backgroundImage);
     });
     midiMapStore.importSongMappings(song.midiMappings);
+    midiOutStore.setSongHints(song.midiOutHints);
     if (targets.rbsExtrasRef) {
         targets.rbsExtrasRef.current = {
             loopStart: song.rbsLoopStart,

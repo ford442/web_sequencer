@@ -1,3 +1,4 @@
+import { midiOutStore } from '../../stores/midiOutStore';
 import { midiPortManager } from '../MidiPortManager';
 import { AudioTimeMap } from './audioTimeMap';
 import { InternalClockAdapter } from './InternalClockAdapter';
@@ -133,7 +134,10 @@ export class MasterClockAdapter implements TransportClock {
 
   private sendTransport(status: number, atDomTime?: number): boolean {
     midiPortManager.selectOutput(this.outputDeviceId);
-    return atDomTime === undefined ? midiPortManager.sendImmediate(status) : midiPortManager.send([status], atDomTime);
+    // The port's delay (#1798) moves the clock with the notes sent to the same device.
+    const delay = midiOutStore.portDelayById(this.outputDeviceId);
+    if (atDomTime === undefined && delay === 0) return midiPortManager.sendImmediate(status);
+    return midiPortManager.send([status], (atDomTime ?? performance.now()) + delay);
   }
 
   private startScheduler(): void {
@@ -156,10 +160,11 @@ export class MasterClockAdapter implements TransportClock {
     const nowAudio = this.context.currentTime;
     const endAudio = nowAudio + SCHEDULE_AHEAD_SEC;
     const secPerPulse = 60 / (this.tempo * MIDI_PPQN);
+    const delay = midiOutStore.portDelayById(this.outputDeviceId);
 
     while (this.startAudioTime + this.nextPulseIndex * secPerPulse <= endAudio) {
       const pulseAudio = this.startAudioTime + this.nextPulseIndex * secPerPulse;
-      const domTs = this.timeMap.audioToDom(pulseAudio);
+      const domTs = this.timeMap.audioToDom(pulseAudio) + delay;
       const sent = midiPortManager.send([0xf8], domTs);
       if (!sent) this.degraded = true;
       this.nextPulseIndex++;
