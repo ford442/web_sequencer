@@ -68,7 +68,7 @@ export const LoadingOverlay: React.FC<LoadingOverlayProps> = React.memo(({ isVis
   return (
     <div
       ref={trapRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827] bg-opacity-98 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827] backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="loading-title"

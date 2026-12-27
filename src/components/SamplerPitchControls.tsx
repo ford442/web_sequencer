@@ -103,7 +103,7 @@ const VerticalMiniLadder: React.FC<VerticalMiniLadderProps> = React.memo(({ sele
             aria-checked={isSelected}
             tabIndex={isSelected ? 0 : -1}
             onClick={() => onSelect(note)}
-            className={`text-[10px] font-mono py-0.5 px-2 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-opacity-50 ${
+            className={`text-[10px] font-mono py-0.5 px-2 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/50 ${
               isSelected
                 ? 'bg-purple-600 text-white shadow-[0_0_8px_rgba(147,51,234,0.6)]'
                 : isC
