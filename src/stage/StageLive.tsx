@@ -187,7 +187,7 @@ export function StageLive() {
           >
             {notes.length > 0 && <div role="status" className="text-xs text-gray-300 text-center max-w-xl">{notes.map((note) => <p key={note}>{note}</p>)}</div>}
             <div className="flex flex-wrap justify-center gap-2">
-              <button type="button" className={buttonClass(state.isPlaying)} onClick={state.handlePlayToggle}>{state.isPlaying ? 'STOP' : 'PLAY'}</button>
+              <button type="button" className={buttonClass(state.isPlaying)} onClick={() => void state.handlePlayToggle()}>{state.isPlaying ? 'STOP' : 'PLAY'}</button>
               {STAGE_SCENES.map(({ id, label }) => (
                 <button key={id} type="button" className={buttonClass(settings.scene === id)} aria-pressed={settings.scene === id} onClick={() => stageSettings.update({ scene: id })}>{label}</button>
               ))}

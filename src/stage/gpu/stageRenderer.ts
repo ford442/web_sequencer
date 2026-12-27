@@ -184,7 +184,7 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
       source.instances = instanceBuffer(list.data.byteLength);
     }
     device.queue.writeBuffer(source.view, 0, new Float32Array([1 / aspect, 2 / height, sheet.columns, sheet.rows, ...camera]));
-    if (bytes > 0) device.queue.writeBuffer(source.instances, 0, list.data as Float32Array<ArrayBuffer>, 0, list.count * INSTANCE_FLOATS);
+    if (bytes > 0) device.queue.writeBuffer(source.instances, 0, list.data, 0, list.count * INSTANCE_FLOATS);
   };
 
   const drawShapes = (pass: GPURenderPassEncoder, source: ShapeSource, list: DrawList): void => {

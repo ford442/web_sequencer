@@ -1,4 +1,4 @@
-import { runInNewContext } from 'node:vm';
+import { runInNewContext, runInThisContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { compactErrorLiterals, pruneEmbeddedSchemas } from '../../scripts/ajvStandalone';
 
@@ -53,7 +53,7 @@ describe('pruneEmbeddedSchemas', () => {
         const code = 'const schema1 = {"allOf":[{"if":{}},{"then":{"enum":["a"],"minLength":1}}]};function validate1(){return schema1.allOf[1].then.enum;}';
         const pruned = pruneEmbeddedSchemas(code);
         expect(pruned).toBe('const schema1 = {"allOf":{"1":{"then":{"enum":["a"]}}}};function validate1(){return schema1.allOf[1].then.enum;}');
-        expect((new Function(`${pruned}return validate1();`) as () => string[])()).toEqual(['a']);
+        expect(runInThisContext(`(() => {${pruned}return validate1();})()`)).toEqual(['a']);
     });
 
     it('throws on a use that it does not know', () => {
