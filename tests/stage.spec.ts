@@ -33,6 +33,12 @@ const BUSY: TestSong = {
 const stage = (page: Page) => page.getByTestId('stage');
 const gpuObjects = (page: Page) => page.evaluate(() => window.__HYPHON_STAGE__?.gpuObjects() ?? -1);
 
+/** STAGE leaves a software adapter alone unless it is told to use it. */
+async function bootOnGpu(page: Page): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem('hyphon.graphicsQuality', 'high'));
+  await initializeHyphonAudio(page);
+}
+
 async function openStage(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Open STAGE' }).click();
   await expect(stage(page)).toBeVisible();
@@ -47,7 +53,7 @@ async function loadHook(page: Page): Promise<void> {
 }
 
 test('STAGE plays, hides its controls, and Escape gives everything back', async ({ page }) => {
-  await initializeHyphonAudio(page);
+  await bootOnGpu(page);
   await openStage(page);
   const controls = page.getByTestId('stage-controls');
   await page.mouse.move(300, 300);
@@ -58,6 +64,7 @@ test('STAGE plays, hides its controls, and Escape gives everything back', async 
     await controls.getByRole('button', { name: scene, exact: true }).click();
     await expect(controls.getByRole('button', { name: scene, exact: true })).toHaveAttribute('aria-pressed', 'true');
   }
+  await page.mouse.move(300, 300);
   await expect(controls).toHaveCSS('opacity', '0', { timeout: 10_000 });
   await page.mouse.move(320, 320);
   await expect(controls).toHaveCSS('opacity', '1');
@@ -70,8 +77,22 @@ test('STAGE plays, hides its controls, and Escape gives everything back', async 
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
 });
 
-test('the same song, seed and time give the same frame', async ({ page }) => {
+test('a software GPU is left to the audio: STAGE says so and paints the simple scene', async ({ page }) => {
   await initializeHyphonAudio(page);
+  await page.getByRole('button', { name: 'Open STAGE' }).click();
+  await expect(stage(page).getByRole('status')).toContainText('Simple STAGE: this GPU is too slow');
+  const painted = () => stage(page).locator('canvas').nth(1).evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    return data.some((v, i) => i % 4 !== 3 && v > 60);
+  });
+  await expect.poll(painted).toBe(true);
+  expect(await gpuObjects(page)).toBe(0);
+  await page.getByRole('button', { name: 'EXIT', exact: true }).click();
+  await expect(stage(page)).toBeHidden();
+});
+
+test('the same song, seed and time give the same frame', async ({ page }) => {
+  await bootOnGpu(page);
   await loadHook(page);
   const hashes = (times: number[], scene: 'acid' | 'panel' | 'words') =>
     page.evaluate(([input, at, id]) => window.__HYPHON_STAGE__!.frameHashes(input, at, 320, 180, { scene: id, calm: false, flashes: true }), [BUSY, times, scene] as const);
@@ -88,7 +109,7 @@ test('the same song, seed and time give the same frame', async ({ page }) => {
 });
 
 test('no scene flashes more than three times in a second, however busy the song', async ({ page }) => {
-  await initializeHyphonAudio(page);
+  await bootOnGpu(page);
   await loadHook(page);
   for (const scene of ['acid', 'panel', 'words'] as const) {
     for (const calm of [false, true]) {
@@ -101,7 +122,8 @@ test('no scene flashes more than three times in a second, however busy the song'
 });
 
 test('a 3-minute click track keeps flash and click within one frame at 60 fps', async ({ page }) => {
-  await initializeHyphonAudio(page);
+  test.setTimeout(600_000); // 10,800 frames, drawn and encoded by the CPU
+  await bootOnGpu(page);
   await loadHook(page);
   // One kick a beat at a tempo whose beats fall on no whole frame or sample.
   const click: TestSong = { tempo: 127, measures: 48, kick: 'x---' };
@@ -199,7 +221,7 @@ test('a 3-minute click track keeps flash and click within one frame at 60 fps', 
 });
 
 test('cancelling an export gives everything back', async ({ page }) => {
-  await initializeHyphonAudio(page);
+  await bootOnGpu(page);
   await loadHook(page);
   await page.getByRole('button', { name: 'Export video', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'EXPORT VIDEO' });

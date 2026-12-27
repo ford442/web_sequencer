@@ -1031,7 +1031,9 @@ if (budget) {
     //   - the agent hook (`window.__HYPHON_AGENT__`: the co-producer's tools and
     //     their precompiled validators), for `?agent=1` / `?e2e=1`;
     //   - the WebRTC collab provider with its keys and protocol, fetched when
-    //     somebody shares a song or joins a room.
+    //     somebody shares a song or joins a room;
+    //   - STAGE and the video export (scenes, shaders, encoder, MP4 writer),
+    //     fetched when either is opened.
     const lazyChunks = [
       {
         label: 'agent hook chunk',
@@ -1044,6 +1046,12 @@ if (budget) {
         file: named('openRoom')[0],
         max: compressed.collabWebrtcChunkMaxBytes,
         rule: 'src/collab/room/openRoom.ts must stay behind the import() in roomController.ts',
+      },
+      {
+        label: 'stage chunk',
+        file: named('StageRoot')[0],
+        max: compressed.stageChunkMaxBytes,
+        rule: 'src/stage/StageRoot.tsx must stay behind the lazy() import in StageHost.tsx',
       },
     ];
     for (const { label, file, max, rule } of lazyChunks) {

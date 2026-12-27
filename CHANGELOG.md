@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### STAGE: the song as a full-screen scene, and as a video
+- **STAGE** in the toolbar draws the song while it plays: slides bend the lines, accents flare, the filter lane opens the colour, kicks move the room, TTS words appear letter by letter on their phonemes. Three scenes (**PANEL**, **ACID**, **WORDS**), on a second screen if there is one. The controls hide until the pointer moves; **Escape** always leaves.
+- **Export Video** in the bottom bar writes the same scenes to an MP4 with the offline master as sound: 16:9, 1:1 or 9:16, 720p or 1080p, 30 or 60 fps, the song, a range of bars or the looped pattern. Frames are rendered one by one from the song, so sound and picture stay within a frame however fast the machine is.
+- **Safety.** At most three flashes per second, chosen from the whole song; **FLASHES** turns them off. **CALM** has no flashes or camera moves and is the default with reduced motion.
+- **Audio first.** STAGE drops frames while audio work is on the GPU (`submitDsp` / `gpuDspActive`, `src/webgpu/gpuDspGate.ts`) and leaves a GPU that is too slow, or none, to a simple Canvas2D scene, saying why.
+- **Bundle.** One lazy chunk with its own row and a "never eager" check in the release gate. Shader comments, unused opacity variables and schemas the generated validators never read are no longer shipped, which brings `dist/assets` back under its budget without a raise.
+- `docs/stage.md`, `docs/adr/0003-video-muxer.md`, `pnpm run perf:stage`.
+
 ### 3D Studio works again, and overlays are drawn above the bottom bar
 - **3D Studio.** The panels showed nothing: each drei `<Html>` is a React root of its own, without the app's contexts. `AppContextBridge` carries them in (`main.tsx` creates them with `AppProviders`). The sequencer panel has a fixed height, so it no longer covers the transport.
 - **Ways out.** **EXIT 3D VIEW** is plain DOM outside the scene and every error boundary, and **Escape** leaves too (an open dialog takes Escape first). A panel or the scene that crashes shows a fallback in its place.

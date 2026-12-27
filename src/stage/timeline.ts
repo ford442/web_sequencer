@@ -248,6 +248,7 @@ export function buildStageTimeline(song: StageSong): StageTimeline {
   for (const voice of STAGE_VOICES) notes[voice] = audible(voice) ? voiceNotes(input, arrangement, voice, steps) : [];
   const hits = {} as StageTimeline['hits'];
   for (const drum of STAGE_DRUMS) hits[drum] = audible(drum) ? drumHits(steps, drum, dt) : [];
+  const duration = steps.totalSteps * dt;
 
   return {
     seed: song.seed,
@@ -255,13 +256,13 @@ export function buildStageTimeline(song: StageSong): StageTimeline {
     stepSeconds: dt,
     stepCount,
     totalSteps: steps.totalSteps,
-    duration: steps.totalSteps * dt,
+    duration,
     notes,
     hits,
     lanes: laneTracks(input, arrangement, steps.totalSteps),
     words: audible('sampler') ? buildWords(steps.sequences.sampler, song.phrases, dt) : [],
     sections: sectionsOf(arrangement, steps.totalSteps, stepCount, dt),
-    flashes: pickFlashes([...hits.kick, ...hits.snare]),
+    flashes: pickFlashes([...hits.kick, ...hits.snare], duration),
   };
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Note } from '@/types';
 import type { UnifiedAutomationLane } from '@/types/automation';
 import { defaultNoteFxChain } from '@/sequencer/noteFx/types';
-import { pickFlashes, FLASHES_PER_SECOND } from '../flashLimit';
+import { createFlashGuard, pickFlashes, FLASHES_PER_SECOND } from '../flashLimit';
 import { drawScene, STAGE_SCENES } from '../scenes';
 import { createSceneFrame, type SceneView } from '../scenes/draw';
 import { testSong } from '../testSong';
@@ -131,8 +131,41 @@ describe('pickFlashes', () => {
     for (const { t } of flashes) expect(flashes.filter((f) => f.t >= t && f.t <= t + 1).length).toBeLessThanOrEqual(FLASHES_PER_SECOND);
   });
 
+  it('holds across the seam of a loop, whatever its length', () => {
+    for (let period = 0.5; period < 6; period += 0.17) {
+      const flashes = pickFlashes(hits.filter((h) => h.t < period), period);
+      const played = [0, 1, 2, 3].flatMap((pass) => flashes.map((f) => f.t + pass * period));
+      expect(flashes.length).toBeGreaterThan(0);
+      for (const t of played) expect(played.filter((other) => other >= t && other <= t + 1).length).toBeLessThanOrEqual(FLASHES_PER_SECOND);
+    }
+  });
+
   it('gives the kick the first choice', () => {
     expect(pickFlashes([{ t: 0, velocity: 1, drum: 'snare' }, { t: 0.1, velocity: 0.5, drum: 'kick' }])).toEqual([{ t: 0.1, power: 0.5 }]);
+  });
+});
+
+describe('createFlashGuard', () => {
+  const flashes = [{ t: 0, power: 1 }, { t: 0.5, power: 1 }];
+  const guard = () => {
+    const may = createFlashGuard();
+    return (time: number, ms: number) => may(flashes[lastAt(flashes, time)], time, ms);
+  };
+
+  it('shows every flash of the list, pass after pass', () => {
+    const may = guard();
+    for (let ms = 0; ms < 5000; ms += 16) expect(may((ms / 1000) % 1, ms)).toBe(true);
+  });
+
+  it('leaves out one that a restart or a jump brings too soon', () => {
+    const restarted = guard();
+    const shown = Array.from({ length: 10 }, (_, i) => i).filter((i) => restarted(0.1 - i / 100, i * 100));
+    expect(shown).toEqual([0, 4, 8]);
+    const jumped = guard();
+    expect(jumped(0.1, 0)).toBe(true);
+    expect(jumped(0.5, 100)).toBe(false);
+    expect(jumped(0.6, 200)).toBe(false);
+    expect(jumped(0, 600)).toBe(true);
   });
 });
 

@@ -28,7 +28,7 @@ export const STAGE_BUTTON = 'h-8 px-3 rounded-md border font-orbitron text-xs fo
 const buttonClass = (on: boolean): string => `${STAGE_BUTTON} ${on ? 'bg-cyan-600 text-white border-cyan-400' : 'bg-zinc-900/80 text-gray-300 border-zinc-700 hover:bg-zinc-800'}`;
 
 function statusText(status: StageStatus | null): string | null {
-  if (status?.kind === 'simple') return `Simple STAGE: this browser gives no WebGPU (${status.reason}).`;
+  if (status?.kind === 'simple') return `Simple STAGE: ${status.reason}.`;
   if (status?.kind === 'gpu-audio') return 'Simple STAGE for now: a sound engine is using the GPU, and the sound goes first.';
   return null;
 }
@@ -52,6 +52,7 @@ export function StageLive() {
   const root = useRef<HTMLDivElement>(null);
   const gpuCanvas = useRef<HTMLCanvasElement>(null);
   const flatCanvas = useRef<HTMLCanvasElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const hideTimer = useRef(0);
 
   // What the frame loop reads; it never waits for React.
@@ -153,16 +154,22 @@ export function StageLive() {
   const showControls = useCallback(() => {
     setControls(true);
     window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => setControls(false), HIDE_CONTROLS_MS);
+    hideTimer.current = window.setTimeout(function hide() {
+      // A mouse resting on a button is about to use it.
+      if (matchMedia('(hover: hover)').matches && bar.current?.matches(':hover')) hideTimer.current = window.setTimeout(hide, HIDE_CONTROLS_MS);
+      else setControls(false);
+    }, HIDE_CONTROLS_MS);
   }, []);
   useEffect(() => {
-    hideTimer.current = window.setTimeout(() => setControls(false), HIDE_CONTROLS_MS);
+    showControls();
     return () => window.clearTimeout(hideTimer.current);
-  }, []);
+  }, [showControls]);
 
   if (!view) return null;
-  const note = statusText(status)
-    ?? (settings.scene === 'words' && timeline.words.length === 0 ? 'No lyrics yet: give a sampler bank a TTS phrase and play it, and the words appear here as they are sung.' : null);
+  const notes = [
+    statusText(status),
+    settings.scene === 'words' && timeline.words.length === 0 ? 'No lyrics yet: give a sampler bank a TTS phrase and play it, and the words appear here as they are sung.' : null,
+  ].filter((note) => note !== null);
   const canvasClass = 'absolute inset-0 w-full h-full';
   return (
     <>
@@ -170,15 +177,15 @@ export function StageLive() {
         <div
           ref={root} role="dialog" aria-modal={view === window} aria-label="STAGE" tabIndex={-1} data-testid="stage"
           className={`absolute inset-0 outline-none ${controls ? '' : 'cursor-none'}`}
-          onPointerMove={showControls} onPointerDown={showControls} onFocusCapture={showControls}
+          onPointerMove={showControls} onPointerDown={showControls} onFocusCapture={showControls} onKeyDown={showControls}
         >
           <canvas ref={gpuCanvas} className={canvasClass} style={{ visibility: 'hidden' }} aria-hidden="true" />
           <canvas ref={flatCanvas} className={canvasClass} style={{ visibility: 'hidden' }} aria-hidden="true" />
           <div
-            data-testid="stage-controls"
+            ref={bar} data-testid="stage-controls"
             className={`absolute inset-x-0 bottom-0 p-4 flex flex-col items-center gap-3 bg-gradient-to-t from-black/80 to-transparent transition-opacity duration-300 ${controls ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
           >
-            {note && <p role="status" className="text-xs text-gray-300 text-center max-w-xl">{note}</p>}
+            {notes.length > 0 && <div role="status" className="text-xs text-gray-300 text-center max-w-xl">{notes.map((note) => <p key={note}>{note}</p>)}</div>}
             <div className="flex flex-wrap justify-center gap-2">
               <button type="button" className={buttonClass(state.isPlaying)} onClick={state.handlePlayToggle}>{state.isPlaying ? 'STOP' : 'PLAY'}</button>
               {STAGE_SCENES.map(({ id, label }) => (
