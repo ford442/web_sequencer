@@ -150,7 +150,7 @@ export const BottomBar = memo(function BottomBar({
     useBottomBarHeightVar(barRef)
 
     return (
-        <div ref={barRef} className="fixed bottom-0 left-0 right-0 min-h-10 hyphon-toolbar-bottom z-40 flex flex-wrap items-center justify-between gap-y-1 px-4 py-1">
+        <div ref={barRef} className="fixed bottom-0 left-0 right-0 min-h-10 hyphon-toolbar-bottom z-bar flex flex-wrap items-center justify-between gap-y-1 px-4 py-1">
             {/* Left: View Controls */}
             <div className="flex items-center gap-2">
                 {/* Notes/Automation Toggle */}

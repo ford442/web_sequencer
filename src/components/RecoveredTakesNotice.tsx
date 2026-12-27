@@ -90,7 +90,7 @@ const RecoveredTakesNotice: React.FC = () => {
         <section
             aria-label="Unfinished recordings"
             data-testid="recovered-takes"
-            className="fixed bottom-4 left-4 z-[100] max-w-[min(28rem,calc(100vw-2rem))] px-3 py-2 rounded shadow-lg border border-amber-500 bg-amber-950/95 text-amber-100 text-xs"
+            className="fixed bottom-4 left-4 z-toast max-w-[min(28rem,calc(100vw-2rem))] px-3 py-2 rounded shadow-lg border border-amber-500 bg-amber-950/95 text-amber-100 text-xs"
         >
             <div className="font-bold mb-1" role="status" aria-live="polite">
                 {takes.length === 1 ? 'An unfinished recording was found' : `${takes.length} unfinished recordings were found`}

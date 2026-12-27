@@ -1,6 +1,7 @@
 import { useState, useEffect, memo, useRef, useMemo, useCallback } from 'react';
 import { getNoteColor } from '../utils/noteColors';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { OverlayPortal } from './OverlayPortal';
 import {
     clampOctave, noteForOffset, loadStoredOctave, storeOctave, isOctaveAtEdge,
 } from '../utils/keyboardOctave';
@@ -59,96 +60,98 @@ const KeyboardGuide = ({ onClose }: { onClose: () => void }) => {
     const guideRef = useFocusTrap<HTMLDivElement>(true, onClose);
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm animate-fadeIn" onClick={onClose} >
-            <div role="dialog" aria-modal="true" aria-labelledby="keyboard-guide-title" tabIndex={-1} ref={guideRef} className="relative p-8 border-2 border-dashed border-cyan-500/50 rounded-2xl bg-[#0d1015] shadow-[0_0_50px_rgba(6,182,212,0.15)] max-w-2xl w-full mx-4" onClick={e => e.stopPropagation()}>
-                <button type="button" onClick={onClose}  className="absolute top-4 right-4 text-gray-500 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1015] rounded p-1.5" aria-label="Close guide" title="Close Guide"><span aria-hidden="true">✕</span></button>
-                <div className="text-center mb-8">
-                    <h3 id="keyboard-guide-title" className="text-2xl font-orbitron font-bold text-cyan-400 mb-2 tracking-widest">PIANO KEYBOARD</h3>
-                    <p className="text-gray-400 font-mono text-sm">Classic piano layout with 5 black keys and 8 white keys.</p>
-                    <p className="text-gray-500 font-mono text-xs mt-2">Press <span className="text-cyan-400">[</span> and <span className="text-cyan-400">]</span> to shift the keyboard down or up an octave.</p>
-                </div>
+        <OverlayPortal>
+            <div className="fixed inset-0 z-modal flex items-center justify-center bg-black/80 backdrop-blur-sm animate-fadeIn" onClick={onClose} >
+                <div role="dialog" aria-modal="true" aria-labelledby="keyboard-guide-title" tabIndex={-1} ref={guideRef} className="relative p-8 border-2 border-dashed border-cyan-500/50 rounded-2xl bg-[#0d1015] shadow-[0_0_50px_rgba(6,182,212,0.15)] max-w-2xl w-full mx-4" onClick={e => e.stopPropagation()}>
+                    <button type="button" onClick={onClose}  className="absolute top-4 right-4 text-gray-500 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1015] rounded p-1.5" aria-label="Close guide" title="Close Guide"><span aria-hidden="true">✕</span></button>
+                    <div className="text-center mb-8">
+                        <h3 id="keyboard-guide-title" className="text-2xl font-orbitron font-bold text-cyan-400 mb-2 tracking-widest">PIANO KEYBOARD</h3>
+                        <p className="text-gray-400 font-mono text-sm">Classic piano layout with 5 black keys and 8 white keys.</p>
+                        <p className="text-gray-500 font-mono text-xs mt-2">Press <span className="text-cyan-400">[</span> and <span className="text-cyan-400">]</span> to shift the keyboard down or up an octave.</p>
+                    </div>
 
-                {/* Visual Schematic — two groups: {C D E F} and {G A B C} */}
-                <div className="flex justify-center mb-8">
-                    <svg aria-hidden="true" width="400" height="150" viewBox="0 0 400 150" className="drop-shadow-2xl">
-                        {/* Outer border */}
-                        <rect x="10" y="10" width="380" height="132" rx="10" fill="none" stroke="#334155" strokeWidth="2" strokeDasharray="5,5" />
+                    {/* Visual Schematic — two groups: {C D E F} and {G A B C} */}
+                    <div className="flex justify-center mb-8">
+                        <svg aria-hidden="true" width="400" height="150" viewBox="0 0 400 150" className="drop-shadow-2xl">
+                            {/* Outer border */}
+                            <rect x="10" y="10" width="380" height="132" rx="10" fill="none" stroke="#334155" strokeWidth="2" strokeDasharray="5,5" />
 
-                        {/* Group labels */}
-                        <text x="104" y="22" textAnchor="middle" fill="#64748b" fontSize="8" fontFamily="monospace">C D E F</text>
-                        <text x="272" y="22" textAnchor="middle" fill="#64748b" fontSize="8" fontFamily="monospace">G A B C</text>
+                            {/* Group labels */}
+                            <text x="104" y="22" textAnchor="middle" fill="#64748b" fontSize="8" fontFamily="monospace">C D E F</text>
+                            <text x="272" y="22" textAnchor="middle" fill="#64748b" fontSize="8" fontFamily="monospace">G A B C</text>
 
-                        {/* Vertical divider between groups */}
-                        <line x1="200" y1="24" x2="200" y2="132" stroke="#1e3a5f" strokeWidth="1" strokeDasharray="3,3" />
+                            {/* Vertical divider between groups */}
+                            <line x1="200" y1="24" x2="200" y2="132" stroke="#1e3a5f" strokeWidth="1" strokeDasharray="3,3" />
 
-                        {/* Black keys row (staggered, group-aware) */}
-                        {/* Group 1: C# [9] and D# [8] */}
-                        <g transform="translate(30, 28)">
-                            <text x="-5" y="18" fill="#f97316" fontSize="9" fontFamily="monospace" textAnchor="end">BLACK</text>
-                            {/* C# between C(0) and D(1): (0+1)*42 - 16 = 26 */}
-                            <g transform="translate(26, 0)">
-                                <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
-                                <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">9</text>
-                            </g>
-                            {/* D# between D(1) and E(2): (1+1)*42 - 16 = 68 */}
-                            <g transform="translate(68, 0)">
-                                <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
-                                <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">8</text>
-                            </g>
-                            {/* Group 2: F# [6], G# [5], A# [4] — shifted right by gap (16px) */}
-                            {/* F# between F(3) and G(4): (3+1)*42 - 16 + 16 = 168 */}
-                            <g transform="translate(168, 0)">
-                                <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
-                                <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">6</text>
-                            </g>
-                            {/* G# between G(4) and A(5): (4+1)*42 - 16 + 16 = 210 */}
-                            <g transform="translate(210, 0)">
-                                <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
-                                <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">5</text>
-                            </g>
-                            {/* A# between A(5) and B(6): (5+1)*42 - 16 + 16 = 252 */}
-                            <g transform="translate(252, 0)">
-                                <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
-                                <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">4</text>
-                            </g>
-                        </g>
-
-                        {/* White keys row — group 1: i=0–3, group 2: i=4–7 with +16px gap */}
-                        <g transform="translate(30, 74)">
-                            <text x="-5" y="25" fill="#22c55e" fontSize="9" fontFamily="monospace" textAnchor="end">WHITE</text>
-                            {(['F8','F7','F6','F5','F4','F3','F2','F1'] as const).map((key, i) => (
-                                <g key={key} transform={`translate(${i < 4 ? i * 42 : i * 42 + 16}, 0)`}>
-                                    <rect width="40" height="50" rx="3" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
-                                    <text x="20" y="30" textAnchor="middle" fill="#0f172a" fontWeight="bold" fontSize="9" fontFamily="monospace">{key}</text>
+                            {/* Black keys row (staggered, group-aware) */}
+                            {/* Group 1: C# [9] and D# [8] */}
+                            <g transform="translate(30, 28)">
+                                <text x="-5" y="18" fill="#f97316" fontSize="9" fontFamily="monospace" textAnchor="end">BLACK</text>
+                                {/* C# between C(0) and D(1): (0+1)*42 - 16 = 26 */}
+                                <g transform="translate(26, 0)">
+                                    <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
+                                    <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">9</text>
                                 </g>
-                            ))}
-                        </g>
-                    </svg>
-                </div>
+                                {/* D# between D(1) and E(2): (1+1)*42 - 16 = 68 */}
+                                <g transform="translate(68, 0)">
+                                    <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
+                                    <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">8</text>
+                                </g>
+                                {/* Group 2: F# [6], G# [5], A# [4] — shifted right by gap (16px) */}
+                                {/* F# between F(3) and G(4): (3+1)*42 - 16 + 16 = 168 */}
+                                <g transform="translate(168, 0)">
+                                    <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
+                                    <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">6</text>
+                                </g>
+                                {/* G# between G(4) and A(5): (4+1)*42 - 16 + 16 = 210 */}
+                                <g transform="translate(210, 0)">
+                                    <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
+                                    <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">5</text>
+                                </g>
+                                {/* A# between A(5) and B(6): (5+1)*42 - 16 + 16 = 252 */}
+                                <g transform="translate(252, 0)">
+                                    <rect width="32" height="38" rx="2" fill="#1f2937" stroke="#000" strokeWidth="2" />
+                                    <text x="16" y="23" textAnchor="middle" fill="#fff" fontWeight="bold" fontSize="10" fontFamily="monospace">4</text>
+                                </g>
+                            </g>
 
-                {/* Color legend */}
-                <div className="flex justify-center gap-2 mb-6 flex-wrap">
-                    {[
-                        { note: 'C', color: '#dc2626', label: 'Red' },
-                        { note: 'D', color: '#f97316', label: 'Orange' },
-                        { note: 'E', color: '#eab308', label: 'Yellow' },
-                        { note: 'F', color: '#22c55e', label: 'Green' },
-                        { note: 'G', color: '#06b6d4', label: 'Cyan' },
-                        { note: 'A', color: '#3b82f6', label: 'Blue' },
-                        { note: 'B', color: '#a855f7', label: 'Purple' },
-                    ].map(({ note, color, label }) => (
-                        <div key={note} className="flex items-center gap-1 bg-black/30 px-2 py-1 rounded">
-                            <div className="w-3 h-3 rounded" style={{ backgroundColor: color }} />
-                            <span className="text-xs font-mono text-gray-400">{note}={label}</span>
-                        </div>
-                    ))}
-                </div>
+                            {/* White keys row — group 1: i=0–3, group 2: i=4–7 with +16px gap */}
+                            <g transform="translate(30, 74)">
+                                <text x="-5" y="25" fill="#22c55e" fontSize="9" fontFamily="monospace" textAnchor="end">WHITE</text>
+                                {(['F8','F7','F6','F5','F4','F3','F2','F1'] as const).map((key, i) => (
+                                    <g key={key} transform={`translate(${i < 4 ? i * 42 : i * 42 + 16}, 0)`}>
+                                        <rect width="40" height="50" rx="3" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
+                                        <text x="20" y="30" textAnchor="middle" fill="#0f172a" fontWeight="bold" fontSize="9" fontFamily="monospace">{key}</text>
+                                    </g>
+                                ))}
+                            </g>
+                        </svg>
+                    </div>
 
-                <div className="text-center">
-                    <button type="button" onClick={onClose}  className="px-6 py-2 bg-cyan-900/30 hover:bg-cyan-800/50 text-cyan-300 border border-cyan-700/50 rounded font-orbitron text-xs tracking-wider transition-all" aria-label="Acknowledge and close guide" title="Acknowledge and close guide">GOT IT</button>
+                    {/* Color legend */}
+                    <div className="flex justify-center gap-2 mb-6 flex-wrap">
+                        {[
+                            { note: 'C', color: '#dc2626', label: 'Red' },
+                            { note: 'D', color: '#f97316', label: 'Orange' },
+                            { note: 'E', color: '#eab308', label: 'Yellow' },
+                            { note: 'F', color: '#22c55e', label: 'Green' },
+                            { note: 'G', color: '#06b6d4', label: 'Cyan' },
+                            { note: 'A', color: '#3b82f6', label: 'Blue' },
+                            { note: 'B', color: '#a855f7', label: 'Purple' },
+                        ].map(({ note, color, label }) => (
+                            <div key={note} className="flex items-center gap-1 bg-black/30 px-2 py-1 rounded">
+                                <div className="w-3 h-3 rounded" style={{ backgroundColor: color }} />
+                                <span className="text-xs font-mono text-gray-400">{note}={label}</span>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="text-center">
+                        <button type="button" onClick={onClose}  className="px-6 py-2 bg-cyan-900/30 hover:bg-cyan-800/50 text-cyan-300 border border-cyan-700/50 rounded font-orbitron text-xs tracking-wider transition-all" aria-label="Acknowledge and close guide" title="Acknowledge and close guide">GOT IT</button>
+                    </div>
                 </div>
             </div>
-        </div>
+        </OverlayPortal>
     );
 };
 

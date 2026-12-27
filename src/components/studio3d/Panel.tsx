@@ -2,6 +2,9 @@
 import { Html } from '@react-three/drei';
 import { useThree } from '@react-three/fiber';
 import { useCallback, useLayoutEffect, useState, type ReactNode } from 'react';
+import { AppContextBridge } from '../../contexts/AppContextBridge';
+import type { AppContexts } from '../../contexts/useAppContexts';
+import { PanelErrorBoundary } from '../errors/PanelErrorBoundary';
 
 const PANEL_STYLE = {
     width: '1000px',
@@ -14,6 +17,10 @@ const PANEL_STYLE = {
 } as const;
 
 export interface PanelProps {
+    /** Names the panel in its crash fallback and test id. */
+    name: string;
+    /** `<Html>` is a React root of its own, which these have to be carried into. */
+    contexts: AppContexts;
     children: ReactNode;
     position: [number, number, number];
     rotation: [number, number, number];
@@ -22,7 +29,7 @@ export interface PanelProps {
     onResize: () => void;
 }
 
-export function Panel({ children, position, rotation, scale = 1, onResize }: PanelProps) {
+export function Panel({ name, contexts, children, position, rotation, scale = 1, onResize }: PanelProps) {
     const invalidate = useThree((state) => state.invalidate);
     const [height, setHeight] = useState(0);
 
@@ -45,8 +52,10 @@ export function Panel({ children, position, rotation, scale = 1, onResize }: Pan
         <group position={position} rotation={rotation} scale={scale}>
             <Html transform occlude="blending" castShadow style={PANEL_STYLE}>
                 {/* Stop propagation so clicks don't fall through to the scene */}
-                <div ref={watchHeight} className="w-[1000px] pointer-events-auto select-none" onPointerDown={(e) => e.stopPropagation()}>
-                    {children}
+                <div ref={watchHeight} data-testid={`studio-panel-${name}`} className="w-[1000px] pointer-events-auto select-none" onPointerDown={(e) => e.stopPropagation()}>
+                    <AppContextBridge contexts={contexts}>
+                        <PanelErrorBoundary panel={`3d-${name}`}>{children}</PanelErrorBoundary>
+                    </AppContextBridge>
                 </div>
             </Html>
         </group>

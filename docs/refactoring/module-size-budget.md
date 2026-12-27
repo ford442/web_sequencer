@@ -124,7 +124,7 @@ Where the next features plug in:
 
 | Lines | Module | Status |
 |-------|--------|--------|
-| 774 | `src/components/PhonemePainter.tsx` | un-triaged |
+| 770 | `src/components/PhonemePainter.tsx` | un-triaged |
 | 906 | `src/__tests__/AutomationScheduler.test.ts` | test file, un-triaged |
 | 703 | `src/__tests__/wasmMigration.test.ts` | test file, un-triaged |
 | 720 | `src/engines/rubberband/FormantShifter.ts` | un-triaged |

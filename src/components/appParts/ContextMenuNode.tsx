@@ -34,80 +34,78 @@ const OpenContextMenu = React.memo(() => {
     const isProphecy = waveform?.startsWith('prophecy-') ?? false
 
     return (
-      <div style={{ position: 'fixed', top: 0, left: 0, zIndex: 9999 }}>
-        <NoteSelector
-          x={contextMenu.x}
-          y={contextMenu.y}
-          trackType={track === 'sampler' ? 'voice' : (track.startsWith('part') ? 'synth' : 'drum')}
-          currentNote={stepData?.note ?? ''}
-          currentLength={stepData?.length ?? 1}
-          currentPan={stepData?.pan}
-          currentPitchAmount={stepData?.pitchAmount}
-          currentPitchAttack={stepData?.pitchAttack}
-          currentPitchDecay={stepData?.pitchDecay}
-          currentTimbre={stepData?.timbre ?? 0}
-          currentVelocity={stepData?.velocity ?? 1}
-          currentProbability={stepData?.probability ?? 1}
-          currentMicrotiming={stepData?.microtiming ?? 0}
-          currentRetrigger={stepData?.retrigger ?? 1}
-          currentReverse={stepData?.reverse ?? false}
-          currentFreeze={stepData?.freeze ?? 0}
-          currentFormantShift={stepData?.formantShift}
-          currentFormantPitchLink={stepData?.formantPitchLink}
-          currentSlideFormant={stepData?.slideFormant}
-          currentFilterCutoff={stepData?.filterCutoff}
-          currentFilterResonance={stepData?.filterResonance}
-          currentEnvMod={stepData?.envMod}
-          currentFormantLfoSync={stepData?.formantLfoSync}
-          currentFormantLfoRate={stepData?.formantLfoRate ?? 0}
-          currentFormantLfoDepth={stepData?.formantLfoDepth ?? 0}
-          currentFormantEnvSync={stepData?.formantEnvSync}
-          currentFormantEnvAttack={stepData?.formantEnvAttack}
-          currentFormantEnvDecay={stepData?.formantEnvDecay}
-          currentFormantEnvAmount={stepData?.formantEnvAmount}
-          currentFormantEnvFollower={stepData?.formantEnvFollower}
-          currentVibratoDepth={stepData?.vibratoDepth ?? 0}
-          currentGateDepth={stepData?.gateDepth}
-          currentGateRate={stepData?.gateRate}
-          currentDrive={stepData?.drive}
-          currentCharacterMorph={stepData?.characterMorph}
-          currentReverbSend={stepData?.reverbSend}
-          currentReverbType={stepData?.reverbType}
-          currentDelayLfoRate={stepData?.delayLfoRate}
-          currentDelayLfoDepth={stepData?.delayLfoDepth}
-          currentDelaySend={stepData?.delaySend}
-          currentChoir={stepData?.choir}
-          currentVocoderMix={stepData?.vocoderMix}
-          currentPhonemeDelayAmount={stepData?.phonemeDelayAmount}
-          currentPhonemeDelayFeedback={stepData?.phonemeDelayFeedback}
-          currentTranceGate={stepData?.tranceGate}
-          currentTimeStretchEnvDepth={stepData?.timeStretchEnvDepth}
-          currentFreezeEnvDepth={stepData?.freezeEnvDepth}
-          currentGrainLfoRate={stepData?.grainLfoRate}
-          currentGrainLfoDepth={stepData?.grainLfoDepth}
-          currentGrainPosLfoDepth={stepData?.grainPosLfoDepth}
-          currentTimeSmear={stepData?.timeSmear}
-          currentGrainEnvDepth={stepData?.grainEnvDepth}
-          currentGrainPitchEnvDepth={stepData?.grainPitchEnvDepth}
-          currentGrainPitchQuantize={stepData?.grainPitchQuantize}
-          currentSpectralPanRate={stepData?.spectralPanRate ?? 0}
-          currentSpectralPanDepth={stepData?.spectralPanDepth ?? 0}
-          currentGranularPitchShift={stepData?.granularPitchShift}
-          currentBitcrush={stepData?.bitcrush}
-          currentDownsample={stepData?.downsample}
-          currentVolumeFilterMod={stepData?.volumeFilterMod}
-          currentAutoTune={stepData?.autoTune}
-          isProphecy={isProphecy}
-          currentVowel={stepData?.vowel ?? 0}
-          currentPortamento={stepData?.portamento ?? 0}
-          onSelect={handleNoteSelect}
-          onLengthChange={handleNoteLengthChange}
-          onPropertyChange={handleNotePropertyChange}
-          onClose={() => setContextMenu(null)}
-          getNoteColor={getNoteColor}
-          currentScale={currentScale}
-        />
-      </div>
+      <NoteSelector
+        x={contextMenu.x}
+        y={contextMenu.y}
+        trackType={track === 'sampler' ? 'voice' : (track.startsWith('part') ? 'synth' : 'drum')}
+        currentNote={stepData?.note ?? ''}
+        currentLength={stepData?.length ?? 1}
+        currentPan={stepData?.pan}
+        currentPitchAmount={stepData?.pitchAmount}
+        currentPitchAttack={stepData?.pitchAttack}
+        currentPitchDecay={stepData?.pitchDecay}
+        currentTimbre={stepData?.timbre ?? 0}
+        currentVelocity={stepData?.velocity ?? 1}
+        currentProbability={stepData?.probability ?? 1}
+        currentMicrotiming={stepData?.microtiming ?? 0}
+        currentRetrigger={stepData?.retrigger ?? 1}
+        currentReverse={stepData?.reverse ?? false}
+        currentFreeze={stepData?.freeze ?? 0}
+        currentFormantShift={stepData?.formantShift}
+        currentFormantPitchLink={stepData?.formantPitchLink}
+        currentSlideFormant={stepData?.slideFormant}
+        currentFilterCutoff={stepData?.filterCutoff}
+        currentFilterResonance={stepData?.filterResonance}
+        currentEnvMod={stepData?.envMod}
+        currentFormantLfoSync={stepData?.formantLfoSync}
+        currentFormantLfoRate={stepData?.formantLfoRate ?? 0}
+        currentFormantLfoDepth={stepData?.formantLfoDepth ?? 0}
+        currentFormantEnvSync={stepData?.formantEnvSync}
+        currentFormantEnvAttack={stepData?.formantEnvAttack}
+        currentFormantEnvDecay={stepData?.formantEnvDecay}
+        currentFormantEnvAmount={stepData?.formantEnvAmount}
+        currentFormantEnvFollower={stepData?.formantEnvFollower}
+        currentVibratoDepth={stepData?.vibratoDepth ?? 0}
+        currentGateDepth={stepData?.gateDepth}
+        currentGateRate={stepData?.gateRate}
+        currentDrive={stepData?.drive}
+        currentCharacterMorph={stepData?.characterMorph}
+        currentReverbSend={stepData?.reverbSend}
+        currentReverbType={stepData?.reverbType}
+        currentDelayLfoRate={stepData?.delayLfoRate}
+        currentDelayLfoDepth={stepData?.delayLfoDepth}
+        currentDelaySend={stepData?.delaySend}
+        currentChoir={stepData?.choir}
+        currentVocoderMix={stepData?.vocoderMix}
+        currentPhonemeDelayAmount={stepData?.phonemeDelayAmount}
+        currentPhonemeDelayFeedback={stepData?.phonemeDelayFeedback}
+        currentTranceGate={stepData?.tranceGate}
+        currentTimeStretchEnvDepth={stepData?.timeStretchEnvDepth}
+        currentFreezeEnvDepth={stepData?.freezeEnvDepth}
+        currentGrainLfoRate={stepData?.grainLfoRate}
+        currentGrainLfoDepth={stepData?.grainLfoDepth}
+        currentGrainPosLfoDepth={stepData?.grainPosLfoDepth}
+        currentTimeSmear={stepData?.timeSmear}
+        currentGrainEnvDepth={stepData?.grainEnvDepth}
+        currentGrainPitchEnvDepth={stepData?.grainPitchEnvDepth}
+        currentGrainPitchQuantize={stepData?.grainPitchQuantize}
+        currentSpectralPanRate={stepData?.spectralPanRate ?? 0}
+        currentSpectralPanDepth={stepData?.spectralPanDepth ?? 0}
+        currentGranularPitchShift={stepData?.granularPitchShift}
+        currentBitcrush={stepData?.bitcrush}
+        currentDownsample={stepData?.downsample}
+        currentVolumeFilterMod={stepData?.volumeFilterMod}
+        currentAutoTune={stepData?.autoTune}
+        isProphecy={isProphecy}
+        currentVowel={stepData?.vowel ?? 0}
+        currentPortamento={stepData?.portamento ?? 0}
+        onSelect={handleNoteSelect}
+        onLengthChange={handleNoteLengthChange}
+        onPropertyChange={handleNotePropertyChange}
+        onClose={() => setContextMenu(null)}
+        getNoteColor={getNoteColor}
+        currentScale={currentScale}
+      />
     )
   }, [contextMenu, pattern, activeSamplerBank, handleNoteSelect, handleNoteLengthChange, handleNotePropertyChange, currentScale, setContextMenu, partAWaveform, partBWaveform])
 })

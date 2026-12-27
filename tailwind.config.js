@@ -20,6 +20,16 @@ export default {
         orbitron: ['var(--hyphon-font-display)'],
         mono: ['var(--hyphon-font-data)'],
       },
+      // Layers, lowest first. Page-level UI takes one of these, not a number.
+      // An overlay needs <OverlayPortal> too: inside <main> or a panel, its
+      // z-index only counts inside that.
+      zIndex: {
+        bar: '40',
+        popover: '50',
+        modal: '60',
+        toast: '100',
+        blocking: '200',
+      },
       boxShadow: {
         'hyphon-panel': 'var(--hyphon-shadow-panel)',
         'hyphon-toolbar': 'var(--hyphon-shadow-toolbar)',

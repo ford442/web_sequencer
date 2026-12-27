@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 3D Studio works again, and overlays are drawn above the bottom bar
+- **3D Studio.** The panels showed nothing: each drei `<Html>` is a React root of its own, without the app's contexts. `AppContextBridge` carries them in (`main.tsx` creates them with `AppProviders`). The sequencer panel has a fixed height, so it no longer covers the transport.
+- **Ways out.** **EXIT 3D VIEW** is plain DOM outside the scene and every error boundary, and **Escape** leaves too (an open dialog takes Escape first). A panel or the scene that crashes shows a fallback in its place.
+- **Keys.** Space is only play / stop; the camera rises with **E** (Shift still lowers it) and ignores keys typed into fields.
+- **One overlay layer.** `<OverlayPortal>` draws on `document.body`, with z-index tokens in `tailwind.config.js` (`z-bar`, `z-popover`, `z-modal`, `z-toast`, `z-blocking`). The Phoneme Painter, note and pattern menus, keyboard guide and harmonizer use it, so the bottom bar no longer covers them; the harmonizer now closes with Escape and traps focus. `overlayLayer.test.ts` fails on a `fixed inset-0` overlay that could be mounted inside `<main>`.
+- **Scrolling** in the main view stops above the bottom bar, so a focused or revealed control is not left under it.
+
 ### Graphics: one quality setting, sharp canvases on any display, no idle GPU work (#1795)
 - **Engine HUD → Graphics quality**: `auto | high | low`, applied at once, for the 3D Studio and every 2D canvas. `auto` starts in the middle and follows the frame rate.
 - **GPU knobs run now.** They asked for a WebGPU context on a canvas that already had a 2D one, always got `null`, and stayed on Canvas2D without saying so. They draw on a canvas of their own, so on machines with WebGPU the knobs look different: lit brushed-metal caps from the shader. Without WebGPU, while shaders compile and after a lost device it is the Canvas2D knob as before.
