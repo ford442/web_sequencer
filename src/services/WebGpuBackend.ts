@@ -3,6 +3,7 @@ import { log } from '@/utils/log';
 import { engineTelemetry, logEngineFallback } from '../utils/engineTelemetry';
 import { onWebGpuDeviceChange, probeWebGPU } from '../engines/backends/webgpuProbe';
 import { COMPUTE_CHAIN_MAX_BYTES, maxComputeElements } from '../webgpu/deviceRequirements';
+import { submitDsp } from '../webgpu/gpuDspGate';
 
 export class WebGpuBackend {
     device: GPUDevice | null = null;
@@ -279,7 +280,7 @@ export class WebGpuBackend {
             usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
         });
         commandEncoder.copyBufferToBuffer(outputBuffer, 0, readbackBuffer, 0, bufferSize);
-        this.device.queue.submit([commandEncoder.finish()]);
+        submitDsp(this.device.queue, [commandEncoder.finish()]);
 
         await readbackBuffer.mapAsync(GPUMapMode.READ);
         const result = new Float32Array(readbackBuffer.getMappedRange());
@@ -437,7 +438,7 @@ export class WebGpuBackend {
 
             // After the loop the freshest result lives in `src`.
             commandEncoder.copyBufferToBuffer(src, 0, readback, 0, bufferSize);
-            this.device.queue.submit([commandEncoder.finish()]);
+            submitDsp(this.device.queue, [commandEncoder.finish()]);
 
             await readback.mapAsync(GPUMapMode.READ);
             const mapped = new Float32Array(readback.getMappedRange(), 0, size);

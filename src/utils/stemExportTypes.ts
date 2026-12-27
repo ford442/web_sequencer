@@ -78,6 +78,13 @@ export interface StemExportOptions {
      * leaving a degraded bounce to be discovered inside the ZIP.
      */
     onReport?: (report: StemExportReport) => void;
+    /**
+     * Take the finished master (after the ceiling) as samples. The WAV files
+     * are then not encoded: `entries` holds `metadata.json` only. The video
+     * export uses it for its sound track. `drySum` is what went into the
+     * master chain, to tell how late the chain is.
+     */
+    onMaster?: (master: AudioBuffer, drySum: AudioBuffer) => void;
     bitDepth?: WavBitDepth;
     /** When true, uses song arrangement; otherwise exports the current pattern once. */
     useSongMode?: boolean;

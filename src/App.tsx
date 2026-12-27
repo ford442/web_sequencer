@@ -14,6 +14,7 @@ import {
     AISongImportNode, CrashRecoveryNode, LoadingOverlayNode, StartOverlayNode, ToastNode,
 } from './components/appParts/AppOverlays'
 import { ModalHosts } from './components/appParts/ModalHosts'
+import { StageHost } from './components/appParts/StageHost'
 import { ArrangementNode, LyricTrackNode, MobileTransportNode, PianoRollNode, SessionNode, SongModeNode } from './components/appParts/PanelNodes'
 
 import { WhatsNewBanner } from './components/help/WhatsNewBanner'
@@ -101,6 +102,7 @@ export const App: React.FC = () => {
                     </PanelErrorBoundary>
                     <StudioExit onExit={() => setIs3DMode(false)} />
                 </div>
+                <StageHost />
             </>
         )
     }
@@ -122,6 +124,7 @@ export const App: React.FC = () => {
             <AISongImportNode />
 
             <PanelErrorBoundary panel="modals"><ModalHosts /></PanelErrorBoundary>
+            <StageHost />
             {AGENT_MODE && <Suspense fallback={null}><AgentBridge /></Suspense>}
             <Suspense fallback={null}><CollabBridge mode={COLLAB_MODE} /></Suspense>
 

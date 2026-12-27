@@ -362,7 +362,8 @@ export const useStepHandler = ({
             kick: trackStep('kick'), snare: trackStep('snare'), closedHat: trackStep('closedHat'),
             openHat: trackStep('openHat'), sampler: trackStep('sampler'),
         };
-        atStepTime(() => transportPlayhead.publish(step, playheadSteps, stepTime));
+        const run = { absStep, songStep: laneSongStep ?? null, audioTime: time };
+        atStepTime(() => transportPlayhead.publish(step, playheadSteps, stepTime, run));
 
         const ctx: StepContext = {
             audioEngine, step, absStep, time, stepTime, meter, e2e,

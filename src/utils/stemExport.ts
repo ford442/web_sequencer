@@ -413,9 +413,9 @@ export async function renderStemFiles(
     // master is left unlimited.
     const exportLimiter = resolveExportLimiter(options.loudness?.ceilingDbtp);
 
+    const drySum = stems.get('master');
     if (masterChain === 'live-patch') {
         onProgress?.(0.9, 'Bouncing master through the live patch…');
-        const drySum = stems.get('master');
         try {
             if (!drySum) throw new Error('no master stem to bounce');
             const pcfSettings = input.pcfSettings !== undefined
@@ -537,12 +537,13 @@ export async function renderStemFiles(
             + `${formatTruePeak(masterReport.encoded.truePeakDbtp)} in the file.`;
     }
 
+    if (finalMaster && drySum) options.onMaster?.(stems.get('master') ?? finalMaster, drySum);
     onProgress?.(0.95, 'Encoding WAV files…');
 
     const wavOptions = { sampleRate, bitDepth };
     const zipEntries: { path: string; data: Uint8Array }[] = [];
 
-    for (const [id, buffer] of stems) {
+    for (const [id, buffer] of options.onMaster ? [] : stems) {
         throwIfAborted(signal);
         const wavBlob = await audioBufferToWav(buffer, wavOptions);
         const wavBytes = new Uint8Array(await wavBlob.arrayBuffer());

@@ -1,0 +1,292 @@
+/**
+ * STAGE's one source of truth: song → timed visual events, as a pure function.
+ *
+ * Live playback and the video export both draw from the `StageTimeline` this
+ * builds, so they cannot differ. It is laid out on the straight grid the
+ * offline renders use (`songTimeline.ts`): event times are seconds from the
+ * start of the bounced audio. The live clock maps the swung transport onto it
+ * (`liveClock.ts`). Nothing here reads a store, a clock or `Math.random`.
+ */
+import type { Arrangement, PatternClip, TrackKey } from '@/types';
+import type { StemExportInput } from '@/utils/stemExportTypes';
+import { NUM_STEPS, TRACK_KEYS } from '@/constants';
+import { clipAt } from '@/arrangement/playback';
+import { lastClipEnd } from '@/arrangement/model';
+import { resolveArrangementTimeline, stepDurationSeconds } from '@/utils/songTimeline';
+import { open303ParamForLane, resolveLaneTimeline } from '@/audio/automation/laneResolver';
+import { measurePassStarts, mixSeed, renderNoteFxTimeline } from '@/sequencer/noteFx/chain';
+import { chainIsActive, type NoteFxTrack } from '@/sequencer/noteFx/types';
+import { noteToMidi } from '@/utils/musicTheory';
+import { trackLoopLength } from '@/utils/songMeter';
+import { pickFlashes, type StageFlash } from './flashLimit';
+import { buildWords, type StagePhrase, type StageWord } from './words';
+
+export const STAGE_VOICES = ['partA', 'partB', 'bass2'] as const;
+export type StageVoice = (typeof STAGE_VOICES)[number];
+export const STAGE_DRUMS = ['kick', 'snare', 'closedHat', 'openHat'] as const;
+export type StageDrum = (typeof STAGE_DRUMS)[number];
+/** The four knobs of a voice whose lanes STAGE follows. */
+export const STAGE_KNOBS = ['cutoff', 'resonance', 'decay', 'drive'] as const;
+export type StageKnob = (typeof STAGE_KNOBS)[number];
+
+export interface StageNote {
+  /** Seconds from the start of the song. */
+  t: number;
+  end: number;
+  midi: number;
+  velocity: number;
+  /** How far the accent flares, 0 = none. */
+  accent: number;
+  /** The pitch this note glides from, or null when it does not slide. */
+  from: number | null;
+}
+
+export interface StageHit {
+  t: number;
+  drum: StageDrum;
+  velocity: number;
+}
+
+export interface StageSection {
+  t: number;
+  end: number;
+  /** Same id = the same patterns sounding. Numbered in order of first appearance. */
+  id: number;
+}
+
+export interface StageTimeline {
+  seed: number;
+  tempo: number;
+  stepSeconds: number;
+  /** Steps in a bar line's measure. */
+  stepCount: number;
+  totalSteps: number;
+  /** Seconds. */
+  duration: number;
+  notes: Record<StageVoice, StageNote[]>;
+  hits: Record<StageDrum, StageHit[]>;
+  /** `lanes[voice][knob][step]`: normalised 0–1; a step without a value holds the last one. */
+  lanes: Record<StageVoice, Record<StageKnob, Float32Array>>;
+  words: StageWord[];
+  sections: StageSection[];
+  flashes: StageFlash[];
+}
+
+/** What the timeline reads: the same object the offline render is given, plus the words. */
+export interface StageSong {
+  audio: StemExportInput;
+  /** Sampler bank → what it says; null for a bank with no lyric. */
+  phrases: readonly (StagePhrase | null)[];
+  seed: number;
+}
+
+const LANE_TARGET: Record<StageVoice, string> = { partA: 'synthA', partB: 'synthB', bass2: 'bass2' };
+const LOOP_STEPS_MAX = 4096;
+
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
+}
+
+/** Steps after which every track's own loop length is back at its first step. */
+export function patternPeriod(input: Pick<StemExportInput, 'stepCount' | 'trackLengths'>): number {
+  const stepCount = input.stepCount ?? NUM_STEPS;
+  let period = stepCount;
+  for (const key of TRACK_KEYS) {
+    const length = Math.max(1, input.trackLengths?.[key] ?? stepCount);
+    const next = (period / gcd(period, length)) * length;
+    if (next <= LOOP_STEPS_MAX) period = next;
+  }
+  return period;
+}
+
+/**
+ * The current pattern as a song of one looped clip per track, so pattern mode
+ * goes through the same arrangement path (and the same offline render) as a
+ * song. Lanes in scope for pattern 0 — what pattern mode plays — are kept on
+ * every pass.
+ */
+export function patternAsSong(input: StemExportInput, steps: number): StemExportInput {
+  const clips = TRACK_KEYS.map((track): PatternClip => ({
+    id: `stage-${track}`, track, patternSlot: 0, startStep: 0, lengthSteps: steps, loop: true,
+  }));
+  const trackStorage = {} as StemExportInput['trackStorage'];
+  for (const key of TRACK_KEYS) trackStorage[key] = [input.currentPattern[key]];
+  return {
+    ...input,
+    arrangement: { clips, lengthSteps: steps },
+    trackStorage,
+    automationLanes: input.automationLanes
+      ?.filter((lane) => lane.scope !== 'pattern' || lane.patternIndex === 0)
+      .map((lane) => ({ ...lane, scope: 'song' as const, timeline: undefined })),
+  };
+}
+
+/**
+ * The voices' accent rule: a velocity above 100 of 127 is accented. The flare
+ * grows with how far the note stands out of its own part, so a part played at
+ * one velocity throughout does not flare on every step.
+ */
+function accentOf(velocity: number, mean: number): number {
+  if (Math.round(velocity * 127) <= 100) return 0;
+  return Math.min(1, Math.max(0.2, 0.35 + (velocity - mean) * 2.5));
+}
+
+function voiceNotes(song: StemExportInput, arrangement: Arrangement, voice: StageVoice, steps: ReturnType<typeof resolveArrangementTimeline>): StageNote[] {
+  const dt = stepDurationSeconds(song.tempo);
+  const sequence = steps.sequences[voice].steps;
+  const raw: { start: number; length: number; midi: number; velocity: number; slide: boolean }[] = [];
+  const chain = song.noteFx?.[voice satisfies NoteFxTrack];
+  if (chainIsActive(chain)) {
+    const loopLength = trackLoopLength({ stepCount: song.stepCount ?? NUM_STEPS, trackLengths: song.trackLengths ?? {} }, voice);
+    const events = renderNoteFxTimeline(sequence, chain, {
+      loopLength, passStarts: measurePassStarts(steps.measureStepCounts, loopLength), salt: 0,
+    });
+    for (const e of events) raw.push({ start: e.start, length: e.length, midi: e.pitch, velocity: e.velocity, slide: e.slide });
+  } else {
+    sequence.forEach((note, step) => {
+      if (!note) return;
+      // Pattern storage may hold note names no engine can play; they make no sound and no picture.
+      for (const name of [note.note, ...(note.chord ?? [])]) {
+        const midi = noteToMidi(name);
+        if (midi !== null) raw.push({ start: step, length: note.length ?? 1, midi, velocity: note.velocity ?? 0.8, slide: !!note.slide });
+      }
+    });
+  }
+  const mean = raw.reduce((sum, n) => sum + n.velocity, 0) / Math.max(1, raw.length);
+  const out: StageNote[] = [];
+  let previous: StageNote | null = null;
+  for (const n of raw) {
+    // A clip boundary cuts the note, as the arrangement player does.
+    const clip = clipAt(arrangement, voice, Math.floor(n.start));
+    const endStep = Math.min(n.start + n.length, clip ? clip.startStep + clip.lengthSteps : steps.totalSteps);
+    const note: StageNote = {
+      t: n.start * dt,
+      end: Math.max(n.start + 0.05, endStep) * dt,
+      midi: n.midi,
+      velocity: n.velocity,
+      accent: accentOf(n.velocity, mean),
+      // Only a note that follows on closely has something to glide from.
+      from: n.slide && previous && n.start * dt - previous.t <= 8 * dt ? previous.midi : null,
+    };
+    out.push(note);
+    previous = note;
+  }
+  return out;
+}
+
+function drumHits(steps: ReturnType<typeof resolveArrangementTimeline>, drum: StageDrum, dt: number): StageHit[] {
+  const out: StageHit[] = [];
+  steps.sequences[drum].steps.forEach((note, step) => {
+    // An open hat on the step chokes the closed one (`triggerDrums`).
+    if (!note || (drum === 'closedHat' && steps.sequences.openHat.steps[step])) return;
+    out.push({ t: step * dt, drum, velocity: note.velocity ?? 1 });
+  });
+  return out;
+}
+
+const clamp01 = (v: number): number => (v > 0 ? Math.min(1, v) : 0);
+
+/** Where each knob stands before any lane moves it. */
+function knobBase(input: StemExportInput, voice: StageVoice, knob: StageKnob): number {
+  const { synthA, synthB, bass2 } = input.params;
+  const p = voice === 'bass2'
+    ? { cutoff: bass2.cutoff, resonance: bass2.resonance, decay: bass2.decay, drive: bass2.drive }
+    : (({ filterCutoff, filterResonance, decay, drive }) => ({ cutoff: filterCutoff, resonance: filterResonance, decay, drive }))(voice === 'partA' ? synthA : synthB);
+  const scale: Record<StageKnob, number> = { cutoff: 8000, resonance: 20, decay: 2, drive: 1 };
+  return clamp01((p[knob] ?? 0) / scale[knob]);
+}
+
+function laneTracks(input: StemExportInput, arrangement: Arrangement, totalSteps: number): StageTimeline['lanes'] {
+  const resolved = resolveLaneTimeline(input.automationLanes ?? [], {
+    totalSteps, stepCount: input.stepCount ?? NUM_STEPS, songMode: true, arrangement,
+  });
+  const lanes = {} as StageTimeline['lanes'];
+  for (const voice of STAGE_VOICES) {
+    lanes[voice] = {} as Record<StageKnob, Float32Array>;
+    for (const knob of STAGE_KNOBS) {
+      const out = new Float32Array(totalSteps);
+      let held = knobBase(input, voice, knob);
+      for (let step = 0; step < totalSteps; step++) {
+        for (const { lane, value } of resolved[step]) {
+          if (lane.target === LANE_TARGET[voice] && open303ParamForLane(lane.parameter) === knob) held = value;
+        }
+        out[step] = held;
+      }
+      lanes[voice][knob] = out;
+    }
+  }
+  return lanes;
+}
+
+/** One section per run of measures in which the same patterns sound. */
+function sectionsOf(arrangement: Arrangement, totalSteps: number, stepCount: number, dt: number): StageSection[] {
+  const ids = new Map<string, number>();
+  const out: StageSection[] = [];
+  for (let step = 0; step < totalSteps; step += stepCount) {
+    const sounding = TRACK_KEYS.map((key: TrackKey) => clipAt(arrangement, key, step)?.patternSlot ?? '-').join();
+    const id = ids.get(sounding) ?? ids.size;
+    ids.set(sounding, id);
+    const end = Math.min(totalSteps, step + stepCount) * dt;
+    const last = out[out.length - 1];
+    if (last?.id === id) last.end = end;
+    else out.push({ t: step * dt, end, id });
+  }
+  return out;
+}
+
+/** Build the timeline of `song.audio.arrangement`; use {@link patternAsSong} for a pattern. */
+export function buildStageTimeline(song: StageSong): StageTimeline {
+  const input = song.audio;
+  const arrangement = input.arrangement;
+  if (!arrangement || lastClipEnd(arrangement) === 0) throw new Error('STAGE needs an arrangement with at least one clip');
+  const stepCount = input.stepCount ?? NUM_STEPS;
+  const steps = resolveArrangementTimeline(arrangement, input.trackStorage, { stepCount, trackLengths: input.trackLengths });
+  const dt = stepDurationSeconds(input.tempo);
+  const audible = (key: TrackKey): boolean => input.isTrackAudible?.(key) ?? true;
+
+  const notes = {} as StageTimeline['notes'];
+  for (const voice of STAGE_VOICES) notes[voice] = audible(voice) ? voiceNotes(input, arrangement, voice, steps) : [];
+  const hits = {} as StageTimeline['hits'];
+  for (const drum of STAGE_DRUMS) hits[drum] = audible(drum) ? drumHits(steps, drum, dt) : [];
+
+  return {
+    seed: song.seed,
+    tempo: input.tempo,
+    stepSeconds: dt,
+    stepCount,
+    totalSteps: steps.totalSteps,
+    duration: steps.totalSteps * dt,
+    notes,
+    hits,
+    lanes: laneTracks(input, arrangement, steps.totalSteps),
+    words: audible('sampler') ? buildWords(steps.sequences.sampler, song.phrases, dt) : [],
+    sections: sectionsOf(arrangement, steps.totalSteps, stepCount, dt),
+    flashes: pickFlashes([...hits.kick, ...hits.snare]),
+  };
+}
+
+/** Index of the last event at or before `t`, or -1. Events are in time order. */
+export function lastAt(events: readonly { t: number }[], t: number): number {
+  let lo = 0;
+  let hi = events.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (events[mid].t <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
+/** A lane at `t`, straight between steps: exact on the step, as the voices get it. */
+export function laneAt(tl: StageTimeline, voice: StageVoice, knob: StageKnob, t: number): number {
+  const lane = tl.lanes[voice][knob];
+  const x = Math.min(lane.length - 1, Math.max(0, t / tl.stepSeconds));
+  const i = Math.floor(x);
+  const next = lane[Math.min(lane.length - 1, i + 1)];
+  return lane[i] + (next - lane[i]) * (x - i);
+}
+
+/** Seeded noise in [0, 1): the only randomness a scene may use. */
+export function stageRandom(tl: Pick<StageTimeline, 'seed'>, ...parts: number[]): number {
+  return mixSeed(tl.seed, ...parts) / 0x100000000;
+}
