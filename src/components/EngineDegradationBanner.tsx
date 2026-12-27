@@ -34,7 +34,7 @@ export const EngineDegradationBanner = memo(function EngineDegradationBanner() {
             aria-label="Engine degradation warnings"
         >
             <div className="max-w-[1000px] mx-auto flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 sm:min-w-[45%]">
                     <span role="status" aria-live="polite" className="sr-only">
                         {issues.map(i => `${i.status === 'recovering' ? 'Retrying' : 'Warning'} ${i.subsystem}: ${i.message}`).join('. ')}
                     </span>
@@ -57,7 +57,7 @@ export const EngineDegradationBanner = memo(function EngineDegradationBanner() {
                         rest.map(renderRow)
                     )}
                 </div>
-                <div className="flex flex-wrap gap-2 shrink-0">
+                <div className="flex flex-wrap gap-2 sm:justify-end">
                     {issues.filter((i) => i.retryable).map((issue) => (
                         <button
                             key={`retry-${issue.id}`}

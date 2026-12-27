@@ -40,6 +40,13 @@ export function getTrackSlotHitRect(rectW: number, rectH: number): StepHitRect {
 /** Horizontal distance between step origins in SVG units. */
 export const STEP_PITCH = STEP_VISUAL_WIDTH + STEP_GAP;
 
+/** Where the timeline starts, right of the label column, in row units. */
+export const TIMELINE_X = 220;
+/** Right edge of the two-row pattern-slot strip (offset 30, 16 cells of 16 units, 14 painted) at label scale 1. */
+export const SLOT_STRIP_RIGHT = 30 + 15 * 16 + 14;
+/** Largest label scale that keeps the slot strip clear of the first step key. */
+export const MAX_LABEL_SCALE = (TIMELINE_X - 4) / SLOT_STRIP_RIGHT;
+
 /** Grid columns the stock 1050-unit sequencer layout was drawn for. */
 const BASE_COLUMNS = 32;
 const BASE_VIEWBOX_WIDTH = 1050;

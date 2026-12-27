@@ -4,11 +4,15 @@
 768x1024, 390x844) and in the states a user can land in. Two kinds of check:
 
 1. **Layout facts, every browser** (`tests/helpers/visual.ts` `auditLayout`): no horizontal page scroll, no header or
-   bottom-bar control clipped by the window edge, header never overlapping the scrolling region, touch targets
+   bottom-bar control clipped by the window edge, header never overlapping the scrolling region, no pattern slot under a step key,
+   no step key clipped by the grid, touch targets
    >= 32px on a coarse pointer, and zero *unexpected* console errors / failed requests (`ReleaseGuard`). States that
    fail on purpose (WASM blocked, no WebGPU) list what they are allowed to log in `INTENTIONAL`.
 2. **Pixel baselines, Linux, Chromium + Firefox**: `toHaveScreenshot` against `tests/__screenshots__/visual-showcase.spec.ts/<project>/`.
    WebKit has layout facts only until its baselines are generated on a machine that can launch it.
+   The comparison is soft: a mismatch fails the test but does not stop it, so one red CI run has the
+   `*-actual.png` of every state that differs in its `playwright-report` artifact. Take new baselines from there
+   (fonts differ on other machines) and look at each image first: a baseline also locks in the bugs it shows.
 
 ```bash
 pnpm run build

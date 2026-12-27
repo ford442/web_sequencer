@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Step grid: all steps reachable on tablets, pattern slots clear of the steps (#1802)
+- **Tablets.** The step grid applied its zoom twice, so at 768 and 1024 px the last 15 of 32 steps were clipped and the first ones started off-screen at 768 px. All 32 can be scrolled to now. Zooming on a desktop had the same fault.
+- **Pattern slots** 14–16 and 30–32 are no longer under the first step keys of the white chassis.
+- **Engine warnings.** The Retry buttons wrap instead of running off a narrow window.
+
 ### STAGE: the song as a full-screen scene, and as a video
 - **STAGE** in the toolbar draws the song while it plays: slides bend the lines, accents flare, the filter lane opens the colour, kicks move the room, TTS words appear letter by letter on their phonemes. Three scenes (**PANEL**, **ACID**, **WORDS**), on a second screen if there is one. The controls hide until the pointer moves; **Escape** always leaves.
 - **Export Video** in the bottom bar writes the same scenes to an MP4 with the offline master as sound: 16:9, 1:1 or 9:16, 720p or 1080p, 30 or 60 fps, the song, a range of bars or the looped pattern. Frames are rendered one by one from the song, so sound and picture stay within a frame however fast the machine is.
