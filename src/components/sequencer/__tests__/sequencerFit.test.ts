@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fitSequencerLayout } from '../sequencerFit';
+import { COMPACT_LAYOUT, fitSequencerLayout } from '../sequencerFit';
+import { SLOT_STRIP_RIGHT, TIMELINE_X } from '../stepHitGeometry';
 
 describe('fitSequencerLayout', () => {
     it('is null until the panel has been measured', () => {
@@ -48,5 +49,20 @@ describe('fitSequencerLayout', () => {
         const fit = fitSequencerLayout({ columns: 128, zoom: 1, availWidth: 968, availHeight: 384 })!;
         expect(fit.cssWidth / fit.viewBoxWidth).toBeGreaterThanOrEqual(0.8);
         expect(fit.cssWidth).toBeGreaterThan(968);
+    });
+
+    it('never lets the pattern slots reach under the first step key, however tall the rows are', () => {
+        for (const availHeight of [120, 384, 450, 600, 4000]) {
+            const fit = fitSequencerLayout({ columns: 32, zoom: 1, availWidth: 900, availHeight })!;
+            expect(SLOT_STRIP_RIGHT * fit.labelScale).toBeLessThan(TIMELINE_X);
+        }
+        expect(SLOT_STRIP_RIGHT * COMPACT_LAYOUT.labelScale).toBeLessThan(TIMELINE_X);
+    });
+
+    it('does not apply the zoom to the steps a second time', () => {
+        const fit = fitSequencerLayout({ columns: 32, zoom: 2, availWidth: 968, availHeight: 384 })!;
+        // --zoom-level equals the committed zoom at rest, so the ratio is 1.
+        expect(fit.timelineScaleX).toContain('scaleX(calc(var(--zoom-level) / 2))');
+        expect(COMPACT_LAYOUT.timelineScaleX).toBe('');
     });
 });

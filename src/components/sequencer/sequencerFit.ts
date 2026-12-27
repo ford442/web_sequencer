@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 import { clamp } from '@/utils/math';
-import { sequencerViewBoxWidth } from './stepHitGeometry';
+import { MAX_LABEL_SCALE, TIMELINE_X, sequencerViewBoxWidth } from './stepHitGeometry';
 
 /**
  * Fit-to-area layout for the step grid.
@@ -40,13 +40,25 @@ export interface SequencerLayoutMetrics {
     stepScaleY: number;
     /** Uniform scale for the label column (chips, mute/solo, slots) so it fits the row. */
     labelScale: number;
+    /**
+     * Horizontal CSS transform of the timeline. A layout whose SVG width already includes the zoom must
+     * not scale the steps by it again: that pushed the timeline away from the labels and clipped its end.
+     */
+    timelineScaleX: string;
 }
 
-/** The pre-fit geometry: 60-unit rows, 50-unit steps, full-size labels. */
+/** The pre-fit geometry: 60-unit rows, 50-unit steps. Used until the panel is measured, and in melodic mode. */
 export const LEGACY_LAYOUT: SequencerLayoutMetrics = {
     rowPitch: BASE_ROW_PITCH,
     stepScaleY: 1,
-    labelScale: 1,
+    labelScale: MAX_LABEL_SCALE,
+    timelineScaleX: 'scaleX(var(--zoom-level))',
+};
+
+/** Touch layout: the SVG's CSS width (`sequencerCssWidth`) carries the whole zoom. */
+export const COMPACT_LAYOUT: SequencerLayoutMetrics = {
+    ...LEGACY_LAYOUT,
+    timelineScaleX: '',
 };
 
 export const SequencerLayoutContext = createContext<SequencerLayoutMetrics>(LEGACY_LAYOUT);
@@ -66,6 +78,15 @@ export interface SequencerFit extends SequencerLayoutMetrics {
     viewBoxHeight: number;
     /** Rows needed more room than the panel has; the panel should scroll vertically. */
     scrollY: boolean;
+}
+
+/**
+ * 1 at rest. While a zoom gesture runs, `--zoom-level` is ahead of the committed `zoom` this layout was
+ * computed for (useTimelineZoom), and the timeline stretches from its own start to show it.
+ */
+function liveZoomScale(zoom: number): string {
+    const ratio = `var(--zoom-level) / ${zoom}`;
+    return `translateX(calc(${TIMELINE_X}px * (1 - ${ratio}))) scaleX(calc(${ratio}))`;
 }
 
 /** Returns null while the panel has not been measured (first paint, jsdom). */
@@ -103,6 +124,7 @@ export function fitSequencerLayout(input: FitInput): SequencerFit | null {
         scrollY,
         rowPitch,
         stepScaleY: (rowPitch - STEP_ROW_GAP) / BASE_STEP_HEIGHT,
-        labelScale: clamp(rowPitch / BASE_ROW_PITCH, 0.62, 1.3),
+        labelScale: clamp(rowPitch / BASE_ROW_PITCH, 0.62, MAX_LABEL_SCALE),
+        timelineScaleX: liveZoomScale(zoom),
     };
 }

@@ -18,7 +18,7 @@ import {
 import { RackPanelChrome } from './ui/RackPanelChrome';
 import type { HighlightTrackStep } from './sequencer/SequencerRow';
 import { sequencerCssWidth, sequencerViewBoxWidth } from './sequencer/stepHitGeometry';
-import { fitSequencerLayout, LEGACY_LAYOUT, SequencerLayoutContext } from './sequencer/sequencerFit';
+import { COMPACT_LAYOUT, fitSequencerLayout, LEGACY_LAYOUT, SequencerLayoutContext } from './sequencer/sequencerFit';
 import { useCompactLayoutOptional } from '@/contexts/CompactLayoutContext';
 import { useTransportMixStore } from '@/stores/transportMixStore';
 import { gridColumns, trackLoopLength } from '@/utils/songMeter';
@@ -270,7 +270,7 @@ export const MainSequencer = memo(forwardRef<MainSequencerHandle, MainSequencerP
         availWidth: area.width,
         availHeight: area.height,
     });
-    const layout = fit ?? LEGACY_LAYOUT;
+    const layout = fit ?? (isCompactLayout && !melodicMode ? COMPACT_LAYOUT : LEGACY_LAYOUT);
 
     return (
         <div

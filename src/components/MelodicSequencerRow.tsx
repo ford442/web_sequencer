@@ -2,6 +2,7 @@ import React, { forwardRef, useImperativeHandle, useRef, useCallback, useLayoutE
 import { MelodicStep } from './MelodicStep';
 import { GridIndicators } from './GridIndicators';
 import { TrackSlotStrip } from './sequencer/TrackSlotButton';
+import { MAX_LABEL_SCALE } from './sequencer/stepHitGeometry';
 import { TrackMuteSoloButtons } from './sequencer/TrackMuteSoloButtons';
 import { TrackLoopLengthChip } from './sequencer/TrackLoopLengthChip';
 import { PianoRollChip } from './sequencer/PianoRollChip';
@@ -218,6 +219,7 @@ export const MelodicSequencerRow = memo(forwardRef<MelodicSequencerRowHandle, Me
 
     return (
       <g transform={`translate(0, ${rowIndex * 80})`}>
+        <g transform={`scale(${MAX_LABEL_SCALE})`}>
         {/* Track label */}
         <g
           className="track-label"
@@ -262,6 +264,7 @@ export const MelodicSequencerRow = memo(forwardRef<MelodicSequencerRowHandle, Me
         {/* Pattern slots */}
         <g transform="translate(30, 16)">
           {renderedTrackSlots}
+        </g>
         </g>
 
         {/* Grid indicators and Steps wrapped in zoom scale */}

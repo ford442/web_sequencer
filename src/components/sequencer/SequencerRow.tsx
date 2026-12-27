@@ -54,7 +54,7 @@ export const SequencerRow = memo(forwardRef<SequencerRowHandle, SequencerRowProp
         automation, rests, viewMode, automationParam, onAutomationChange, alignment,
         focusedCell, onStepRef, onStepGridKeyDown,
         columns = NUM_STEPS, loopLength = columns, stepsPerBeat = 4, stepsPerBar = 16 } = props;
-    const { rowPitch, stepScaleY, labelScale } = useContext(SequencerLayoutContext);
+    const { rowPitch, stepScaleY, labelScale, timelineScaleX } = useContext(SequencerLayoutContext);
     const stepRefs = useRef<(SVGGElement | null)[]>([]);
     const lastStepRef = useRef(-1);
     const lastActiveIndexRef = useRef(-1);
@@ -249,7 +249,8 @@ export const SequencerRow = memo(forwardRef<SequencerRowHandle, SequencerRowProp
                 {renderedTrackSlots}
             </g>
             </g>
-            <g style={{ transform: `scale(var(--zoom-level), ${stepScaleY})`, transformOrigin: '0 0' }} transform="translate(220, 0)">
+            {/* The steps carry their own TIMELINE_X offset. */}
+            <g style={{ transform: `${timelineScaleX} scaleY(${stepScaleY})`, transformOrigin: '0 0' }}>
                 <GridIndicators columns={columns} stepsPerBeat={stepsPerBeat} stepsPerBar={stepsPerBar} />
                 {renderedSteps}
             </g>
