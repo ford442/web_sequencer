@@ -6,6 +6,7 @@ import type { ScaleDefinition } from '../utils/musicTheory'
 import type { SongSnapshot } from '../constants/appDefaults'
 import { midiMapStore, useMidiMapStore } from '../stores/midiMapStore'
 import { useTransportSyncStore } from '../stores/transportSyncStore'
+import { stageStore } from '../stores/stageStore';
 import { RoomButton } from './RoomButton';
 import { HelpTip } from './help/HelpTip'
 import { TransportSyncControls } from './TransportSyncControls'
@@ -336,6 +337,15 @@ export const TransportToolbar = memo(function TransportToolbar({
                     className={`h-7 w-8 font-orbitron text-xs font-bold transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${is3DMode ? 'bg-cyan-600 text-white border border-cyan-400 shadow-[0_0_10px_rgba(6,182,212,0.5)]' : 'bg-zinc-800 text-cyan-500 border border-zinc-700 hover:bg-zinc-700'}`}
                 >
                     3D
+                </button>
+
+                <button type="button"
+                    onClick={() => stageStore.set('live')}
+                    aria-label="Open STAGE"
+                    title="STAGE: full-screen visuals played by the song (Esc leaves)"
+                    className="h-7 px-3 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 bg-zinc-800 text-pink-400 border border-zinc-700 hover:bg-zinc-700"
+                >
+                    STAGE
                 </button>
 
                 <RoomButton />

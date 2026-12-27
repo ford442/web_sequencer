@@ -31,6 +31,7 @@ import {
 import { engineTelemetry, logEngineFallback } from '@/utils/engineTelemetry';
 import { onWebGpuDeviceChange, probeWebGPU } from '@/engines/backends/webgpuProbe';
 import { GPU_303_MAX_BYTES } from '@/webgpu/deviceRequirements';
+import { submitDsp } from '../webgpu/gpuDspGate';
 
 // Defined in their own module so the render worker does not import this file.
 export { GPU_HIGHFID_MODEL_ID, isGpuHighFidModel } from '@/engines/gpuHighFidModel';
@@ -558,7 +559,7 @@ export class WebGpu303Engine {
     pass.dispatchWorkgroups(1);
     pass.end();
     encoder.copyBufferToBuffer(buffers.output, 0, buffers.read, 0, bufferSize);
-    device.queue.submit([encoder.finish()]);
+    submitDsp(device.queue, [encoder.finish()]);
 
     await buffers.read.mapAsync(GPUMapMode.READ);
     const mapped = new Float32Array(buffers.read.getMappedRange(), 0, numSamples);

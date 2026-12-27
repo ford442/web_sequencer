@@ -376,6 +376,14 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: 'stage',
+    title: 'STAGE and video export',
+    summary: 'Full-screen visuals played by the song itself, and the same as an MP4 clip.',
+    body: 'STAGE draws the notes, slides, accents, filter lanes and lyrics as they sound; Esc leaves. Flashes are held to three per second, and CALM has none. Export Video renders the same scenes frame by frame with the offline master as sound.',
+    keywords: ['stage', 'video', 'visuals', 'export', 'mp4', 'clip'],
+    category: 'general',
+  },
+  {
     id: 'shortcuts-overview',
     title: 'Keyboard shortcuts',
     summary: 'Press ? or click Help in the bottom bar. Space = play, Ctrl+C/V = copy/paste steps.',

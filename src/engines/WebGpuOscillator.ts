@@ -23,6 +23,7 @@ import {
 } from './backends/gpuFilter';
 import { maxFilterCutoff } from './backends/filterSource';
 import { oscillatorShader } from './WebGpuOscillatorShader';
+import { submitDsp } from '../webgpu/gpuDspGate';
 // The WGSL lives in WebGpuOscillatorShader.ts. This file handles GPU resource management and buffer pooling.
 // See PERFORMANCE_MIGRATION_STRATEGY.md for migration context.
 
@@ -493,7 +494,7 @@ export class WebGpuOscillator {
         passEncoder.end();
 
         commandEncoder.copyBufferToBuffer(outputBuffer, 0, readBuffer, 0, audioBytes);
-        this.device.queue.submit([commandEncoder.finish()]);
+        submitDsp(this.device.queue, [commandEncoder.finish()]);
 
         // 5. Readback
         try {

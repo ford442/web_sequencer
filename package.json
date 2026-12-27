@@ -53,6 +53,7 @@
     "lint:ratchet": "node scripts/lint-ratchet.mjs",
     "lint:ratchet:update": "node scripts/lint-ratchet.mjs --update",
     "lint:strict": "ESLINT_STRICT=1 eslint . && node scripts/check-root.mjs",
+    "perf:stage": "node scripts/measure-stage-glitches.mjs",
     "check:root": "node scripts/check-root.mjs",
     "gen:ai-song-schema": "vite-node scripts/gen-ai-song-schema.ts --",
     "check:ai-song-schema": "vite-node scripts/gen-ai-song-schema.ts -- --check",

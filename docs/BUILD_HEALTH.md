@@ -296,3 +296,11 @@ Both are in the budget PR, each with the measured bytes in the commit message an
 - The offline 303 render worker in a browser: the smoke's stem export fell back for BASS 2 and never reached it.
 - `deploy.py` against the real endpoint (dry run only; no token used).
 - The `WamFilter.test.ts:176` fix was exercised under synthetic CPU load, not on CI hardware.
+
+## 2026-12-27 release gate and STAGE
+
+`main` (a5f7b69) measured 4,372,749 B in `dist/assets` against the 4,361,000 B row: 11,749 B over before anything was added. No row was raised. Paid for by what the bundle carried without using it:
+
+- Shader template literals ship without comments and indentation (`scripts/shader-strings.mjs`), starter packs write runs of empty steps as a count (`scripts/pack-json.mjs`), and Tailwind no longer emits `--tw-*-opacity` variables that nothing sets: 4,372,749 → 4,310,003 B.
+- Both generated validators drop the parts of their embedded schemas that nothing reads, and write plain type errors through a shorter helper (`scripts/ajvStandalone.ts`). Verdicts and errors were compared with the old ones on about 25,000 randomised tool inputs and 3,000 mutated packs: no difference. `agentHookChunkMaxBytes` is lowered with it.
+- STAGE and the video export are one new lazy chunk, `StageRoot`, with the new row `stageChunkMaxBytes`.

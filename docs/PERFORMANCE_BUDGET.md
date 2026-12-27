@@ -37,6 +37,7 @@ total would absorb.
 | `vendor-react` chunk | < 61 KB br | 56.7 KB |
 | `vendor-onnx` chunk | < 108 KB br | 100.0 KB |
 | Collab WebRTC chunk (lazy; loaded by SHARE or JOIN) | < 13.9 KB br | 13.1 KB (`openRoom`, 2026-12-25) |
+| STAGE chunk (lazy; loaded by STAGE or Export Video) | < 25.6 KB br | 24.2 KB (`StageRoot`, 2026-12-27) |
 | Largest worklet chunk | < 31 KB br | 28.5 KB (`rubberband-processor`) |
 | `dist/assets/` total, excluding `.wasm` | < 990 KB br | 975.6 KB (2026-11-17, with session packs) |
 
@@ -130,6 +131,25 @@ GPU reads the same on `high` and `low`; the difference shows once it misses fram
 
 What to expect: **0 submits per second** with the curve editor open and nothing
 moving (`tests/gfx-perf.spec.ts`), and 0 draws in the 3D Studio with reduced motion.
+
+<a id="stage"></a>
+### STAGE: audio glitches, open and closed
+
+The rule is that audio glitches do not rise while STAGE is open. `pnpm run perf:stage` measures it against
+`pnpm run preview`: the default pattern plays, STAGE is closed and open for 60 s in turn, and Chrome's
+`AudioContext.playbackStats` counts how often the audio device ran dry. Close everything else first; a
+test run beside it gave up to 18 underruns a minute whether STAGE was open or not.
+
+| Machine | STAGE | Minutes | Underruns | Page fps |
+|---|---|---|---|---|
+| 4-core cloud container, no GPU (2026-12-27) | closed | 3 | 0 | 60 |
+| | open, `auto`: software adapter refused, Canvas2D scene | 3 | 0 | 53–60 |
+| | closed | 1 | 0 | 60 |
+| | open, `high`: WebGPU scene on the software adapter (worst case) | 1 | 0 | 37 |
+| **Mid-range laptop with a GPU** | | | **not measured yet** | |
+
+The container has no sound card, so its audio device is Chrome's silent one. The laptop row is still
+owed: run the script on one and fill it in.
 
 ### ONNX Runtime loading
 

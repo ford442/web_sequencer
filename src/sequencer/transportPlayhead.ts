@@ -10,6 +10,16 @@
  */
 import type { TrackKey } from '@/types';
 
+/** Where the step stands in the run: what a view needs to follow the sound itself. */
+export interface PlayheadRun {
+    /** Steps since PLAY (never wraps). */
+    absStep: number;
+    /** Song position on the linear player, or null in pattern / session mode. */
+    songStep: number | null;
+    /** AudioContext time the step sounds at. */
+    audioTime: number;
+}
+
 export interface PlayheadSnapshot {
     /** Clock step last played, or -1 while stopped. */
     step: number;
@@ -19,6 +29,8 @@ export interface PlayheadSnapshot {
     at: number;
     /** Length of one step in seconds at the current tempo. */
     stepSeconds: number;
+    /** The step's place in the run, or null while stopped. */
+    run: PlayheadRun | null;
     /** Bumped on every publish, so a frame loop can skip unchanged snapshots. */
     version: number;
 }
@@ -34,6 +46,7 @@ const state: PlayheadSnapshot = {
     trackSteps: { ...STOPPED_STEPS },
     at: 0,
     stepSeconds: 0.125,
+    run: null,
     version: 0,
 };
 const listeners = new Set<Listener>();
@@ -49,17 +62,19 @@ export const transportPlayhead = {
      * `trackSteps` is captured when the step is computed (the arrangement
      * frame it comes from is reused on the next tick).
      */
-    publish(step: number, trackSteps: Readonly<Record<TrackKey, number>>, stepSeconds: number): void {
+    publish(step: number, trackSteps: Readonly<Record<TrackKey, number>>, stepSeconds: number, run: PlayheadRun | null = null): void {
         state.step = step;
         Object.assign(state.trackSteps, trackSteps);
         state.at = now();
         state.stepSeconds = stepSeconds > 0 ? stepSeconds : state.stepSeconds;
+        state.run = run;
         state.version += 1;
         listeners.forEach((fn) => fn(state));
     },
     stop(): void {
         if (state.step === -1) return;
         state.step = -1;
+        state.run = null;
         Object.assign(state.trackSteps, STOPPED_STEPS);
         state.version += 1;
         listeners.forEach((fn) => fn(state));

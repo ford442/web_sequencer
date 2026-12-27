@@ -160,6 +160,16 @@ describe('exportStemsToZip audio tracks', () => {
         expect(peak(encoded[paths.indexOf('stems/master.wav')])).toBe(0);
     });
 
+    it('hands the master and the dry sum to onMaster instead of encoding files', async () => {
+        const onMaster = vi.fn<(master: AudioBuffer, drySum: AudioBuffer) => void>();
+        await exportStemsToZip(input(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, onMaster });
+        expect(onMaster).toHaveBeenCalledOnce();
+        const [master, drySum] = onMaster.mock.calls[0];
+        expect(peak(master)).toBe(0.25);
+        expect(peak(drySum)).toBe(0.25);
+        expect(encoded).toHaveLength(0);
+    });
+
     it('exports a pattern-mode song without audio stems', async () => {
         const entries = await exportStemsToZip(input(), { masterChain: 'dry-exclusive', sampleRate: SAMPLE_RATE, useSongMode: false }) as unknown as { path: string }[];
         expect(entries.map((e) => e.path).some((p) => p.includes('audio-'))).toBe(false);

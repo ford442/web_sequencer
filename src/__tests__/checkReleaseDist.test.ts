@@ -253,6 +253,7 @@ describe('check-release-dist WASM export gate', () => {
 describe.each([
     { label: 'agent hook chunk', row: 'agentHookChunkMaxBytes', file: 'AgentBridge-QwErTy12.js' },
     { label: 'collab webrtc chunk', row: 'collabWebrtcChunkMaxBytes', file: 'openRoom-QwErTy12.js' },
+    { label: 'stage chunk', row: 'stageChunkMaxBytes', file: 'StageRoot-QwErTy12.js' },
 ] as const)('check-release-dist $label', ({ label, row, file }) => {
     const BUDGET = (JSON.parse(readFileSync(join(ROOT, 'dist-budget.json'), 'utf8')) as {
         compressed: Record<typeof row, number>;

@@ -35,6 +35,7 @@ import {
 import { distortionShader } from './WebGpuDistortionShader';
 import type { DistortionStage } from './distortionStages';
 import { TableDistortionNode, type DistortionCurve as Curve } from './TableDistortionNode';
+import { submitDsp } from '../webgpu/gpuDspGate';
 
 /** What a bake needs from the GPU: the shared device, or nothing (the oscillator owns its lifecycle). */
 export interface DistortionGpu {
@@ -245,7 +246,7 @@ export class WebGpuDistortion implements DistortionStage {
             pass.dispatchWorkgroups(Math.ceil(GPU_DISTORTION_TABLE_SIZE / WORKGROUP_SIZE), GPU_DISTORTION_CURVE_COUNT);
             pass.end();
             encoder.copyBufferToBuffer(bankBuffer, 0, readBuffer, 0, GPU_DISTORTION_BANK_BYTES);
-            device.queue.submit([encoder.finish()]);
+            submitDsp(device.queue, [encoder.finish()]);
 
             await readBuffer.mapAsync(GPUMapMode.READ);
             const bank = new Float32Array(total);

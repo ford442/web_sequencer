@@ -192,7 +192,7 @@ export const StartOverlay: React.FC<StartOverlayProps> = React.memo(({
         <div
             ref={trapRef}
             data-testid="start-overlay"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827] bg-opacity-95 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/95 backdrop-blur-sm"
             role="dialog"
             aria-modal="true"
             aria-labelledby="start-overlay-title"

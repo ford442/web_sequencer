@@ -1,0 +1,84 @@
+/**
+ * Audio glitches with STAGE closed and open (docs/PERFORMANCE_BUDGET.md#stage).
+ *
+ *   pnpm run build && pnpm run preview      # in one terminal
+ *   pnpm run perf:stage                     # in another, with nothing else running
+ *
+ *   --seconds=60  --pairs=2  --headless  --url=http://localhost:4173/  --quality=auto|high|low
+ *   --software    use Chromium's software WebGPU adapter
+ *
+ * It plays the default pattern and reads `AudioContext.playbackStats` (Chrome):
+ * the browser's own count of moments the audio device ran dry.
+ */
+import { chromium } from '@playwright/test';
+
+const flag = (name, fallback) => {
+    const arg = process.argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+    return arg === undefined ? fallback : arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : true;
+};
+const seconds = Number(flag('seconds', 60));
+const pairs = Number(flag('pairs', 2));
+const quality = String(flag('quality', 'auto'));
+const software = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader'];
+
+const browser = await chromium.launch({
+    headless: Boolean(flag('headless', false)),
+    args: ['--autoplay-policy=no-user-gesture-required', ...(flag('software', false) ? software : [])],
+});
+try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await page.addInitScript((q) => {
+        localStorage.setItem('hyphon.graphicsQuality', q);
+        const Native = window.AudioContext;
+        window.AudioContext = class extends Native {
+            constructor(...args) {
+                super(...args);
+                window.__context = this;
+            }
+        };
+    }, quality);
+    await page.goto(new URL('?e2e=1&chassis=off', String(flag('url', 'http://localhost:4173/'))).href);
+    await page.getByTestId('initialize-system').click({ timeout: 120_000 });
+    await page.getByRole('button', { name: 'Start Playback', exact: true }).click({ timeout: 120_000 });
+    // Starting up has underruns of its own.
+    await page.waitForTimeout(5000);
+    if (!(await page.evaluate(() => 'playbackStats' in window.__context))) throw new Error('this browser has no AudioContext.playbackStats');
+
+    await page.evaluate(() => {
+        window.__frames = 0;
+        const count = () => {
+            window.__frames++;
+            requestAnimationFrame(count);
+        };
+        count();
+    });
+    const read = () => page.evaluate(() => {
+        const { underrunEvents, underrunDuration } = window.__context.playbackStats.toJSON();
+        return { underrunEvents, underrunDuration, frames: window.__frames, at: performance.now() };
+    });
+    const rows = [];
+    // Every other pair the other way round, so a drift over time favours neither.
+    const order = Array.from({ length: pairs }, (_, i) => (i % 2 ? ['open', 'closed'] : ['closed', 'open'])).flat();
+    for (const stage of order) {
+        const before = await read();
+        if (stage === 'open') await page.getByRole('button', { name: 'Open STAGE' }).click();
+        await page.waitForTimeout(seconds * 1000);
+        const after = await read();
+        const status = stage === 'open' ? await page.getByTestId('stage').getByRole('status').textContent().catch(() => '') : '';
+        if (stage === 'open') {
+            await page.keyboard.press('Escape');
+            await page.waitForTimeout(1000);
+        }
+        rows.push({
+            stage,
+            seconds: Math.round((after.at - before.at) / 1000),
+            underruns: after.underrunEvents - before.underrunEvents,
+            'lost ms': Math.round((after.underrunDuration - before.underrunDuration) * 1000),
+            'page fps': Math.round((after.frames - before.frames) / ((after.at - before.at) / 1000)),
+            drawn: stage === 'open' ? status || 'WebGPU' : '',
+        });
+    }
+    console.table(rows);
+} finally {
+    await browser.close();
+}

@@ -52,12 +52,14 @@ Only these markdown files may live at the repository root. `pnpm run check:root`
 | [docs/collab.md](docs/collab.md) | Collaboration (#1597): the project as a Yjs document — subsystem maps, the lossless `SavedSongData` codec, ProjectStore v2's `doc.ylog`, the BroadcastChannel provider, `?collab=local`; stores bound to the doc, per-editor undo and the history panel (P2); rooms between machines, `?collab=webrtc`: protocol, threat model, presence, playing in time (P3) |
 | [docs/arrangement.md](docs/arrangement.md) | Arrangement timeline: clips, linear player, Song Mode projection, v5 schema, capture |
 | [docs/audio-tracks.md](docs/audio-tracks.md) | Audio tracks (#1629): audio clips on the arrangement (schema v6), the content-addressed media store, drag-and-drop import, the streamed clip player worklet, patch sockets, audio-track stems |
+| [docs/stage.md](docs/stage.md) | STAGE and the video export: the timeline, scenes, renderer, live clock, how it stands back for audio, flash limit, tests |
 | [docs/audio-recording.md](docs/audio-recording.md) | Audio recording (#1498 P1): the input picker and raw input constraints, the `recorder-processor` take ring, the OPFS WAV / RF64 take writer worker, crash recovery, sampler REC |
 | [docs/piano-roll.md](docs/piano-roll.md) | Piano roll: a view over `PartSequence.steps`, pure edits through the pattern handlers, WebGPU / Canvas2D quad renderer, keyboard + screen reader |
 | [docs/note-fx.md](docs/note-fx.md) | Note FX chain (arp / ratchet / chord / euclid / humanize): pure steps → events, identical live and offline, automation, freeze to pattern |
 | [docs/PERFORMANCE_BUDGET.md](docs/PERFORMANCE_BUDGET.md) | Audio-thread budget, auto-degrade order, offline 303 metrics |
 | [docs/adr/0001-wam2-host.md](docs/adr/0001-wam2-host.md) | WAM2 host Phase A: SDK pin, allowlist, CSP, integrity, lifecycle |
 | [docs/adr/0002-collab-transport.md](docs/adr/0002-collab-transport.md) | Collaboration between machines: why an in-repo WebRTC provider, how signalling is run, STUN/TURN |
+| [docs/adr/0003-video-muxer.md](docs/adr/0003-video-muxer.md) | Video export: why a small in-repo MP4 writer, and what it does |
 
 ---
 

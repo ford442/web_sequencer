@@ -211,9 +211,6 @@
   }
 
   /* Remove transparency effects */
-  .bg-opacity-50,
-  .bg-opacity-80,
-  .bg-opacity-90,
   .fill-opacity-60,
   .fill-opacity-40 {
     opacity: 1 !important;

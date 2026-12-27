@@ -13,6 +13,7 @@ import { helpDiscoveryStore } from '../stores/helpDiscoveryStore'
 import { HelpTip } from './help/HelpTip'
 import { LoadingButton } from './LoadingButton'
 import { historyPanelStore } from '../stores/historyPanelStore'
+import { stageStore } from '../stores/stageStore';
 
 interface BottomBarProps {
     viewMode: 'notes' | 'automation'
@@ -329,6 +330,14 @@ export const BottomBar = memo(function BottomBar({
                     title={isImportingAISong ? "Cannot export while importing AI song" : "Export dry stems (WAV ZIP)"}
                 >
                     <span aria-hidden="true">🎚 Export Stems</span>
+                </button>
+                <button type="button"
+                    onClick={() => stageStore.set('export')}
+                    aria-label="Export video"
+                    className="h-6 px-2 text-[10px] font-bold text-pink-400 bg-zinc-900 border border-pink-900/50 transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded hover:bg-pink-950/30 hover:scale-105 active:scale-95"
+                    title="Export the song as a video clip (MP4)"
+                >
+                    <span aria-hidden="true">🎬 Export Video</span>
                 </button>
                 <button type="button"
                     onClick={() => !isImportingAISong && setIsAISongModalOpen(true)}
