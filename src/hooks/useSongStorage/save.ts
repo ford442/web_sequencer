@@ -20,7 +20,7 @@ import { liveProject } from '@/collab/liveProject';
 import { BOUND_SONG_FIELDS, readBoundStores } from '@/collab/appBindings';
 import type { SongFieldValues } from '@/collab/binding';
 import { audioBufferToWav, blobToBase64 } from '@/utils/audioExport';
-import { SAVED_SONG_DATA_VERSION } from '@/utils/trackStorageUtils';
+import { SAVED_SONG_DATA_VERSION, SAVED_SONG_DATA_VERSION_WITH_TEMPO_MAP } from '@/constants';
 import { midiMapStore } from '@/stores/midiMapStore';
 import { midiOutStore } from '@/stores/midiOutStore';
 import { hintsForSong } from '@/midi/noteOut/routing';
@@ -74,12 +74,13 @@ export async function buildSongData(sources: SaveSources): Promise<SavedSongData
     const optional = <K extends keyof SavedSongData>(key: K, value: SavedSongData[K] | undefined) =>
         (value === undefined ? {} : { [key]: value }) as Partial<SavedSongData>;
     return {
-        version: SAVED_SONG_DATA_VERSION,
+        version: bound.tempoMap ? SAVED_SONG_DATA_VERSION_WITH_TEMPO_MAP : SAVED_SONG_DATA_VERSION,
         pattern: bound.pattern,
         tempo: bound.tempo,
         stepCount: bound.stepCount,
         timeSignature: bound.timeSignature,
         swing: bound.swing,
+        ...optional('tempoMap', bound.tempoMap as SavedSongData['tempoMap']),
         ...optional('trackLengths', bound.trackLengths as SavedSongData['trackLengths']),
         ambianceUrl: bound.ambianceUrl,
         backgroundImage: transportMixStore.getSnapshot().backgroundImage,

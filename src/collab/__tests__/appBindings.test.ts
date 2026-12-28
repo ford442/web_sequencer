@@ -13,6 +13,7 @@ import { instrumentStore } from '@/stores/instrumentStore';
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { arrangementStore, sessionDocumentStore } from '@/stores/songRecordStore';
+import { tempoMapStore } from '@/stores/tempoMapStore';
 import { audioTrackStore } from '@/stores/audioTrackStore';
 import { mixerStore, setMixerStrip } from '@/stores/mixerStore';
 import { trackMuteSoloStore } from '@/stores/trackMuteSoloStore';
@@ -21,6 +22,7 @@ import { automationStore } from '@/stores/automationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
 import { defaultNoteFxChain } from '@/sequencer/noteFx/types';
 import { setLocks } from '@/sequencer/paramLocks/locks';
+import { putMeterEvent, putTempoEvent } from '@/arrangement/tempoMapEdit';
 import { placeClip, splitClip, updateClip } from '@/arrangement/model';
 import { getActivePatchController, restorePatchFromSong } from '@/audio/graph';
 import type { Arrangement, AudioClip, SavedSongData, UnifiedAutomationLane } from '@/types';
@@ -30,6 +32,7 @@ function resetStores(): void {
     instrumentStore.reset();
     transportMixStore.reset();
     arrangementStore.reset();
+    tempoMapStore.reset();
     audioTrackStore.reset();
     mixerStore.reset();
     sessionDocumentStore.reset();
@@ -119,6 +122,18 @@ describe('app bindings: every bound domain is undoable', () => {
                 id: 'clip-1', track: 'kick', patternSlot: 0, startStep: 0, lengthSteps: 16, loop: true,
             })),
             label: /^add clip$/,
+        },
+        {
+            name: 'tempo map',
+            read: () => tempoMapStore.getSnapshot(),
+            write: () => tempoMapStore.set((m) => putTempoEvent(m, { beat: 16, bpm: 90, curve: 'step' })),
+            label: /^add tempo event$/,
+        },
+        {
+            name: 'meter change',
+            read: () => tempoMapStore.getSnapshot(),
+            write: () => tempoMapStore.set((m) => putMeterEvent(m, { bar: 4, numerator: 3, denominator: 4 })),
+            label: /^add meter change$/,
         },
         {
             name: 'audio tracks',

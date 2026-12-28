@@ -6,6 +6,7 @@
  *   trackStorage, activeTrackSlots, ttsPhrases   samplerBanksStore
  *   tempo, swing, stepCount, timeSignature, trackLengths, ambianceUrl
  *                      transportMixStore (the mixer subsystem)
+ *   tempoMap           tempoMapStore (tempo and meter events, #1828)
  *   arrangement, songStructure   arrangementStore (songStructure is its projection)
  *   audioTracks, media           audioTrackStore (#1629)
  *   mixer              mixerStore (channel strips, mute, solo; #1796)
@@ -22,7 +23,7 @@
  * read back by the codec matches what `getSongData` always wrote.
  */
 
-import type { Arrangement, Pattern, SavedSongData, SongMixer, UnifiedAutomationLane } from '@/types';
+import type { Arrangement, Pattern, SavedSongData, SongMixer, SongTempoMap, UnifiedAutomationLane } from '@/types';
 import { normalizeMixer } from '@/audio/mixer/model';
 import type { SessionDocument } from '@/session/types';
 import type { TrackKey } from '@/constants/appDefaults';
@@ -31,6 +32,7 @@ import { instrumentStore, type InstrumentParams } from '@/stores/instrumentStore
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { arrangementStore, sessionDocumentStore } from '@/stores/songRecordStore';
+import { tempoMapStore } from '@/stores/tempoMapStore';
 import { audioTrackStore } from '@/stores/audioTrackStore';
 import { mixerStore } from '@/stores/mixerStore';
 import type { ValueStore } from '@/stores/valueStore';
@@ -39,6 +41,7 @@ import { automationStore } from '@/stores/automationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
 import { NOTE_FX_TRACKS } from '@/sequencer/noteFx/types';
 import { normalizeArrangement, projectArrangement } from '@/arrangement/model';
+import { normalizeTempoMap } from '@/arrangement/tempoMap';
 import { migrateTrackStorage } from '@/utils/trackStorageUtils';
 import type { TimeSignature } from '@/utils/musicTheory';
 import type { TrackLengths } from '@/utils/songMeter';
@@ -157,6 +160,22 @@ const transportMixBinding: DocBinding = {
         if (typeof values.ambianceUrl === 'string') transportMixStore.setAmbianceUrl(values.ambianceUrl);
     },
 };
+
+/** `store` is injected by tests that run two tabs in one process. */
+export function createTempoMapBinding(store: ValueStore<SongTempoMap | null> = tempoMapStore): DocBinding {
+    // Absent without events, as the save format has it.
+    const read = memoByKey((map: SongTempoMap | null): SongFieldValues => ({ tempoMap: map ?? undefined }));
+    return {
+        name: 'tempoMap',
+        fields: ['tempoMap'],
+        subscribe: store.subscribe,
+        version: store.getSnapshot,
+        read: () => read(store.getSnapshot()),
+        apply(values) {
+            store.set(normalizeTempoMap(values.tempoMap) ?? null);
+        },
+    };
+}
 
 let arrangementCache: { arrangement: Arrangement; stepCount: number; values: SongFieldValues } | null = null;
 /** Recomputed only when the arrangement or the measure length changes. */
@@ -306,6 +325,7 @@ export function createAppBindings(): DocBinding[] {
         paramsBinding,
         samplerBanksBinding,
         transportMixBinding,
+        createTempoMapBinding(),
         arrangementBinding,
         audioTracksBinding,
         createMixerBinding(),

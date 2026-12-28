@@ -2,7 +2,7 @@
  * Loaded songs, made current (#1597 P2 split of `useSongStorage`). Pure: no
  * stores, no engine.
  *
- * `normalizeLoadedSong` turns any saved song (v1–v7, an import's output) into
+ * `normalizeLoadedSong` turns any saved song (v1–v9, an import's output) into
  * the bound fields at the current schema, exactly as the old `loadCloudData`
  * did field by field: legacy meters resolve to 32 steps 4/4 straight, v1–v4
  * song structures become arrangements, sampler banks gain their mode and
@@ -17,6 +17,7 @@ import { DEFAULT_BASS2_PARAMS } from '@/constants';
 import { convertHyphonLanes } from '@/stores/automationStore';
 import { normalizeSongNoteFx } from '@/sequencer/noteFx/params';
 import { normalizeArrangement, projectArrangement, songStructureToArrangement } from '@/arrangement/model';
+import { normalizeTempoMap } from '@/arrangement/tempoMap';
 import { audioTrackStateOf } from '@/arrangement/audioTracks';
 import { normalizeMixer } from '@/audio/mixer/model';
 import { migrateSavedSongSession } from '@/session/migrate';
@@ -102,6 +103,8 @@ export function normalizeLoadedSong(song: SavedSongData, current: Partial<SavedS
         swing: meter.swing,
         stepCount: meter.stepCount,
         timeSignature: meter.timeSignature,
+        // v9 (#1828): a song without events plays at `tempo` all through.
+        tempoMap: normalizeTempoMap(song.tempoMap),
         trackLengths: Object.keys(meter.trackLengths).length > 0 ? meter.trackLengths : undefined,
         ambianceUrl: song.ambianceUrl ?? current.ambianceUrl,
         ...(arrangement

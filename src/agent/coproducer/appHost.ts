@@ -21,6 +21,7 @@ import type { Note, PartSequence, SavedSongData, TrackKey } from '../../types';
 import { SAVED_SONG_DATA_VERSION, TRACK_KEYS } from '../../constants';
 import { automationStore } from '../../stores/automationStore';
 import { noteFxStore } from '../../stores/noteFxStore';
+import { tempoMapStore } from '../../stores/tempoMapStore';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { migrateTrackStorage } from '../../utils/trackStorageUtils';
 import { resolveSongMeter } from '../../utils/songMeter';
@@ -77,6 +78,7 @@ export function songSnapshot(s: AppState): SavedSongData {
         stepCount: bound.stepCount,
         timeSignature: bound.timeSignature,
         swing: bound.swing,
+        ...optional('tempoMap', bound.tempoMap as SavedSongData['tempoMap']),
         ...optional('trackLengths', bound.trackLengths as SavedSongData['trackLengths']),
         ttsPhrases: bound.ttsPhrases,
         ...optional('automationLanes', bound.automationLanes as SavedSongData['automationLanes']),
@@ -130,6 +132,7 @@ function applySong(s: AppState, prev: SavedSongData, next: SavedSongData): void 
     if (next.tempo !== prev.tempo) s.setTempo(next.tempo);
     const meter = resolveSongMeter(next);
     if (!same(meter, resolveSongMeter(prev))) transportMixStore.applyMeter(meter);
+    if (!same(next.tempoMap ?? null, prev.tempoMap ?? null)) tempoMapStore.set(next.tempoMap ?? null);
     if (next.arrangement && !same(next.arrangement, prev.arrangement)) {
         const arrangement = next.arrangement;
         s.editArrangement(() => arrangement);

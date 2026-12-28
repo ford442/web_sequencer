@@ -11,7 +11,7 @@
  * lengths it indexes with, and sizes that would freeze the page. Whether a
  * value is a good idea stays the editor's business, and a field this build
  * does not know passes when it is plain, small data. Fields a binding
- * normalises itself (arrangement, audio tracks, note FX, patch bay) are
+ * normalises itself (arrangement, tempo map, audio tracks, note FX, patch bay) are
  * checked for size only.
  */
 

@@ -10,7 +10,7 @@
  *   patterns     pattern, trackStorage, activeTrackSlots, trackParamStorage
  *   tracks       params, noteFx
  *   mixer        tempo, swing, stepCount, timeSignature, trackLengths, ambianceUrl, audioTracks,
- *                mixer (the channel strips, #1796)
+ *                mixer (the channel strips, #1796), tempoMap (tempo and meter events, #1828)
  *   arrangement  arrangement, songStructure
  *   session      session
  *   automation   automationLanes, rbsTrakEvents
@@ -64,6 +64,7 @@ export const SONG_FIELD_SUBSYSTEM: Readonly<Record<keyof SavedSongData, Exclude<
     arrangement: 'arrangement',
     tempo: 'mixer',
     timeSignature: 'mixer',
+    tempoMap: 'mixer',
     swing: 'mixer',
     stepCount: 'mixer',
     trackLengths: 'mixer',

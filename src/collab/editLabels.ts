@@ -395,6 +395,26 @@ function describeMixer(before: Json, after: Json): string | null {
     return `mix ${plural(tracks.size, 'track')}`;
 }
 
+const EVENT_LISTS = [['tempo', 'tempo event', 'bpm'], ['meter', 'meter change', null]] as const;
+
+/** Tempo and meter events (#1828): "add tempo event", "tempo 90 → 100", "edit 3 tempo events". */
+function describeTempoMap(before: Json, after: Json): string | null {
+    const parts: string[] = [];
+    for (const [key, name, value] of EVENT_LISTS) {
+        const byId = (map: Json) => tracksById(isObj(map) ? map[key] : undefined);
+        const [a, b] = [byId(before), byId(after)];
+        const added = [...b.keys()].filter((id) => !a.has(id)).length;
+        const removed = [...a.keys()].filter((id) => !b.has(id)).length;
+        const changed = [...b.entries()].filter(([id, event]) => a.has(id) && !same(a.get(id), event));
+        const total = added + removed + changed.length;
+        if (total === 0) continue;
+        const change = total === 1 && changed.length === 1 ? soleChange(a.get(changed[0][0])!, changed[0][1]) : null;
+        if (value && change?.[0] === value) parts.push(`${key} ${formatValue(change[1])} → ${formatValue(change[2])}`);
+        else parts.push(`${added === total ? 'add' : removed === total ? 'remove' : 'edit'} ${total === 1 ? name : plural(total, name)}`);
+    }
+    return parts.length > 0 ? parts.join(', ') : null;
+}
+
 /** Field order of precedence: the first one that changed names the step. */
 const DESCRIBERS: Array<[SongField, (before: Json, after: Json) => string | null]> = [
     ['pattern', describePattern],
@@ -402,6 +422,7 @@ const DESCRIBERS: Array<[SongField, (before: Json, after: Json) => string | null
     ['arrangement', describeArrangement],
     ['audioTracks', describeAudioTracks],
     ['mixer', describeMixer],
+    ['tempoMap', describeTempoMap],
     ['automationLanes', (a, b) => (same(a ?? [], b ?? []) ? null : 'edit automation')],
     ['session', (a, b) => (same(a, b) ? null : 'edit session')],
     ['audioGraph', (a, b) => (same(a, b) ? null : 'edit patch')],
