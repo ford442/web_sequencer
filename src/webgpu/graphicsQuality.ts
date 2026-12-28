@@ -2,7 +2,8 @@
 // and shown in the Engine HUD. One setting for every canvas:
 //
 // - the 3D Studio picks its render settings from it (studio3d/studioProfile.ts),
-//   and `auto` starts in the middle and adapts to the frame rate it gets;
+//   `auto` starts in the middle and adapts to the frame rate it gets, and only
+//   `high` keeps animating while the transport plays;
 // - the 2D-page canvases (knobs, LEDs, waveforms, roll, curves) draw at the
 //   display's pixel ratio, capped on `low` (webgpu/devicePixelRatio.ts).
 //
