@@ -162,6 +162,7 @@ function summarize(report: Awaited<ReturnType<typeof renderAISongInPage>>['repor
     const lines = [`${report.ok ? '✓' : '✗'} ${report.import.title ?? '(untitled)'} → ${out} (exit ${report.exitCode})`];
     for (const error of report.errors) lines.push(`  error: ${error}`);
     for (const warning of report.import.warnings) lines.push(`  import warning: ${warning}`);
+    for (const warning of report.exports.rbs?.warnings ?? []) lines.push(`  .rbs export: ${warning}`);
     for (const skip of report.render?.report.automation.notRendered ?? []) lines.push(`  lane not rendered: ${skip.lane} (${skip.reason})`);
     const master = report.metrics?.master;
     if (master) {

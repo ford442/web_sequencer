@@ -4,7 +4,8 @@
  * file side and re-exports everything here.
  */
 
-import type { Pattern, SynthParams, KickParams, SnareParams, HatParams, Bass2Params } from '../../types';
+import type { DrumKitType, Pattern, SavedSongData, SynthParams, KickParams, SnareParams, HatParams, Bass2Params } from '../../types';
+import type { LaneExportSource } from './laneExport';
 import type { AutomationLane, PcfSettings, RbsTrakEvent, Tb303PatternA, Tb303PatternB } from './types';
 // ============================================================================
 // HYPHON CONVERTED DATA (internal representation after import)
@@ -71,6 +72,18 @@ export interface HyphonSong {
   
   /** Converted automation lanes */
   automation?: HyphonAutomationLane[];
+
+  /**
+   * The saved song an export is built from (`hyphonSongFromSavedData`): its
+   * lanes as they play, and everything the warnings name as left out. Absent on
+   * an imported or hand-built song, whose `automation` is used instead.
+   */
+  exportSource?: {
+    data: SavedSongData;
+    lanes: LaneExportSource;
+    /** The kit Hyphon is playing (not part of the saved song). */
+    drumKit: DrumKitType;
+  };
 
   /** PCF real-time filter configuration (when importPcfAsFilter is enabled) */
   pcfFilter?: {

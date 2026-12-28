@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSongStorage, type SongStorageDeps } from '../useSongStorage';
+import { RbsExporter } from '../../importers/rbs';
+import { uiModalsStore } from '../../stores/uiModalsStore';
 
 vi.mock('../../importers/rbs', () => ({
     RbsExporter: class RbsExporter {
@@ -8,6 +10,7 @@ vi.mock('../../importers/rbs', () => ({
     },
     hyphonSongFromSavedData: vi.fn(),
     shouldExportRbsSongMode: vi.fn(),
+    pickTb303BSource: vi.fn(),
 }));
 
 vi.mock('../../importers/smf', () => ({
@@ -118,5 +121,22 @@ describe('useSongStorage file export loading states', () => {
 
         // Flag clears after failure
         expect(result.current.isExportingRbs).toBe(false);
+    });
+
+    it('opens the export report when the RBS export leaves something out', async () => {
+        const warnings = ['SYNTH A drive is not exported.'];
+        vi.spyOn(RbsExporter.prototype, 'exportToBlob').mockReturnValueOnce({ success: true, blob: new Blob(), warnings } as never);
+        const rbs = vi.mocked(await import('../../importers/rbs'));
+        rbs.hyphonSongFromSavedData.mockReturnValueOnce({ metadata: { name: 'x' } } as never);
+        rbs.pickTb303BSource.mockReturnValueOnce({ source: null } as never);
+        const { deps } = makeDeps();
+        const { result } = renderHook(() => useSongStorage(deps));
+
+        await act(async () => {
+            await result.current.exportRbsToFile();
+        });
+
+        expect(uiModalsStore.getSnapshot().exportReport).toEqual({ title: 'ReBirth export', warnings });
+        uiModalsStore.setExportReport(null);
     });
 });

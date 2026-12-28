@@ -166,13 +166,12 @@ is silent.
 
 **UI:** Bottom bar **Export .rbs** (next to Import .rbs). `hyphonSongFromSavedData` now copies `trackStorage` / `songStructure` / automation / PCF / loop bars. Export uses `mode: 'song'` when Song Mode is active **or** the arrangement references a slot greater than 0.
 
-**Limitations (warnings emitted):**
-- Sampler, Prophecy, and non–TB-303 waveforms are not exported
+**Limitations (warnings emitted):** the full list is in [automation.md](../automation.md#what-rbs-can-and-cannot-carry). Each lost lane, setting or track gets one warning (`laneExport.ts`, `coverage.ts`), shown in the **ReBirth export** dialog.
+
 - A slide that starts after a gap has no held note to glide from and is left out
 - A ReBirth pattern shorter than 16 steps imports as 16 with silence after its end (ReBirth loops it)
 - Hyphon 32-step patterns collapse to ReBirth 16-step (`collapse32Steps: true` default)
 - Pattern banks above 32 slots are truncated (Hyphon `MAX_TRACK_PATTERN_SLOTS`)
-- Tempo automation stays in Hyphon lanes (IFF tempo is GLOB only)
 - Manual QA: open exported `.rbs` in original ReBirth RB-338 to verify device compatibility
 
 **Checking against real songs:** `RBS_REAL_SONGS_DIR=<folder of ReBirth songs> pnpm exec vitest run src/__tests__/RbsRealFormat.test.ts`

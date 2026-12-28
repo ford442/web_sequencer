@@ -14,6 +14,7 @@ const AISongModal = lazy(() => import('../AISongModal').then(module => ({ defaul
 const RbsImportModal = lazy(() => import('../RbsImportModal').then(module => ({ default: module.RbsImportModal })));
 const SmfImportModal = lazy(() => import('../SmfImportModal').then(module => ({ default: module.SmfImportModal })));
 const ExportModal = lazy(() => import('../ExportModal').then(module => ({ default: module.ExportModal })));
+const ExportReportDialog = lazy(() => import('../ExportReportDialog'));
 const VoiceEditor = lazy(() => import('../VoiceEditor').then(module => ({ default: module.VoiceEditor })));
 const HistoryPanel = lazy(() => import('../HistoryPanel'));
 const ShortcutsHelp = lazy(() => import('../ShortcutsHelp').then(module => ({ default: module.ShortcutsHelp })));
@@ -125,6 +126,14 @@ export const ExportModalHost = React.memo(() => {
     return isOpen ? <Suspense fallback={<ModalLoadingFallback />}><ExportModalBody /></Suspense> : null
 })
 
+const closeExportReport = () => uiModalsStore.setExportReport(null)
+const ExportReportHost = React.memo(() => {
+    const report = useUIModalsStore((s) => s.exportReport)
+    return report
+        ? <Suspense fallback={<ModalLoadingFallback />}><ExportReportDialog title={report.title} warnings={report.warnings} onClose={closeExportReport} /></Suspense>
+        : null
+})
+
 const closeVoiceEditor = () => uiModalsStore.setIsVoiceEditorOpen(false)
 export const VoiceEditorHost = React.memo(() => {
     const isOpen = useUIModalsStore((s) => s.isVoiceEditorOpen)
@@ -170,6 +179,7 @@ export function ModalHosts() {
             <RbsImportModalHost />
             <SmfImportModalHost />
             <ExportModalHost />
+            <ExportReportHost />
             <PanelErrorBoundary panel="voice-designer"><VoiceEditorHost /></PanelErrorBoundary>
             <ShortcutsHelpHost />
             <GamepadDebugHost />

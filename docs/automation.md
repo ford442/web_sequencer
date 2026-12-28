@@ -96,7 +96,7 @@ locking the same knob on different steps keep both.
 | AI song | `locks` on a pattern, or top-level beside `tracks`, in v1.1 ([ai-song-format.md](ai-song-format.md#locks)) |
 | Session pack | `locks` on a pattern, from format version 5 |
 | `.rbs`, song mode | CUTOFF, RES, ENV MOD, DECAY and ACCENT of the two TB-303 parts, as knob moves on the TRAK track (and a move back on the next step) |
-| `.rbs`, everything else | Not mapped, and listed in the export's warnings: pattern mode (a ReBirth pattern has no knob data), VOLUME and every other knob, the drum machines |
+| `.rbs`, everything else (see [the whole table](#what-rbs-can-and-cannot-carry)) | Not mapped, and listed in the export's warnings: pattern mode (a ReBirth pattern has no knob data), VOLUME and every other knob, the drum machines |
 | `.xm` | Not mapped: instruments are one-shot samples, which cannot carry them |
 
 **Not lockable:** BASS 2 WAVE, and what is not a knob of one of the eight parts
@@ -142,6 +142,31 @@ values remain in `song.rbsMetadata` (`automation`, `pcfSettings`).
   - `tb303B` → `<tb303BTarget>.cutoff` (default `bass2`)
   - `drums` → not converted (no endpoint); kept in `song.rbsMetadata.pcfSettings`
 - If no automation lanes remain after conversion, `song.automation` is omitted.
+
+## What `.rbs` can and cannot carry
+
+Every lane, setting or track the file cannot hold gives one warning that names
+it: in the **ReBirth export** dialog after Export .rbs, in the report of
+`ai-song:render` (`.rbs export: …`), and in `report.exports.rbs.warnings`. A
+setting at its default, or on a part with no notes, has no warning.
+
+| In the song | In the `.rbs` |
+|-------------|---------------|
+| Notes, rests, accent and slide of SYNTH A and of SYNTH B (or BASS 2 when SYNTH B is silent) | Yes, on the two TB-303s |
+| Kick, snare, closed and open hat steps | Yes, on the TR-808 (also when the song plays the 909 kit) |
+| Tempo, shuffle, song order, loop bars | Yes (tempo lanes: no) |
+| 303 knobs: cutoff, resonance, env mod, decay, accent, saw / square | Yes. One setting per part: pattern slots that recall other knobs are warned |
+| Lanes and clip lanes, **song mode**: 303 cutoff, resonance, env mod, decay, accent, volume (mixer level); master PCF cutoff, resonance, env amount | Yes, as knob moves where the lane moves the knob in Hyphon, inside the 16 steps each bar holds. PCF moves are heard only if the PCF is switched to a device |
+| Any other lane; a switched-off lane; every lane in **pattern mode** | No: a ReBirth pattern holds no knob moves |
+| Parameter locks | [Where they go](#where-they-go) |
+| Pan, drive, distortion, delay, filter type, mixer strip (level, pan, EQ, sends, mute, solo), master compressor | No |
+| Drum knobs changed from the kit; per-step velocity (drums), probability, pan, sends and other step fields | No |
+| Note effects, sampler, Prophecy, audio tracks, plugins, patch bay | No |
+| 32-step patterns | Squeezed into 16 steps: half the time, odd-step notes dropped |
+
+Tests: `src/__tests__/RbsExportCoverage.test.ts` runs a lane for every
+automatable parameter the app defines and fails if one is neither in the file
+nor in a warning.
 
 ## Offline renders (stems, AI preview, 303 freeze)
 

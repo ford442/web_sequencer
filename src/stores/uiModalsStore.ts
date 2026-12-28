@@ -46,10 +46,17 @@ export interface UIModalsState {
   forceScriptProcessorFallback: boolean;
   is3DMode: boolean;
   toast: ToastMessage | null;
+  /** What the last export left out; its dialog is open while this is set. */
+  exportReport: ExportReport | null;
+}
+
+export interface ExportReport {
+  title: string;
+  warnings: string[];
 }
 
 type Listener = () => void;
-type BoolKey = Exclude<keyof UIModalsState, 'toast'>;
+type BoolKey = Exclude<keyof UIModalsState, 'toast' | 'exportReport'>;
 type BoolAction = boolean | ((prev: boolean) => boolean);
 
 function loadForceScriptProcessorFallback(): boolean {
@@ -73,6 +80,7 @@ function createInitialState(): UIModalsState {
     forceScriptProcessorFallback: loadForceScriptProcessorFallback(),
     is3DMode: false,
     toast: null,
+    exportReport: null,
   };
 }
 
@@ -145,6 +153,12 @@ class UIModalsStore {
     const next = typeof toast === 'function' ? toast(this.state.toast) : toast;
     if (next === this.state.toast) return;
     this.state = { ...this.state, toast: next };
+    this.notify();
+  };
+
+  setExportReport = (exportReport: ExportReport | null): void => {
+    if (exportReport === this.state.exportReport) return;
+    this.state = { ...this.state, exportReport };
     this.notify();
   };
 
