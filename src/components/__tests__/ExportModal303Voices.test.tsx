@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ExportModalProps } from '../ExportModal';
 import type { StemExportOptions, StemExportReport } from '../../utils/stemExport';
@@ -19,6 +19,8 @@ vi.mock('../../utils/stemExport', () => ({
 }));
 
 import { ExportModal } from '../ExportModal';
+import { exportStemsDownload } from '../../utils/stemExport';
+import { tempoMapStore } from '../../stores/tempoMapStore';
 
 const report = (voices303: StemExportReport['voices303']): StemExportReport => ({
     sampleRate: 44100,
@@ -65,6 +67,18 @@ async function exportAndCollectToasts(): Promise<string[]> {
     await waitFor(() => expect(onShowToast).toHaveBeenCalledWith(expect.stringContaining('Stem ZIP downloaded'), 'success'));
     return onShowToast.mock.calls.map((call: unknown[]) => String(call[0]));
 }
+
+describe('ExportModal in a song whose tempo changes', () => {
+    afterEach(() => tempoMapStore.reset());
+
+    it('renders on the song\'s tempo map', async () => {
+        harness.report = report([]);
+        const map = { tempo: [{ id: 'a', beat: 16, bpm: 90, curve: 'step' as const }], meter: [] };
+        tempoMapStore.set(map);
+        await exportAndCollectToasts();
+        expect(exportStemsDownload).toHaveBeenLastCalledWith(expect.objectContaining({ tempo: 120, tempoMap: map }), expect.anything());
+    });
+});
 
 describe('ExportModal 303 voice report', () => {
     beforeEach(() => {
