@@ -104,7 +104,7 @@ The project has multiple WASM builds with specific purposes:
    - Integrates WASM modules
 
 2. **Sequencer State** (`src/stores/`)
-   - Pattern data (32 steps, 8 pattern slots per track)
+   - Pattern data (32 steps, 32 pattern slots per track; songs saved with 8 are migrated on load)
    - Track configuration (synth params, drum samples)
    - Song arrangement mode
    - Per-bank TTS text storage

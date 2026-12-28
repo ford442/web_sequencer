@@ -25,7 +25,7 @@ See also:
 - 🥁 Drum machine (Kick, Snare, Hi-Hats)
 - 🎤 **Sampler with Supertonic TTS integration** - Generate speech from text
 - 🎨 **Voice Designer** - Real-time voice parameter editing with GPU-accelerated DSP
-- 🎼 32-step pattern sequencer with 8 pattern slots per track
+- 🎼 32-step pattern sequencer with 32 pattern slots per track
 - 🎵 Song mode for arranging patterns
 - 🎚️ Hardware-style interface with knobs and LED feedback
 - 📤 XM module export
