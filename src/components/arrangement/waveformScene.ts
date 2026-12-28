@@ -22,6 +22,7 @@ import type { Rect } from '../piano-roll/model/rollGeometry';
 export interface WaveformTheme {
     wave: Rgba;
     waveSelected: Rgba;
+    waveDim: Rgba;
     /** A column past full scale after clip gain. */
     hot: Rgba;
     /** The zero line, drawn while peaks load and through silence. */
@@ -33,6 +34,7 @@ export interface WaveformTheme {
 export const DEFAULT_WAVEFORM_THEME: WaveformTheme = {
     wave: [0.18, 0.83, 0.75, 0.8],
     waveSelected: [0.6, 0.97, 0.9, 0.95],
+    waveDim: [0.45, 0.55, 0.55, 0.45],
     hot: [0.97, 0.44, 0.44, 0.95],
     centre: [0.18, 0.83, 0.75, 0.35],
     fadeShade: [0, 0, 0, 0.4],
@@ -43,6 +45,8 @@ export const DEFAULT_WAVEFORM_THEME: WaveformTheme = {
 export interface WaveClip extends PlayedClip {
     /** The row it is drawn in, when that is not its track's (a take lane). */
     row?: string;
+    /** A take's audio where the comp does not play it. */
+    dim?: boolean;
 }
 
 export interface WaveformSceneInput {
@@ -105,7 +109,7 @@ export function buildWaveformScene(input: WaveformSceneInput): RollScene {
 
         const peaks = input.peaks(clip.mediaId);
         const { part } = clip;
-        const color = (part?.clipId ?? clip.id) === input.selectedId ? theme.waveSelected : theme.wave;
+        const color = clip.dim ? theme.waveDim : (part?.clipId ?? clip.id) === input.selectedId ? theme.waveSelected : theme.wave;
         const gain = clipGainLinear(clip.gainDb);
         const rate = ref.sampleRate;
         // A part's fades are its clip's.

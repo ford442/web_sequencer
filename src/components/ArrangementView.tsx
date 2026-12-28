@@ -29,7 +29,6 @@ import {
     type ClipPatch,
 } from '../arrangement/model';
 import { addAudioTrack, updateAudioTrack } from '../arrangement/audioTracks';
-import { clipParts } from '../arrangement/takes';
 import { audioTrackStore } from '../stores/audioTrackStore';
 import { useValueStore } from '../stores/valueStore';
 import { useTransportMixStore } from '../stores/transportMixStore';
@@ -41,6 +40,7 @@ import {
 } from './arrangement/clipDrag';
 import { RangeBar, RangeModeButtons } from './arrangement/RangeBar';
 import { RecordStatus } from './arrangement/RecordLane';
+import { audioRows, waveClips } from './arrangement/takeRows';
 import { audioFilesOf, useAudioImport } from './arrangement/useAudioImport';
 import { arrangementPlayhead } from '../arrangement/playhead';
 import { trackLoopLength, transportGrid, type SongMeter } from '../utils/songMeter';
@@ -317,8 +317,14 @@ export const ArrangementView = memo(function ArrangementView({
         }
         return { patternClips: pattern, audioClips: audioByTrack };
     }, [arrangement.clips, drag]);
-    const waveClips = useMemo(() => [...audioClips.values()].flat().flatMap(clipParts), [audioClips]);
-    const waveRows = useMemo(() => audio.tracks.map((t) => t.id), [audio.tracks]);
+    const [collapsedTakes, setCollapsedTakes] = useState<ReadonlySet<string>>(new Set());
+    const toggleTakes = useCallback((track: string) => setCollapsedTakes((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(track)) next.add(track);
+        return next;
+    }), []);
+    const waves = useMemo(() => waveClips(audioClips, collapsedTakes), [audioClips, collapsedTakes]);
+    const waveRows = useMemo(() => audioRows(audio.tracks, audioClips, collapsedTakes), [audio.tracks, audioClips, collapsedTakes]);
 
     const audioHandlers = useMemo<AudioClipHandlers>(() => ({
         onPointerDown: onClipPointerDown,
@@ -330,7 +336,7 @@ export const ArrangementView = memo(function ArrangementView({
         onLanePointerDown: () => setSelectedId(null),
         describe: (clip) => `at ${position(clip.startStep, stepsPerBar, stepsPerBeat)}, ${bars(clip.lengthSteps, stepsPerBar)}`,
     }), [onClipKeyDown, onClipPointerDown, onClipPointerMove, onClipPointerUp, stepsPerBar, stepsPerBeat]);
-    const laneRows = SONG_MODE_TRACKS.length + audio.tracks.length + (audio.tracks.length < 8 ? 1 : 0);
+    const laneRows = SONG_MODE_TRACKS.length + waveRows.length + (audio.tracks.length < 8 ? 1 : 0);
 
     const positionOf = useCallback((step: number) => position(step, stepsPerBar, stepsPerBeat), [stepsPerBar, stepsPerBeat]);
 
@@ -553,7 +559,7 @@ export const ArrangementView = memo(function ArrangementView({
                             laneWidth={laneWidth}
                             rowHeight={ROW_HEIGHT}
                             rows={waveRows}
-                            clips={waveClips}
+                            clips={waves}
                             media={audio.media}
                             pxPerStep={pxPerStep}
                             clock={clock}
@@ -574,6 +580,11 @@ export const ArrangementView = memo(function ArrangementView({
                         loopEnd={loopEnd}
                         handlers={audioHandlers}
                         importing={importStatus.kind === 'busy'}
+                        collapsed={collapsedTakes}
+                        onToggleTakes={toggleTakes}
+                        snap={snap}
+                        range={arrangement.range}
+                        onEdit={onEdit}
                     />
 
                     {/* Playhead */}
