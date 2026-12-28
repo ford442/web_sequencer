@@ -22,9 +22,14 @@ function isCameraKey(e: KeyboardEvent): boolean {
 export interface CameraRigProps {
     /** Turn with the mouse. Off for people who asked for less motion. */
     parallax: boolean;
+    /**
+     * The scene is drawn on demand: the mouse leaves the camera where it is, so
+     * that moving it over the panels draws nothing. The keys still move it.
+     */
+    still?: boolean;
 }
 
-export function CameraRig({ parallax }: CameraRigProps) {
+export function CameraRig({ parallax, still = false }: CameraRigProps) {
     const camera = useThree((state) => state.camera);
     const invalidate = useThree((state) => state.invalidate);
     const position = useRef(new Vector3(0, 5, 18)); // Initial position
@@ -57,6 +62,8 @@ export function CameraRig({ parallax }: CameraRigProps) {
             mouse.y = 0;
             return;
         }
+        // Not reset: a frame drawn meanwhile must not swing the view.
+        if (still) return;
         const handleMouseMove = (e: MouseEvent) => {
             // Normalize to -1..1
             mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -64,7 +71,7 @@ export function CameraRig({ parallax }: CameraRigProps) {
         };
         window.addEventListener('mousemove', handleMouseMove);
         return () => window.removeEventListener('mousemove', handleMouseMove);
-    }, [parallax]);
+    }, [parallax, still]);
 
     useFrame((_state, delta) => {
         const distance = UNITS_PER_SECOND * Math.min(delta, MAX_FRAME_SECONDS);

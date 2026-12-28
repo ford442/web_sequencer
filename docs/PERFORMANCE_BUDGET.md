@@ -130,7 +130,41 @@ The gap between frames cannot go below the display's refresh interval, so a fast
 GPU reads the same on `high` and `low`; the difference shows once it misses frames.
 
 What to expect: **0 submits per second** with the curve editor open and nothing
-moving (`tests/gfx-perf.spec.ts`), and 0 draws in the 3D Studio with reduced motion.
+moving (`tests/gfx-perf.spec.ts`), and 0 draws in a still 3D Studio with reduced
+motion or while it [stands back](#studio-yield).
+
+<a id="studio-yield"></a>
+### 3D Studio: when it stands back
+
+The studio is a WebGL context beside the WebGPU device that renders audio, so it
+animates only when the machine has nothing better to do (`studioFrameloop`,
+`src/components/studio3d/studioProfile.ts`). It draws on demand instead:
+
+| While | `auto`, `low` | `high` |
+|---|---|---|
+| audio work is on the GPU (`gpuDspActive()`), and 250 ms after | yes | yes |
+| the transport plays | yes | no |
+| reduced motion is on, or the tab is hidden | yes | yes |
+
+On demand, the camera keys, a panel changing size and a window resize still draw.
+The floating header, the stars and the mouse parallax stand still; the camera
+stays where the pointer left it. The panels are DOM and keep updating. A studio
+that stands back has no frame-rate monitor, so `auto` does not read its idle
+frames as speed and step the resolution up.
+
+WebGL draw calls per second from `?perf=gfx`, studio open, 1280 × 720, pointer at
+rest (4-core cloud container, software WebGL, 2026-12-28). The DSP row submits an
+empty block to the app's own gate every 200 ms.
+
+| Scene | Before | After |
+|---|---|---|
+| `auto`, transport playing | 99 | **0** |
+| `low`, transport playing | 61 | **0** |
+| `high`, transport playing | 76 | 77 |
+| `high`, playing, audio on the GPU | 69 | **0** |
+
+The software renderer manages only a few frames a second here, so the draw rates
+on a real GPU are far higher; the zeros are the result.
 
 <a id="stage"></a>
 ### STAGE: audio glitches, open and closed

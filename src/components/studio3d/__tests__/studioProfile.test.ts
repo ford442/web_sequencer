@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lowerDpr, raiseDpr, startDpr, studioContext, studioProfile } from '../studioProfile';
+import { lowerDpr, raiseDpr, startDpr, studioContext, studioFrameloop, studioProfile } from '../studioProfile';
 
 describe('studioProfile', () => {
     it('draws at the display resolution with real shadows on high, capped at 2x', () => {
@@ -55,5 +55,43 @@ describe('auto resolution', () => {
         const lowered = lowerDpr(startDpr(profile), profile);
         expect(lowered.dpr).toBe(1.25);
         expect(raiseDpr(raiseDpr(lowered)).dpr).toBe(1.75);
+    });
+});
+
+describe('studioFrameloop', () => {
+    const yes = true;
+    const no = false;
+    it.each([
+        // quality, playing, dspActive, reducedMotion, frameloop
+        ['auto', no, no, no, 'always'],
+        ['auto', yes, no, no, 'demand'],
+        ['auto', no, yes, no, 'demand'],
+        ['auto', yes, yes, no, 'demand'],
+        ['auto', no, no, yes, 'demand'],
+        ['auto', yes, no, yes, 'demand'],
+        ['auto', no, yes, yes, 'demand'],
+        ['auto', yes, yes, yes, 'demand'],
+        ['low', no, no, no, 'always'],
+        ['low', yes, no, no, 'demand'],
+        ['low', no, yes, no, 'demand'],
+        ['low', yes, yes, no, 'demand'],
+        ['low', no, no, yes, 'demand'],
+        ['low', yes, no, yes, 'demand'],
+        ['low', no, yes, yes, 'demand'],
+        ['low', yes, yes, yes, 'demand'],
+        ['high', no, no, no, 'always'],
+        ['high', yes, no, no, 'always'],
+        ['high', no, yes, no, 'demand'],
+        ['high', yes, yes, no, 'demand'],
+        ['high', no, no, yes, 'demand'],
+        ['high', yes, no, yes, 'demand'],
+        ['high', no, yes, yes, 'demand'],
+        ['high', yes, yes, yes, 'demand'],
+    ] as const)('%s, playing %s, DSP %s, reduced motion %s: %s', (quality, playing, dspActive, reducedMotion, expected) => {
+        expect(studioFrameloop({ quality, playing, dspActive, reducedMotion, hidden: false })).toBe(expected);
+    });
+
+    it('draws on demand in a hidden tab, whatever else is true', () => {
+        expect(studioFrameloop({ quality: 'high', playing: false, dspActive: false, reducedMotion: false, hidden: true })).toBe('demand');
     });
 });

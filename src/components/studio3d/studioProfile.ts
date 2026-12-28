@@ -1,6 +1,7 @@
 /**
- * What the 3D Studio draws at each graphics quality, and how `auto` finds the
- * resolution a machine can hold. Pure, so both are tested without a GPU.
+ * What the 3D Studio draws at each graphics quality, when it animates, and how
+ * `auto` finds the resolution a machine can hold. Pure, so all are tested
+ * without a GPU.
  */
 import type { GraphicsQuality } from '../../webgpu/graphicsQuality';
 import type { GpuPowerPreference } from '../../webgpu/powerPreference';
@@ -45,6 +46,30 @@ export interface StudioContext {
 
 export function studioContext({ antialias }: StudioProfile, powerPreference: GpuPowerPreference): StudioContext {
     return { powerPreference, antialias };
+}
+
+/** `always`: every frame. `demand`: only when something in the scene changed. */
+export type StudioFrameloop = 'always' | 'demand';
+
+export interface StudioLoopState {
+    quality: GraphicsQuality;
+    /** The transport is running. */
+    playing: boolean;
+    /** Audio work is on the GPU, or was a moment ago. */
+    dspActive: boolean;
+    reducedMotion: boolean;
+    /** The tab is not visible. */
+    hidden: boolean;
+}
+
+/**
+ * The studio is a second graphics context on the machine that makes the sound,
+ * so it stands back for audio on the GPU at every quality, and for a running
+ * transport unless the user asked for `high`.
+ */
+export function studioFrameloop({ quality, playing, dspActive, reducedMotion, hidden }: StudioLoopState): StudioFrameloop {
+    if (reducedMotion || hidden || dspActive) return 'demand';
+    return playing && quality !== 'high' ? 'demand' : 'always';
 }
 
 /** Where `auto` stands. `ceiling` is the highest resolution not yet found too slow. */

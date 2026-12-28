@@ -1,5 +1,6 @@
-import React, { Suspense, useReducer } from 'react';
+import React, { Suspense, useLayoutEffect, useReducer } from 'react';
 import { ContactShadows, Float, PerformanceMonitor, Stars } from '@react-three/drei';
+import { useThree } from '@react-three/fiber';
 import { CameraRig } from './studio3d/CameraRig';
 import { Panel } from './studio3d/Panel';
 import { StudioCanvas } from './studio3d/StudioCanvas';
@@ -17,13 +18,24 @@ interface Studio3DProps {
 
 const FLOOR_Y = -10;
 
+/**
+ * The soft shadows are drawn once and kept, and rendering <ContactShadows> again
+ * draws them again. Memoised, so that the studio standing back or resuming does
+ * not: only another `version` (a panel changed size) or resolution does.
+ */
+const FloorShadows = React.memo(({ resolution, version }: { resolution: number; version: number }) => {
+  const invalidate = useThree((state) => state.invalidate);
+  // On demand, nothing else may ask for the frame that draws them.
+  useLayoutEffect(() => invalidate(), [invalidate, resolution, version]);
+  return <ContactShadows position={[0, FLOOR_Y + 0.01, 0]} opacity={0.6} scale={40} blur={2} far={4} resolution={resolution} frames={1} />;
+});
+
 // ⚡ Bolt: Added React.memo to prevent unnecessary re-renders when parent state changes.
 export const Studio3D: React.FC<Studio3DProps> = React.memo(({ header, sequencer, keyboard, rack }) => {
   // The panels are React roots of their own: carry the app's contexts into them.
   const contexts = useAppContexts();
   const { profile, context, dpr, reducedMotion, frameloop, adaptive, onFast, onSlow } = useStudioQuality();
-  // Rendering <ContactShadows> again draws its one frame again; panels that change size ask for that.
-  const [, refreshContactShadows] = useReducer((n: number) => n + 1, 0);
+  const [shadowVersion, refreshContactShadows] = useReducer((n: number) => n + 1, 0);
 
   return (
     <div className="relative w-full h-screen bg-black">
@@ -56,7 +68,7 @@ export const Studio3D: React.FC<Studio3DProps> = React.memo(({ header, sequencer
             <Stars radius={100} depth={50} count={profile.stars} factor={4} saturation={0} fade speed={reducedMotion ? 0 : 1} />
 
             {/* Custom First Person Camera - OrbitControls REMOVED */}
-            <CameraRig parallax={!reducedMotion} />
+            <CameraRig parallax={!reducedMotion} still={frameloop === 'demand'} />
 
             <Suspense fallback={null}>
               <group position={[0, -0.5, 0]}>
@@ -92,7 +104,7 @@ export const Studio3D: React.FC<Studio3DProps> = React.memo(({ header, sequencer
                 <circleGeometry args={[60, 48]} />
                 <meshStandardMaterial color="#39424d" roughness={0.2} metalness={0.6} />
               </mesh>
-              <ContactShadows position={[0, FLOOR_Y + 0.01, 0]} opacity={0.6} scale={40} blur={2} far={4} resolution={profile.contactShadowSize} frames={1} />
+              <FloorShadows resolution={profile.contactShadowSize} version={shadowVersion} />
             </Suspense>
           </StudioCanvas>
         </PanelErrorBoundary>
