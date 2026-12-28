@@ -24,7 +24,11 @@ interface ArrangementClip {
   offsetSteps?: number;  // pattern step at the left edge (head trim), default 0
   lanes?: UnifiedAutomationLane[]; // clip-local automation (#1494), steps 0..lengthSteps
 }
-interface Arrangement { clips: ArrangementClip[]; lengthSteps: number /* loop point */ }
+interface Arrangement {
+  clips: ArrangementClip[];
+  lengthSteps: number;   // loop point
+  range?: { startStep; endStep; mode: 'off' | 'loop' | 'punch' };  // braces on the ruler (#1812)
+}
 ```
 
 - Pure functions live in `src/arrangement/model.ts`. Arrangements are immutable

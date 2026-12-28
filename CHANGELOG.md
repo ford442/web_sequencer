@@ -6,6 +6,14 @@
 - **Metronome.** CLICK in the transport: a click on the beat of the song's meter, straight when the song swings, with its own level. While recording (default), always or never. It is never in an export, a stem or a take.
 - **Count-in** of 1 (default), 2 or 4 bars before PLAY with REC on. In a room everybody comes in after it.
 - **Tap tempo**: TAP beside the BPM, or the tempo number in the phone dock.
+- **Record onto an audio track.** **R** arms a track in ARR, REC records the input onto it, and the take lands on the bar it was played at. With a track armed, REC records that track only, not notes or knobs.
+- **LOOP and PUNCH** on the arrangement's ruler. LOOP repeats the range, and recording makes a take of every round. PUNCH records only the range, with the song before it as pre-roll.
+- **Take lanes.** Takes stack under their track. Swipe over one to use it there; the seams are crossfaded and nothing is cut. What plays is what exports.
+- **Latency calibration** in the Engine HUD: connect the output to the input, arm a track, press Calibrate. Takes then sit on the grid; an offset can also be typed in.
+- **In a room** the others see the take's clip with its length, marked "audio on another device".
+- **Audio clips on the first step** of the song lost their first milliseconds on PLAY. PLAY now begins about 80 ms later when the song has audio clips, and they are heard from their first sample.
+- Songs are saved in format 8. An older build opens them and plays the first take of a clip.
+- `docs/audio-recording.md`.
 
 ### Parameter locks: hold a step, turn a knob
 - **Per-step knobs.** Hold a step (half a second with the mouse, a finger, or Enter / Space) and turn any knob of the eight parts, on screen or over MIDI: that step remembers the value and the patch stays as it was. Hold several steps to set them together. The lock bar clears a lock, a step, a parameter or the pattern, and switches a parameter between steps and a smooth glide.
