@@ -526,7 +526,12 @@ if (typeof window !== 'undefined' && !document.getElementById(CONTAINER_ID)) {
   });
 
   render();
-  setInterval(render, 500);
+  setInterval(() => {
+    // A number being typed would be thrown away with the old markup.
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && container.contains(active)) return;
+    render();
+  }, 500);
 
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'e') {

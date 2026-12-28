@@ -5,12 +5,13 @@ import { metronome } from '@/audio/metronome/metronome';
 import { transportClockController } from '@/midi/clock/TransportClockController';
 import { timelineRecordHost } from '@/stores/timelineRecordStore';
 import { openRecordingInput } from '@/utils/audioInputDevice';
+import { runInput } from '../liveInput';
 import { discardTake, importTake, startTake } from '../takeRecorder';
 import { TimelineRecorder } from './TimelineRecorder';
 
 export const timelineRecorder = new TimelineRecorder({
     host: () => timelineRecordHost.current,
-    openInput: () => openRecordingInput(),
+    openInput: async (context) => runInput(context, await openRecordingInput()),
     startTake,
     importTake,
     discardTake,

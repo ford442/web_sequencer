@@ -5,10 +5,11 @@
  * cancellation, noise suppression and auto gain off), reads back
  * `track.getSettings()` — what the browser actually kept — and closes it.
  * The choice is stored by group and label (`audioInputDevice.ts`); takes open
- * it themselves.
+ * it themselves. Under it, the recording latency of that input (`engineHudLatency.ts`).
  */
 
 import { recordingSupport } from '../audio/recording/recordingSupport';
+import type { HudLatencySection } from './engineHudLatency';
 
 /** The input code loads on the first click: the HUD is in the entry chunk. */
 const loadInput = () => import('../utils/audioInputDevice');
@@ -28,10 +29,12 @@ export function createHudInputSection(rerender: () => void): HudInputSection {
     let settingsLine: string | null = null;
     let warning: string | null = null;
     let error: string | null = null;
+    let latency: HudLatencySection | null = null;
 
     /** Open `deviceId` (or the stored choice) with the take constraints and report what it runs with. */
     async function probe(deviceId?: string): Promise<void> {
         const { describeInputSettings, openRecordingInput } = await loadInput();
+        latency ??= (await import('./engineHudLatency')).createHudLatencySection(rerender);
         const input = await openRecordingInput(deviceId);
         try {
             settingsLine = `${input.label}: ${describeInputSettings(input.settings)}`;
@@ -40,6 +43,7 @@ export function createHudInputSection(rerender: () => void): HudInputSection {
             if (input.fellBackToDefault) notes.push('the stored input is gone; the default opened');
             warning = notes.length ? notes.join('; ') : null;
             selected = input.deviceId;
+            latency.setInput(input);
         } finally {
             input.close();
         }
@@ -64,10 +68,11 @@ export function createHudInputSection(rerender: () => void): HudInputSection {
       </div>${settingsLine ? `
       <div data-testid="hud-input-settings" style="font-size:10px;opacity:0.8">${escapeHtml(settingsLine)}</div>` : ''}${warning ? `
       <div style="font-size:10px;color:#fbbf24">${escapeHtml(warning)}</div>` : ''}${error ? `
-      <div style="font-size:10px;color:#f87171">${escapeHtml(error)}</div>` : ''}`;
+      <div style="font-size:10px;color:#f87171">${escapeHtml(error)}</div>` : ''}${latency?.html() ?? ''}`;
         },
 
         onClick(target) {
+            if (latency?.onClick(target)) return true;
             if (target.id !== 'hud-input-grant') return false;
             void (async () => {
                 try {
@@ -87,6 +92,7 @@ export function createHudInputSection(rerender: () => void): HudInputSection {
         },
 
         onChange(target) {
+            if (latency?.onChange(target)) return true;
             if (target.id !== 'hud-input-select') return false;
             const deviceId = (target as HTMLSelectElement).value;
             const device = devices.find((d) => d.deviceId === deviceId);

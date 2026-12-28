@@ -12,7 +12,7 @@ import { arrangementStore } from '@/stores/songRecordStore';
 import { isTimelineRecording, timelineRecordStore, timelineTap, type TimelineRecordHost } from '@/stores/timelineRecordStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import type { AudioClip } from '@/types/song';
-import type { RecordingInput } from '@/utils/audioInputDevice';
+import type { LiveInput } from '../../liveInput';
 import type { TakeMeta } from '../../takeProtocol';
 import { INPUT_LATENCY_STORAGE_KEY, inputLatencyKey } from '../../latency';
 import { TimelineRecorder, takesOfPasses, type TimelineRecorderDeps } from '../TimelineRecorder';
@@ -27,7 +27,8 @@ const INPUT_LATENCY = 1200;
 
 const context = { sampleRate: RATE, baseLatency: 0, outputLatency: OUTPUT_LATENCY / RATE, currentTime: 0 };
 const track = Object.assign(new EventTarget(), {}) as unknown as MediaStreamTrack;
-const input = { label: 'Interface', settings: { groupId: 'g' }, track, channels: 1, fellBackToDefault: false, keptProcessing: [], close: vi.fn() } as unknown as RecordingInput;
+const closeInput = vi.fn();
+const input = { label: 'Interface', settings: { groupId: 'g' }, track, channels: 1, fellBackToDefault: false, keptProcessing: [], close: closeInput } as unknown as LiveInput;
 
 let transportStop: () => void;
 let stopFrame = vi.fn();
@@ -56,7 +57,7 @@ function play(pos: number, count: number, firstFrame = 48000): number {
 beforeEach(() => {
     localStorage.clear();
     localStorage.setItem(INPUT_LATENCY_STORAGE_KEY, JSON.stringify({
-        [inputLatencyKey(input, RATE)]: { ms: INPUT_LATENCY / RATE * 1000, source: 'measured' },
+        [inputLatencyKey(input, RATE)]: { ms: INPUT_LATENCY / RATE * 1000, outputMs: OUTPUT_LATENCY / RATE * 1000, source: 'measured' },
     }));
     transportMixStore.setTempo(120);
     audioTrackStore.set(addAudioTrack({ tracks: [], media: {} }, 'audio-1').state);
@@ -186,7 +187,7 @@ describe('TimelineRecorder', () => {
     it('closes the input on disarm, and disarms when permission is refused', async () => {
         await recorder.arm('audio-1');
         await recorder.arm(null);
-        expect(input.close).toHaveBeenCalled();
+        expect(closeInput).toHaveBeenCalled();
         expect(state()).toMatchObject({ armed: null, phase: 'off' });
         deps.openInput.mockRejectedValueOnce(new Error('Permission denied'));
         await recorder.arm('audio-1');

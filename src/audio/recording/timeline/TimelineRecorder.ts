@@ -1,7 +1,8 @@
 /**
  * Records the armed input onto an audio track (#1812).
  *
- *   ARM   opens the input and keeps it open, so REC starts without a wait
+ *   ARM   opens the input and keeps it running (`liveInput.ts`), so REC starts
+ *         without a wait and every take has the same latency
  *   REC   starts the take, then the transport (count-in or pre-roll first). The
  *         take runs from here on, so what is played ahead of the bar is in the
  *         file and a slip brings it back
@@ -19,7 +20,6 @@
  * the tests run it against a clock of their own.
  */
 import type { AudioTrackKey } from '@/types/song';
-import type { RecordingInput } from '@/utils/audioInputDevice';
 import { activeRange } from '@/arrangement/songPosition';
 import { addAudioTrack, registerMedia } from '@/arrangement/audioTracks';
 import { placeTakes, type NewTake } from '@/arrangement/takes';
@@ -37,6 +37,7 @@ import { transportGrid } from '@/utils/songMeter';
 import type { ImportedTake } from '../takeProtocol';
 import type { StartTakeOptions, TakeSession } from '../takeRecorder';
 import { placementLatencyFrames } from '../latency';
+import type { LiveInput } from '../liveInput';
 import { PassTracker, type PassPlan, type RecordedPass } from './passTracker';
 
 /** Recorded past the last step, on top of the latency: the crossfade out of a comp reads it. */
@@ -44,7 +45,7 @@ const TAIL_SECONDS = 0.05;
 
 export interface TimelineRecorderDeps {
     host: () => TimelineRecordHost | null;
-    openInput: () => Promise<RecordingInput>;
+    openInput: (context: AudioContext) => Promise<LiveInput>;
     startTake: (options: StartTakeOptions) => Promise<TakeSession>;
     importTake: (id: string) => Promise<ImportedTake>;
     discardTake: (id: string) => Promise<void>;
@@ -84,7 +85,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 
 export class TimelineRecorder {
     private readonly deps: TimelineRecorderDeps;
-    private input: RecordingInput | null = null;
+    private input: LiveInput | null = null;
     private run: Run | null = null;
     /** REC was pressed again before the take had started. */
     private cancelled = false;
@@ -95,8 +96,8 @@ export class TimelineRecorder {
         deps.onTransportStop(() => { void this.stop(); });
     }
 
-    /** The open input, while a track is armed (calibration measures the one a take will use). */
-    get openInput(): RecordingInput | null {
+    /** The input takes come from, while a track is armed: calibrating it is exact to the sample. */
+    get openInput(): LiveInput | null {
         return this.input;
     }
 
@@ -110,10 +111,12 @@ export class TimelineRecorder {
             patchTimelineRecord({ armed: null, phase: 'off', message: null });
             return;
         }
+        const context = this.deps.host()?.context;
+        if (!context) return;
         patchTimelineRecord({ armed: track, phase: this.input ? 'ready' : 'off', message: null });
         if (this.input) return;
         try {
-            const input = await this.deps.openInput();
+            const input = await this.deps.openInput(context);
             if (attempt !== this.arming) {
                 input.close();
                 return;
