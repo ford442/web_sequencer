@@ -213,7 +213,7 @@ export const stepHold = {
     },
 
     /** Told when a hold shows or ends, and when a lock under it changes. */
-    subscribe(listener: () => void): () => void {
+    subscribe: (listener: () => void): (() => void) => {
         listeners.add(listener);
         return () => { listeners.delete(listener); };
     },
