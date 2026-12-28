@@ -35,9 +35,12 @@ export interface SongSet {
 export interface SongInfo {
     /** Whole bars, the last one counted even when the song ends inside it. */
     bars: number;
-    barSeconds: number;
-    /** Quarter notes per minute. */
+    /** Seconds the song takes from bar line `from` to bar line `to`, at its own tempo. */
+    seconds(from: number, to: number): number;
+    /** Quarter notes per minute, where the song begins. */
     tempo: number;
+    /** The tempo changes along the song (#1828). */
+    tempoChanges: boolean;
 }
 
 export const EMPTY_SET: SongSet = { songs: [], transitions: [] };
@@ -127,13 +130,15 @@ export function rampSeconds(bars: number, from: number, to: number): number {
 
 /**
  * Where everything sounds. Missing songs (`infoOf` gives null) are skipped: the
- * songs around them are joined by the transition into the later one.
+ * songs around them are joined by the transition into the later one. A transition
+ * goes from the length of the outgoing song's bar at its beginning to that of the
+ * incoming song's bar at its end, whatever the songs' own tempos do between.
  */
 export function layoutSet(set: SongSet, infoOf: (projectId: string) => SongInfo | null): SetLayout {
     const songs = set.songs.map((): PlacedSong | null => null);
     const transitions = set.transitions.map((): PlacedTransition | null => null);
     let clock = 0;
-    let previous: { placed: PlacedSong; barSeconds: number; barsLeft: number } | null = null;
+    let previous: { placed: PlacedSong; info: SongInfo; barsLeft: number } | null = null;
     set.songs.forEach((song, i) => {
         const info = infoOf(song.projectId);
         if (!info) return;
@@ -145,15 +150,17 @@ export function layoutSet(set: SongSet, infoOf: (projectId: string) => SongInfo 
             const { bars, style } = set.transitions[i - 1];
             // A song cannot fade out before it has finished fading in.
             overlap = style === 'cut' ? 0 : Math.min(bars, previous.barsLeft, length);
-            placed.start = clock - overlap * previous.barSeconds;
-            clock = placed.start + rampSeconds(overlap, previous.barSeconds, info.barSeconds);
+            const out = previous.placed.toBar - overlap;
+            const into = trim.fromBar + overlap;
+            placed.start = clock - previous.info.seconds(out, out + overlap);
+            clock = placed.start + rampSeconds(overlap, previous.info.seconds(out, out + 1), info.seconds(into, into + 1));
             previous.placed.end = clock;
             transitions[i - 1] = { start: placed.start, end: clock, bars: overlap };
         }
-        clock += (length - overlap) * info.barSeconds;
+        clock += info.seconds(trim.fromBar + overlap, trim.toBar);
         placed.end = clock;
         songs[i] = placed;
-        previous = { placed, barSeconds: info.barSeconds, barsLeft: length - overlap };
+        previous = { placed, info, barsLeft: length - overlap };
     });
     return { songs, transitions, duration: clock };
 }
