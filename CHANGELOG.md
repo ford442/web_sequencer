@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Recording onto the timeline (#1812)
+- **Metronome.** CLICK in the transport: a click on the beat of the song's meter, straight when the song swings, with its own level. While recording (default), always or never. It is never in an export, a stem or a take.
+- **Count-in** of 1 (default), 2 or 4 bars before PLAY with REC on. In a room everybody comes in after it.
+- **Tap tempo**: TAP beside the BPM, or the tempo number in the phone dock.
+
 ### Parameter locks: hold a step, turn a knob
 - **Per-step knobs.** Hold a step (half a second with the mouse, a finger, or Enter / Space) and turn any knob of the eight parts, on screen or over MIDI: that step remembers the value and the patch stays as it was. Hold several steps to set them together. The lock bar clears a lock, a step, a parameter or the pattern, and switches a parameter between steps and a smooth glide.
 - **Motion record.** With REC + PLAY, a knob you turn writes a lock on every step it crosses.

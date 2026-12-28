@@ -59,6 +59,7 @@ import { useLyricHandlers } from './appState/useLyricHandlers'
 import { useParamLocks } from './appState/useParamLocks'
 import { useSynthParamHandlers } from './appState/useSynthParamHandlers'
 import { useMasterHandlers } from './appState/useMasterHandlers'
+import { useMetronome } from './appState/useMetronome'
 import { useTransportHandlers } from './appState/useTransportHandlers'
 import { useAutoMix } from './appState/useAutoMix'
 import { useSongHandlers, useSampleHandlers } from './appState/useSongHandlers'
@@ -193,6 +194,8 @@ export function useAppState() {
         sessionClockRef: session.sessionClockRef,
         sessionEngineRef: session.sessionEngineRef,
     })
+
+    useMetronome({ audioEngine, isRecording })
 
     const transport = useTransportHandlers({
         isInitialized: boot.isInitialized, isReady, initializeAudio, setIsInitialized: boot.setIsInitialized,

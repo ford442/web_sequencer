@@ -128,6 +128,31 @@ losslessly (`decodeWav`, at the take's own rate), loads it into the active bank
 and deletes the file. The bank no longer stores a decoded webm. The recorder and
 the input code load on the first REC.
 
+## Metronome, count-in, tap tempo (`src/audio/metronome/`)
+
+- **The click** sounds on the steps the transport clock posts
+  (`src/shared/rt/clock.ts`), at the `audioTime` the notes get. It clicks the
+  meter's felt beat (a dotted quarter in 6/8) and accents the bar. It stays
+  straight when the song swings: a beat that falls on an odd step (7/16, 5/16)
+  is scheduled from the even step before it.
+- **Routing.** Its own gain (CLICK → Level) straight to
+  `context.destination`, after the master. Meters, the resampler and STAGE tap
+  the master, exports and stems are offline renders, and a take is captured
+  from the input, so none of them can contain it. There is no option to print
+  it. `metronome.setOutput(node)` is where a cue bus plugs in.
+- **Click**: off, when recording (default), always. **Count-in**: none, 1
+  (default), 2 or 4 bars, before a PLAY with REC on. Both are kept in this
+  browser (`hyphon.metronome`), not in the song.
+- **How the count-in starts.** The clock asks `setStartRequester` on every
+  PLAY, whoever pressed it, for the first step and the seconds to leave before
+  it. MIDI Start goes out when the song starts, not when the count does. In a
+  collab room the run carries `leadMs`, and everyone comes in after the count
+  of whoever pressed PLAY; somebody who joins a run that is playing gets no
+  count. A MIDI clock slave has none either, since the start is not ours.
+- **TAP** averages up to eight intervals in whole BPM, by the time of the press
+  itself. A tap a third off the average begins a new tempo, a pause a new count.
+  On a phone, tap the tempo number in the dock.
+
 ## API (`src/audio/recording/takeRecorder.ts`)
 
 | Call | Does |

@@ -11,6 +11,7 @@ import { RoomButton } from './RoomButton';
 import { HelpTip } from './help/HelpTip'
 import { TransportSyncControls } from './TransportSyncControls'
 import { MeterControls } from './transport/MeterControls'
+import { MetronomeControls } from './transport/MetronomeControls'
 
 interface TransportToolbarProps {
     songStorage: (SongSnapshot | null)[]
@@ -214,6 +215,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                             <span aria-hidden="true">+</span>
                         </button>
                     </div>
+                    <MetronomeControls tempoLocked={tempoLocked} />
                 </div>
 
                 {/* Divider */}

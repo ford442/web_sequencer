@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { TapTempoButton } from './transport/TapTempoButton';
 
 interface MobileTransportDockProps {
     isPlaying: boolean;
@@ -78,9 +79,12 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                 >
                     <span aria-hidden="true">−</span>
                 </button>
-                <span className="w-12 text-center font-mono text-cyan-200 text-sm" aria-live="polite">
-                    {tempo}
-                </span>
+                <TapTempoButton
+                    label={`Tap tempo, now ${tempo} BPM`}
+                    className="w-12 h-11 text-center font-mono text-cyan-200 text-sm touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                >
+                    <span aria-live="polite">{tempo}</span>
+                </TapTempoButton>
                 <button
                     type="button"
                     onPointerDown={() => onTempoNudgeStart(1)}

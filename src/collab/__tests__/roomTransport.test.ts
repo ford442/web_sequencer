@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import type { ClockStart, StartPlanner, StepCallback } from '@/midi/clock/types';
+import type { ClockStart, StartPlanner, StartRequest, StepCallback } from '@/midi/clock/types';
 import type { RoomRole } from '../providers/webrtc/roomKeys';
 import { START_LEAD_MS, RoomTransport, TRANSPORT_MAP } from '../room/roomTransport';
 import type { RoomRun } from '../room/roomRun';
@@ -27,6 +27,8 @@ class Browser {
     clockKnown = true;
     ready = true;
     slave = false;
+    /** What PLAY asks for here. */
+    request: StartRequest = { absStep: 0, leadInSec: 0 };
     playing = false;
     started: { heardAt: number; step: number }[] = [];
     /** Runs its clock: 16ths at 120 BPM, each announced 55 ms ahead. */
@@ -151,7 +153,7 @@ class Browser {
     }) as unknown as AudioContext)(this);
 
     private startClock(): void {
-        const start: ClockStart | null = this.planner?.(this.context) ?? null;
+        const start: ClockStart | null = this.planner?.(this.context, this.request) ?? null;
         const audioTime = start?.audioTime ?? t / 1000 + this.latency + this.audioOrigin;
         const next = (this.next = { audioTime, step: start?.absStep ?? 0 });
         const heardAt = () => (next.audioTime - this.audioOrigin) * 1000;
@@ -236,6 +238,24 @@ describe('RoomTransport', () => {
         a.setPlaying(true);
         expect(a.last!.heardAt - t).toBeLessThan(150);
         expect(runOf(a)).toMatchObject({ playing: true, anchorStep: 0, tempo: 120, stepsPerBar: 16 });
+    });
+
+    it('the room waits for a count-in and begins at the step it leads to (#1812)', () => {
+        const [a, b] = [new Browser().enter(), new Browser().enter()];
+        link(a, b);
+        // Four bars at 60 BPM: far past what a start in the room is otherwise believed to be ahead.
+        a.setMeter({ tempo: 60 });
+        b.setMeter({ tempo: 60 });
+        a.request = { absStep: 32, leadInSec: 16 };
+        // B records too, but this is not B's start.
+        b.request = { absStep: 0, leadInSec: 16 };
+        a.setPlaying(true);
+        pass(1000);
+        for (const x of [a, b]) {
+            expect(x.playing).toBe(true);
+            expect(x.last!.step).toBe(32);
+            expect(x.last!.heardAt).toBeCloseTo(5000 + START_LEAD_MS + 16_000, 3);
+        }
     });
 
     it('whoever joins later comes in on the next bar they can make in time, at the step the others are on', () => {

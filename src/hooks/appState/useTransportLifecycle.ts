@@ -50,16 +50,15 @@ export function useTransportLifecycle(deps: {
         // Placed PCF nodes step with the master.
         broadcastPcfTransport(pcfEffect, schedPlaying, tempo, started ? 0 : undefined);
     }, [schedPlaying, tempo, pcfEffect]);
-    // A run that begins on a room's bar begins later than PLAY: line the pattern up with it.
+    // A run that begins on a room's bar, or after a count-in, begins later than PLAY: line the pattern up with it.
     useEffect(() => {
         const context = audioEngine?.context;
         if (!pcfEffect || !context) return;
-        transportClockController.setOnPlannedStart(({ audioTime, absStep }) => {
+        return transportClockController.onPlannedStart(({ audioTime, absStep }) => {
             scheduleAtAudioTime(context, audioTime, () => {
                 broadcastPcfTransport(pcfEffect, true, sessionClockRef.current.tempo, absStep);
             });
         });
-        return () => transportClockController.setOnPlannedStart(null);
     }, [audioEngine, pcfEffect, sessionClockRef]);
 
     useEffect(() => {

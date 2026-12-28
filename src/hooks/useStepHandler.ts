@@ -30,6 +30,7 @@ import { arrangementPlayhead } from '../arrangement/playhead';
 import { transportPlayhead } from '../sequencer/transportPlayhead';
 import { liveProject } from '../collab/liveProject';
 import { audioClips } from '../audio/audioTracks/audioClips';
+import { metronome } from '../audio/metronome/metronome';
 import type { UseStepHandlerOptions } from './stepHandler/options';
 import { resolveStepLocks } from './stepHandler/stepLocks';
 import { lockedPatch } from '../sequencer/paramLocks/knobScale';
@@ -345,6 +346,7 @@ export const useStepHandler = ({
         // Off the linear player (pattern / session): the timeline playhead hides, audio clips stop.
         if (!arrangementSteps && arrangementPlayhead.get() >= 0) atStepTime(() => arrangementPlayhead.publish(-1));
         if (!arrangementSteps) audioClips.offSong(time);
+        metronome.onStep(arrangementSteps ? songPosRef.current : absStep, absStep, time);
 
         // Song position song-timeline lanes are read at (linear player only).
         const laneSongStep = arrangementSteps ? songPosRef.current : undefined;

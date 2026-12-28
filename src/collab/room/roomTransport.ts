@@ -19,7 +19,7 @@ import type * as Y from 'yjs';
 import type { TimeSignature } from '@/utils/musicTheory';
 import { stepsPerBar } from '@/utils/musicTheory';
 import type { TransportClockController } from '@/midi/clock/TransportClockController';
-import type { ClockStart } from '@/midi/clock/types';
+import type { ClockStart, StartRequest } from '@/midi/clock/types';
 import { earliestStart, outputSettled, readOutputClock } from '@/midi/clock/outputClock';
 import { MAX_REMOTE_TEMPO, MIN_REMOTE_TEMPO } from '../remoteShape';
 import type { WebrtcProvider } from '../providers/webrtc';
@@ -110,7 +110,7 @@ export class RoomTransport {
             if (!transaction.local) this.catchUp();
         };
         this.map.observe(onRun);
-        options.clock.setStartPlanner((context) => this.plan(context));
+        options.clock.setStartPlanner((context, request) => this.plan(context, request));
         this.release = [
             () => this.map.unobserve(onRun),
             () => options.clock.setStartPlanner(null),
@@ -170,7 +170,7 @@ export class RoomTransport {
     // ---- starting ----
 
     /** Called by the clock as it starts: on the room's bar, if there is one. */
-    private plan(context: AudioContext): ClockStart | null {
+    private plan(context: AudioContext, request: StartRequest): ClockStart | null {
         this.current = null;
         if (!this.following()) return null;
         const { provider } = this.options;
@@ -195,9 +195,12 @@ export class RoomTransport {
             }
         }
         if (provider.role !== 'editor') return null;
-        const startsAt = Math.max(earliest, now + (this.peers.size > 0 ? START_LEAD_MS : 0));
-        const started = this.writeNew(0, startsAt);
-        return this.begin(started, startsAt, output.audioTimeAt(startsAt), 0);
+        // The room waits for our count-in, and begins where we do. A run it joins has neither.
+        const { absStep, leadInSec } = request;
+        const leadMs = leadInSec * 1000;
+        const startsAt = Math.max(earliest, now + (this.peers.size > 0 ? START_LEAD_MS : 0)) + leadMs;
+        const started = this.writeNew(absStep, startsAt, leadMs);
+        return { ...this.begin(started, startsAt, output.audioTimeAt(startsAt), absStep), leadInSec };
     }
 
     private begin(run: RoomRun, startsAt: number, audioTime: number, absStep: number, held = true): ClockStart {
@@ -353,9 +356,10 @@ export class RoomTransport {
         return run;
     }
 
-    private writeNew(anchorStep: number, anchorAt: number): RoomRun {
+    private writeNew(anchorStep: number, anchorAt: number, leadMs = 0): RoomRun {
         return this.write({
             ...this.meter(), id: crypto.randomUUID(), playing: true, anchorStep, anchorAt, by: this.options.doc.clientID,
+            ...(leadMs > 0 ? { leadMs } : {}),
         });
     }
 

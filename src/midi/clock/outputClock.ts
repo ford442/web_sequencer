@@ -42,9 +42,14 @@ export function readOutputClock(context: AudioContext, now = performance.now()):
   };
 }
 
+/** The earliest audio time a clock started now can have its first step at. */
+export function earliestStartTime(context: AudioContext): number {
+  return context.currentTime + deriveStepLookaheadMs(context) / 1000 + START_MARGIN_SEC;
+}
+
 /** The earliest `performance.now()` a clock started now can have its first step heard at. */
 export function earliestStart(context: AudioContext, clock: OutputClock): number {
-  return clock.heardAt(context.currentTime + deriveStepLookaheadMs(context) / 1000 + START_MARGIN_SEC);
+  return clock.heardAt(earliestStartTime(context));
 }
 
 /** Measured: 0.2 s, and 1 s on a busy machine. */
