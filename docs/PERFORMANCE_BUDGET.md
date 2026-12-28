@@ -166,6 +166,20 @@ empty block to the app's own gate every 200 ms.
 The software renderer manages only a few frames a second here, so the draw rates
 on a real GPU are far higher; the zeros are the result.
 
+Audio underruns on the same container (`AudioContext.playbackStats`, headless,
+default pattern playing). `pnpm run perf:stage` was clean: 0 in two 60 s windows
+with STAGE closed and two with it open (Canvas2D scene, no WebGPU adapter). The
+same method with the studio in STAGE's place:
+
+| Studio open | Before | After |
+|---|---|---|
+| `auto`, 60 s windows | 0, 0 | 21, 0; repeated: 0, 2 |
+| `high`, 60 s windows | not run | 1, 0 |
+| `auto`, 8 fresh pages, 30 s open + 10 s reopen each (total) | 3 | 1 |
+
+The burst of 21 did not recur and its cause is not known. A run on a real machine
+is still owed.
+
 <a id="stage"></a>
 ### STAGE: audio glitches, open and closed
 
