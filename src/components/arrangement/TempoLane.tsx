@@ -130,9 +130,10 @@ export const TempoLane = memo(function TempoLane({ grid, pxPerStep, headerWidth,
     const small = 'shrink-0 h-5 px-[3px] text-[10px] font-mono tracking-tighter leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500';
     return (
         <div className="flex border-b border-gray-900" style={{ height: TEMPO_LANE_HEIGHT }} data-testid="tempo-lane">
-            <div className="sticky left-0 z-10 shrink-0 flex flex-col justify-center gap-0.5 pl-2 pr-1 bg-[#0b0d10] border-r border-gray-800" style={{ width: headerWidth }}>
-                <span className="font-mono text-[10px] font-bold tracking-[0.12em] text-amber-400">TEMPO</span>
-                <div className="flex gap-1">
+            <div className="sticky left-0 z-10 shrink-0 flex flex-col justify-center gap-0.5 pl-2 [@media(pointer:coarse)]:pl-px bg-[#0b0d10] border-r border-gray-800" style={{ width: headerWidth }}>
+                {/* By touch every button is 44 px (accessibility.css): the two of them fill the header. */}
+                <span className="[@media(pointer:coarse)]:hidden font-mono text-[10px] font-bold tracking-[0.12em] text-amber-400">TEMPO</span>
+                <div className="flex gap-1 [@media(pointer:coarse)]:gap-0">
                     <button
                         type="button" className={small} aria-label="Add a tempo point at the playhead" title="Add a tempo point at the playhead"
                         onClick={() => onSelect(addTempoEvent(here(), time.bpmAt(here() / STEPS_PER_BEAT)))}
@@ -180,8 +181,8 @@ export const TempoLane = memo(function TempoLane({ grid, pxPerStep, headerWidth,
                                 aria-valuenow={event.bpm}
                                 aria-valuetext={`${event.bpm} BPM${event.curve === 'ramp' ? ', ramps to the next point' : ''}`}
                                 title="Drag to move, Shift for fine. R: ramp, Delete or right-click: remove"
-                                className={`absolute box-border cursor-grab active:cursor-grabbing touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${event.curve === 'ramp' ? 'rotate-45 rounded-[2px]' : 'rounded-full'} ${selected ? 'bg-white border-2 border-amber-400' : 'bg-amber-400 border-2 border-[#0a0d10] hover:bg-amber-300'}`}
-                                style={{ left: Math.max(0, x - POINT / 2), top: y - POINT / 2, width: POINT, height: POINT }}
+                                className="group absolute flex items-center justify-center -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing touch-none focus:outline-none"
+                                style={{ left: Math.max(POINT / 2, x), top: y, width: POINT, height: POINT }}
                                 onPointerDown={(e) => onPointerDown(e, event)}
                                 onPointerMove={onPointerMove}
                                 onPointerUp={onPointerUp}
@@ -189,7 +190,13 @@ export const TempoLane = memo(function TempoLane({ grid, pxPerStep, headerWidth,
                                 onDoubleClick={(e) => e.stopPropagation()}
                                 onContextMenu={(e) => { e.preventDefault(); remove(event.id); }}
                                 onKeyDown={(e) => onPointKey(e, event)}
-                            />
+                            >
+                                {/* The slider is the hit area, 44 px by touch; this is the mark in its middle. */}
+                                <span
+                                    className={`shrink-0 box-border border-2 group-focus-visible:ring-2 group-focus-visible:ring-white ${event.curve === 'ramp' ? 'rotate-45 rounded-[2px]' : 'rounded-full'} ${selected ? 'bg-white border-amber-400' : 'bg-amber-400 border-[#0a0d10] group-hover:bg-amber-300'}`}
+                                    style={{ width: POINT, height: POINT }}
+                                />
+                            </div>
                             <span
                                 className="absolute font-mono text-[10px] text-amber-200/90 pointer-events-none"
                                 style={{ left: x + POINT / 2 + 3, top: y < TEMPO_LANE_HEIGHT / 2 ? y + 1 : y - 15 }}

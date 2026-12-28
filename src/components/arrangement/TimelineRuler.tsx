@@ -76,10 +76,13 @@ export const TimelineRuler = memo(function TimelineRuler({
                             onClick={() => onSelect(selected ? null : event.id)}
                             onDoubleClick={(e) => e.stopPropagation()}
                             onKeyDown={(e) => onMarkerKey(e, event.id)}
-                            className={`absolute select-none top-0 h-[13px] px-1 rounded-br-[4px] font-mono text-[10px] font-bold leading-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${selected ? 'bg-amber-300 text-black' : 'bg-amber-500/80 text-black hover:bg-amber-400'}`}
+                            className="group absolute select-none top-0 h-[13px] flex items-start focus:outline-none"
                             style={{ left: bar.startStep * pxPerStep + 18 }}
                         >
-                            {event.numerator}/{event.denominator}
+                            {/* The button is the hit area, 44 px by touch; the mark keeps its size. */}
+                            <span className={`px-1 rounded-br-[4px] font-mono text-[10px] font-bold leading-[13px] text-black group-focus-visible:ring-2 group-focus-visible:ring-white ${selected ? 'bg-amber-300' : 'bg-amber-500/80 group-hover:bg-amber-400'}`}>
+                                {event.numerator}/{event.denominator}
+                            </span>
                         </button>
                     );
                 })}
