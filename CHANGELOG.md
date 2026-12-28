@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Faster exports: true-peak metering only where it can matter (#1817)
+- **Exports.** The loudness stage skips its interpolation filter for every block that provably cannot change the result. The files are bit-identical.
+- **Playing.** The master meter and limiter take about a third of their former CPU time on most music, and no more than before in the worst case.
+- `docs/PERFORMANCE_BUDGET.md#master-loudness--true-peak-limiter`.
+
 ### STAGE in HDR, smoother thin lines, and a 3D Studio that keeps to the GPU choice
 - **HDR.** On an HDR display accents and flares in STAGE are brighter than the page's white, up to four times. It follows the window to another screen. CALM, graphics quality Low, the video export and the simple scene stay SDR, and look as before.
 - **Flashes** add no HDR brightness, and the limit of three a second is tested on HDR frames too.
