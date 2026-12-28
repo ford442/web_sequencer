@@ -2,7 +2,8 @@
  * True-peak aware brick-wall limiter for the master bus.
  *
  * Signal flow per sample:
- *   1. a polyphase true-peak detector estimates the inter-sample magnitude,
+ *   1. a polyphase true-peak detector estimates the inter-sample magnitude
+ *      (blocks that provably cannot need gain reduction skip the filter),
  *   2. the required gain (ceiling / peak) is pushed into a sliding-minimum
  *      window covering the lookahead, so the gain is already down when the
  *      transient arrives,
@@ -46,6 +47,9 @@ const DETECTION_HEADROOM_DB = 0.4;
 /** Group delay of the polyphase true-peak detector, in input samples. */
 const DETECTOR_LATENCY_FRAMES = TAPS_PER_PHASE >> 1;
 
+/** Frames detected at a time, one render quantum. Longer calls are split. */
+const DETECT_BLOCK = 128;
+
 /** One-pole coefficient for a time constant in samples (1 = instantaneous). */
 function onePoleCoefficient(timeFrames: number): number {
     if (!(timeFrames > 0)) return 1;
@@ -59,6 +63,8 @@ export class TruePeakLimiter {
     private settings: LimiterSettings;
 
     private readonly detectors: TruePeakDetector[];
+    /** Per-channel inter-sample magnitudes of the block being processed. */
+    private readonly detected: Float64Array[];
     /** Per-channel delay lines, sized for max lookahead + detector delay + one quantum. */
     private readonly delayLines: Float32Array[];
     private readonly delayCapacity: number;
@@ -100,6 +106,7 @@ export class TruePeakLimiter {
             this.delayLines.push(new Float32Array(this.delayCapacity));
         }
         this.detectors = [];
+        this.detected = [];
         for (let ch = 0; ch < channelCount; ch += 1) {
             // The limiter detects at twice the metering factor: 4× ISP
             // estimation underestimates near-Nyquist transients badly enough to
@@ -108,6 +115,7 @@ export class TruePeakLimiter {
             this.detectors.push(
                 new TruePeakDetector(sampleRate, oversample),
             );
+            this.detected.push(new Float64Array(DETECT_BLOCK));
         }
 
         this.maxLookaheadFrames = maxLookahead;
@@ -211,7 +219,7 @@ export class TruePeakLimiter {
         const capacity = this.dequeCapacity;
 
         const channelCount = this.channelCount;
-        const detectors = this.detectors;
+        const detected = this.detected;
         const delayLines = this.delayLines;
 
         let localDelayWrite = this.delayWrite;
@@ -230,8 +238,8 @@ export class TruePeakLimiter {
             const in1 = input[1];
             const out0 = output[0];
             const out1 = output[1];
-            const det0 = detectors[0];
-            const det1 = detectors[1];
+            const detected0 = detected[0];
+            const detected1 = detected[1];
             const del0 = delayLines[0];
             const del1 = delayLines[1];
 
@@ -241,20 +249,20 @@ export class TruePeakLimiter {
             const dInd = this.dequeIndices;
 
             for (let i = 0; i < frames; i += 1) {
-                let peak = 0;
+                const blockIndex = i % DETECT_BLOCK;
+                if (blockIndex === 0) this.detectBlock(input, i, frames, target);
 
                 const raw0 = in0 !== undefined ? in0[i] : 0;
                 const sample0 = raw0 === raw0 && raw0 > -Infinity && raw0 < Infinity ? raw0 : 0;
-                const detected0 = det0.processSample(sample0);
-                if (detected0 > peak) peak = detected0;
                 del0[localDelayWrite] = sample0;
 
                 const raw1 = in1 !== undefined ? in1[i] : 0;
                 const sample1 = raw1 === raw1 && raw1 > -Infinity && raw1 < Infinity ? raw1 : 0;
-                const detected1 = det1.processSample(sample1);
-                if (detected1 > peak) peak = detected1;
                 del1[localDelayWrite] = sample1;
 
+                const peak0 = detected0[blockIndex];
+                const peak1 = detected1[blockIndex];
+                const peak = peak0 > peak1 ? peak0 : peak1;
                 const gainTarget = peak > target ? target / peak : 1;
                 const index = localSampleCounter;
 
@@ -312,14 +320,17 @@ export class TruePeakLimiter {
             this.dequeHead = dHead;
         } else {
             for (let i = 0; i < frames; i += 1) {
-                // 1. Detect the inter-sample peak of this input frame (channel-linked).
+                const blockIndex = i % DETECT_BLOCK;
+                if (blockIndex === 0) this.detectBlock(input, i, frames, target);
+
+                // 1. Take the inter-sample peak of this input frame (channel-linked).
                 let peak = 0;
                 for (let ch = 0; ch < channelCount; ch += 1) {
                     const source = input[ch];
                     const raw = source !== undefined ? source[i] : 0;
                     const sample = raw === raw && raw > -Infinity && raw < Infinity ? raw : 0;
-                    const detected = detectors[ch].processSample(sample);
-                    if (detected > peak) peak = detected;
+                    const magnitude = detected[ch][blockIndex];
+                    if (magnitude > peak) peak = magnitude;
 
                     // 2. Buffer the (undelayed) sample.
                     delayLines[ch][localDelayWrite] = sample;
@@ -368,6 +379,24 @@ export class TruePeakLimiter {
         this.currentGain = localCurrentGain;
         this.minGainSinceReport = localMinGainSinceReport;
         this.clippedSinceReport = localClippedSinceReport;
+    }
+
+    /**
+     * Fill `detected` for the block starting at `offset`. Magnitudes that
+     * cannot exceed `target` may read 0, because the gain computer treats
+     * everything up to `target` as "no reduction". The threshold has to be the
+     * gain target, not the (higher) ceiling the output is clamped to.
+     */
+    private detectBlock(
+        input: readonly Float32Array[],
+        offset: number,
+        frames: number,
+        target: number,
+    ): void {
+        const size = Math.min(DETECT_BLOCK, frames - offset);
+        for (let ch = 0; ch < this.channelCount; ch += 1) {
+            this.detectors[ch].detectBlock(input[ch], offset, size, target, this.detected[ch]);
+        }
     }
 
     /** Monotonic deque push — keeps indices of increasing gains. */

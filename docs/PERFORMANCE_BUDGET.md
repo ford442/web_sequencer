@@ -276,23 +276,38 @@ it detaches, or when it has not reported for 3 s (suspended context, torn-down n
 ## Master loudness / true-peak limiter
 
 `master-loudness-processor` runs the BS.1770-5 meters and the true-peak limiter for
-the single stereo master pair (post-panner, pre-destination). Measured cost of one
-128-frame quantum — limiter plus meter, the same code path the worklet runs — is
-**~0.35 ms**, i.e. **~13 % of the 2.67 ms budget** at 48 kHz. The figure comes from
-the `audio-thread budget` case in
-`src/audio/loudness/__tests__/exportLoudness.perf.test.ts` (perf tier), which enforces
-a **0.5 ms functional ceiling** and a **median-vs-baseline regression** policy (see
-[Test tiers](#test-tiers) below).
+the single stereo master pair (post-panner, pre-destination). Both detect
+inter-sample peaks at 4× live. That interpolation filter is ~256 FIR taps per frame
+and channel, and almost the whole cost of the stage.
 
-Where the cost goes: the limiter detects inter-sample peaks at 8× and the meter at
-4× (ITU minimum), so each frame costs ~384 FIR taps per channel. Two knobs exist if
-this budget ever needs reclaiming, in order of preference:
+The filter is skipped wherever it cannot matter (#1817). The interpolated magnitude
+of a block never exceeds `min(max|x| · L1, sqrt(Σx²) · L2)` of the filter phases. If
+that bound is not above the held peak (meter) or the gain target (limiter), the
+result is the same without the filter. Readings and output are bit-identical to
+always filtering (`truePeakSkip.test.ts`).
 
-1. drop the limiter's detection to 4× (costs ~0.2 dB of ceiling accuracy on
-   near-Nyquist transients, which the internal headroom already absorbs);
-2. move the DSP to a SharedArrayBuffer-backed worker — deliberately **deferred**,
-   since a single stereo pair does not justify the lock-free ring buffers and the
-   COOP/COEP-safe, zero-network posture is easier to keep inside one worklet.
+So the cost depends on the material. Limiter plus meter, per 128-frame quantum:
+
+| Material | Cost against always filtering | At 0.35 ms (13 % of 2.67 ms) before |
+|----------|-------------------------------|--------------------------------------|
+| Worst case: every block needs the filter (steady -3 dBFS tone, loud noise) | 101–103 % | ~0.36 ms |
+| Dense mix peaking at -6 to -1 dBFS | 25–30 % | ~0.1 ms |
+| The same mix driven 4 dB over full scale | 58 % | ~0.2 ms |
+| The same mix driven 12 dB over full scale | 90 % | ~0.3 ms |
+
+**Budget for the worst case.** An audio thread that only just copes with typical
+material drops out when somebody holds a loud note. The perf tier
+(`src/audio/loudness/__tests__/exportLoudness.perf.test.ts`) times both ends, and
+enforces a **0.5 ms functional ceiling** on each and a **median-vs-baseline
+regression** policy on the worst case (see [Test tiers](#test-tiers) below).
+
+The percentages were measured old against new, interleaved, in Node on one machine.
+The 0.35 ms is the committed CI baseline; the last column scales it.
+
+If the worst case ever needs reclaiming, the DSP could move to a
+SharedArrayBuffer-backed worker. That is deliberately **deferred**: a single stereo
+pair does not justify the lock-free ring buffers, and the COOP/COEP-safe,
+zero-network posture is easier to keep inside one worklet.
 
 Bypassing the limiter (`enabled: false`) makes the stage a near-free pass-through,
 but the meters stop as well.

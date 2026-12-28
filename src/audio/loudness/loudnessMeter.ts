@@ -147,13 +147,15 @@ export class LoudnessMeter {
         let pendingFrames = this.pendingFrames;
         const subBlockFrames = this.subBlockFrames;
 
+        for (let ch = 0; ch < channelCount; ch += 1) {
+            detectors[ch].measureBlock(channels[ch], 0, frames);
+        }
+
         if (channelCount === 2) {
             const source0 = channels[0];
             const source1 = channels[1];
             const filter0 = filters[0];
             const filter1 = filters[1];
-            const detector0 = detectors[0];
-            const detector1 = detectors[1];
             const weight0 = weights[0];
             const weight1 = weights[1];
 
@@ -163,7 +165,6 @@ export class LoudnessMeter {
                 const sample0 = raw0 === raw0 && raw0 > -Infinity && raw0 < Infinity ? raw0 : 0;
                 const magnitude0 = sample0 < 0 ? -sample0 : sample0;
                 if (magnitude0 > localSamplePeakLinear) localSamplePeakLinear = magnitude0;
-                detector0.processSample(sample0);
                 const filtered0 = filter0.process(sample0);
 
                 // Channel 1
@@ -171,7 +172,6 @@ export class LoudnessMeter {
                 const sample1 = raw1 === raw1 && raw1 > -Infinity && raw1 < Infinity ? raw1 : 0;
                 const magnitude1 = sample1 < 0 ? -sample1 : sample1;
                 if (magnitude1 > localSamplePeakLinear) localSamplePeakLinear = magnitude1;
-                detector1.processSample(sample1);
                 const filtered1 = filter1.process(sample1);
 
                 pendingPower += weight0 * filtered0 * filtered0 + weight1 * filtered1 * filtered1;
@@ -195,7 +195,6 @@ export class LoudnessMeter {
 
                     const magnitude = sample < 0 ? -sample : sample;
                     if (magnitude > localSamplePeakLinear) localSamplePeakLinear = magnitude;
-                    detectors[ch].processSample(sample);
 
                     const filtered = filters[ch].process(sample);
                     weighted += weights[ch] * filtered * filtered;

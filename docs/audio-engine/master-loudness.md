@@ -44,6 +44,10 @@ If the worklet cannot be registered, `compileAudioGraph` bridges
 - **True peak** uses a 128-tap windowed-sinc polyphase interpolator, 4× at ≤ 48 kHz
   and 2× at 96 kHz (≥ 192 kHz effective, per ITU). Tests assert the canonical case:
   a 0 dBFS fs/4 sine at 45° reads +3.01 dBTP where a sample-peak meter reads 0 dBFS.
+- **The interpolator is skipped where it cannot matter** (#1817): when an upper bound
+  on a block's interpolated magnitude is not above the held peak (meter) or the gain
+  target (limiter). Results are bit-identical to always filtering.
+  `TruePeakDetector.processSample` always filters and is the reference for that.
 - Tolerances held in tests: **±0.1 LU** and **±0.1 dBTP**.
 
 Test signals need faded edges when a measurement must be accurate to 0.1 dB: a buffer
@@ -53,8 +57,8 @@ genuinely overshoots by ~1 dB. That is a property of the signal, not a meter bug
 ## Limiter
 
 - Default ceiling **−1.0 dBTP**, lookahead 1.5 ms, attack 1 ms, release 60 ms.
-- Detection runs at **8×** (twice the metering factor): 4× estimation underestimates
-  near-Nyquist transients enough to break the brick wall.
+- Detection runs at **8×** offline and in every export. The live worklet uses 4× to
+  save CPU (`createMasterLoudnessStage`).
 - The gain target sits `0.4 dB` under the requested ceiling. This absorbs the residual
   ISP estimation error *and* the inter-sample energy that applying a time-varying gain
   creates, so an 8× measurement of the output stays at or below the ceiling. Under
@@ -92,6 +96,6 @@ Integrated loudness survives transport start/stop and resets only on the explici
 
 ## Performance
 
-~0.35 ms per 128-frame stereo quantum (~13 % of the 2.67 ms budget at 48 kHz). See
-[PERFORMANCE_BUDGET.md](../PERFORMANCE_BUDGET.md) for the measurement and for the two
-options if that budget is ever needed elsewhere.
+At worst ~0.36 ms per 128-frame stereo quantum (~13 % of the 2.67 ms budget at 48 kHz),
+and about a third of that on most music. See
+[PERFORMANCE_BUDGET.md](../PERFORMANCE_BUDGET.md#master-loudness--true-peak-limiter).
