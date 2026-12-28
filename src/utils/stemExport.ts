@@ -156,7 +156,7 @@ export async function renderStemFiles(
     // in `report.voices303` (stemExport303.ts).
     const stem303 = createStem303Renderer({
         tempo: input.tempo,
-        mapTiming: mapSource,
+        timing: mapSource && timing,
         sampleRate,
         signal,
         lanes: automationLanes,

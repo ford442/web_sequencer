@@ -9,7 +9,6 @@
  * voices must use separate instances.
  */
 
-import { stepTimingOf, type MapTimingSource } from '../../arrangement/stepTiming';
 import { midiToHz } from '@/utils/math';
 import type { HighFidCoefficients } from '../../audio-worklets/liveHighFidCoefficients';
 
@@ -452,12 +451,13 @@ export interface Offline303PatternData {
    */
   exactStepTiming?: boolean;
   /**
-   * The song's tempo map (#1828), when its tempo changes: every step, and every
-   * fractional gate end, falls at `round(seconds * sampleRate)` of the map's
-   * time, and `stepDurationSec` / `tempo` are not read. Plain data, so the job
-   * can go to a worker.
+   * Seconds each step starts at, and the end of the last one (`steps.length + 1`
+   * values), in a song whose tempo changes (#1828): step `i` falls at
+   * `round(stepTimes[i] * sampleRate)`, a fractional gate end between its two
+   * steps, and `stepDurationSec` / `tempo` are not read. A table and not the
+   * tempo map: the job goes to a worker, which need not carry the map's code.
    */
-  mapTiming?: MapTimingSource;
+  stepTimes?: Float64Array;
 }
 
 /**
@@ -473,9 +473,12 @@ export function stepStartFrame(step: number, stepDur: number, sampleRate: number
 
 /** Frame of each (possibly fractional) step of `pattern`, on whichever grid it asks for. */
 export function patternStepFrames(pattern: Offline303PatternData, sampleRate: number): (step: number) => number {
-  if (pattern.mapTiming) {
-    const timing = stepTimingOf(pattern.mapTiming);
-    return (step) => Math.round(timing.at(step) * sampleRate);
+  const times = pattern.stepTimes;
+  if (times) {
+    return (step) => {
+      const i = Math.min(Math.floor(step), times.length - 2);
+      return Math.round((times[i] + (step - i) * (times[i + 1] - times[i])) * sampleRate);
+    };
   }
   const tempo = pattern.tempo ?? 120;
   const stepDur = pattern.stepDurationSec ?? (60 / tempo) / 4; // 16th notes

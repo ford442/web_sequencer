@@ -1,5 +1,5 @@
 /** PANEL: the white chassis in a dark room, lit by nothing but the pattern it plays. */
-import { STAGE_DRUMS, STAGE_KNOBS, STAGE_VOICES, bpmAt, laneAt, lastAt, mapOf, secondsAt, stepAt, stepSecondsAt, type StageTimeline, type StageVoice } from '../timeline';
+import { STAGE_DRUMS, STAGE_KNOBS, STAGE_VOICES, bpmAt, laneAt, lastAt, secondsAt, stepAt, stepSecondsAt, type StageTimeline, type StageVoice } from '../timeline';
 import { DRUM_COLOR, VOICE_COLOR, WHITE, blend, drawText, filterColor, flashLevel, hex, hitLevel, hue, mix, openness, scale, sectionHue, softStart } from './common';
 import type { Rgb, SceneFrame, SceneView } from './draw';
 
@@ -64,7 +64,7 @@ export function panelScene(tl: StageTimeline, t: number, view: SceneView, frame:
   // Before the first beat (-1) the first bar is shown, with no key lit.
   const step = Math.max(-1, Math.min(tl.totalSteps - 1, Math.floor(stepAt(tl, t))));
   // The bar being played; a long one takes another page every sixteen steps.
-  const bar = mapOf(tl).gridAt(Math.max(0, step));
+  const bar = tl.map.gridAt(Math.max(0, step));
   const page = bar.startStep + Math.floor((Math.max(0, step) - bar.startStep) / COLUMNS) * COLUMNS;
   const columns = Math.min(COLUMNS, bar.startStep + bar.stepsPerBar - page);
   const drums = STAGE_DRUMS.map((drum) => hitLevel(tl, drum, t, drum === 'openHat' ? 0.2 : 0.1, view));

@@ -25,7 +25,7 @@
  * engine (`open303StripDrive.ts`). What still differs from live is listed in
  * docs/audio-engine/303-render-vs-live.md.
  */
-import type { MapTimingSource } from '@/arrangement/stepTiming';
+import { stepTimeTable, type StepTiming } from '@/arrangement/stepTiming';
 import type { Bass2Params, PartSequence, SynthParams } from '@/types';
 import {
     render303FreezeOffline,
@@ -85,8 +85,8 @@ export type Part303Params = SynthParams | Bass2Params;
 
 export interface Stem303Options {
     tempo: number;
-    /** The song's tempo map, when its tempo changes (#1828). */
-    mapTiming?: MapTimingSource;
+    /** Where each step falls, when the song's tempo changes (#1828). */
+    timing?: StepTiming;
     sampleRate: number;
     signal?: AbortSignal;
     /** The song's lanes and their timeline — the ones the stem renderer resolves. */
@@ -446,7 +446,7 @@ export function createStem303Renderer(options: Stem303Options): Stem303Renderer 
             tempo,
             stepDurationSec: stepDurationSeconds(tempo),
             exactStepTiming: true,
-            ...(options.mapTiming ? { mapTiming: options.mapTiming } : {}),
+            ...(options.timing ? { stepTimes: stepTimeTable(options.timing, plan.steps.length) } : {}),
             params: knobs,
             ...(paramSteps ? { paramSteps } : {}),
         };

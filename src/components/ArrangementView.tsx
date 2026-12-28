@@ -347,6 +347,7 @@ export const ArrangementView = memo(function ArrangementView({
     const laneRows = SONG_MODE_TRACKS.length + waveRows.length + (audio.tracks.length < 8 ? 1 : 0);
 
     const btn = 'px-2.5 py-1 text-[10px] font-bold rounded-md border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500';
+    const laneButton = 'shrink-0 w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500';
     const idle = 'bg-zinc-800 text-gray-400 border-zinc-700 hover:bg-zinc-700 hover:text-gray-200';
 
     return (
@@ -478,7 +479,7 @@ export const ArrangementView = memo(function ArrangementView({
                                     title={`Render ${row.label} to an audio clip: ${isSongModeActive ? 'the song, or the LOOP / PUNCH range' : 'the current pattern'}`}
                                     onClick={() => void freeze(row.key)}
                                     disabled={freezeStatus.kind === 'busy'}
-                                    className="ml-auto shrink-0 w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                    className={`ml-auto disabled:opacity-40 ${laneButton}`}
                                 >
                                     <span aria-hidden="true">{'❄\uFE0E'}</span>
                                 </button>
@@ -487,7 +488,7 @@ export const ArrangementView = memo(function ArrangementView({
                                     aria-label={`Add ${row.label} clip`}
                                     title={`Add a clip of pattern ${(activeTrackSlots[row.key] ?? 0) + 1} after the last ${row.label} clip`}
                                     onClick={() => appendClip(row.key)}
-                                    className="shrink-0 w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                    className={laneButton}
                                 >
                                     +
                                 </button>

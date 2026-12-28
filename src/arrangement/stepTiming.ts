@@ -19,7 +19,7 @@ export interface StepTiming {
     bpmAt(step: number): number;
 }
 
-/** What a map timing is made from: plain data, so a render job can carry it to a worker. */
+/** What a map timing is made from. */
 export interface MapTimingSource {
     tempo: number;
     tempoMap: SongTempoMap;
@@ -52,6 +52,11 @@ export function mapTimingSource(tempo: number, tempoMap: SongTempoMap | null | u
 
 export function stepTimingOf(source: MapTimingSource): StepTiming {
     return tempoMapTiming(createTempoMap(source), source.fromStep);
+}
+
+/** Seconds each of `steps` steps starts at, and the end of the last: a timing for a worker. */
+export function stepTimeTable(timing: StepTiming, steps: number): Float64Array {
+    return Float64Array.from({ length: steps + 1 }, (_, step) => timing.at(step));
 }
 
 /** Where a step sits with swing: an odd one (by the clock's parity) late by half the swing. */

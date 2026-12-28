@@ -107,7 +107,7 @@ async function renderSynth(track: Stem303Track, parts: SongParts, tempo: number,
         sampleRate,
         masterChain: 'dry',
         schedule: async (compiled) => play(compiled, await generic()),
-        part303: { ...request, tempo, mapTiming: parts.mapSource, lanes: parts.automationLanes, laneTimeline: parts.laneTimeline },
+        part303: { ...request, tempo, timing: parts.mapSource && parts.timing, lanes: parts.automationLanes, laneTimeline: parts.laneTimeline },
     });
     return { buffer, voices303, automation: mergeRoutedAutomation(parts.automation.report, automation303), vocal: null };
 }

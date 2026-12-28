@@ -4,6 +4,7 @@
  * same timeline live STAGE uses, and the sound is the offline master rendered
  * from the same input, so the two share one time axis whatever the speed.
  */
+import { loadStemExport } from '@/utils/loadStemExport';
 import type { StemExportInput } from '@/utils/stemExportTypes';
 import { probeWebGPU } from '@/engines/backends/webgpuProbe';
 import { gpuDspActive } from '@/webgpu/gpuDspGate';
@@ -13,7 +14,7 @@ import { GpuResourceScope } from '../gpu/resourceScope';
 import { createStageRenderer } from '../gpu/stageRenderer';
 import type { StageSceneId } from '../scenes';
 import { stageSongOf } from '../stageSong';
-import { buildStageTimeline, mapOf, secondsAt, type StageTimeline } from '../timeline';
+import { buildStageTimeline, secondsAt, type StageTimeline } from '../timeline';
 import { chooseAudioCodec, chooseVideoCodec, EXPORT_SAMPLE_RATE, videoExportGap } from './codecs';
 import { bytesOf, encodeAudio, measureAudioDelay } from './encodeAudio';
 import { masterDelay } from './masterDelay';
@@ -158,7 +159,7 @@ async function createPainter(tl: StageTimeline, o: VideoExportOptions): Promise<
 
 /** The offline master between two song times, 48 kHz. */
 async function renderSound(input: StemExportInput, from: number, to: number, whole: boolean, o: VideoExportOptions): Promise<Float32Array[]> {
-  const { renderStemFiles } = await import('@/utils/stemExport');
+  const { renderStemFiles } = await loadStemExport();
   let master: AudioBuffer | null = null;
   let delay = 0;
   await renderStemFiles(input, {
@@ -194,7 +195,7 @@ export async function exportVideo(input: StemExportInput, o: VideoExportOptions)
   const audioChoice = await chooseAudioCodec();
 
   const tl = buildStageTimeline(stageSongOf(input));
-  const barAt = (bar: number) => Math.min(secondsAt(tl, mapOf(tl).barStartStep(bar)), tl.duration);
+  const barAt = (bar: number) => Math.min(secondsAt(tl, tl.map.barStartStep(bar)), tl.duration);
   const from = o.bars ? barAt(o.bars[0]) : 0;
   const to = o.bars ? barAt(o.bars[1]) : tl.duration;
   const seconds = to - from;

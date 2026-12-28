@@ -14,7 +14,7 @@ import { patternStepFrames } from '@/audio/offline/OfflineOpen303Engine';
 import type { StemExportInput } from '@/utils/stemExportTypes';
 import { createSongParts } from '@/utils/songParts';
 import { createTempoMap, STEPS_PER_BEAT } from '../tempoMap';
-import { mapTimingSource, stepTimingOf, uniformStepTiming } from '../stepTiming';
+import { mapTimingSource, stepTimeTable, stepTimingOf, uniformStepTiming } from '../stepTiming';
 import { CLICK_BARS, CLICK_BPM, CLICK_TEMPO_MAP, expectedStepSeconds } from './clickTrack';
 
 const SR = 48000;
@@ -106,7 +106,10 @@ describe('a click track of 120 → 90 at bar 5 and a ramp back over bars 9–12'
 
     it('puts a 303 part and an audio clip on the same frames, to a sample', () => {
         const source = mapTimingSource(CLICK_BPM, CLICK_TEMPO_MAP)!;
-        const frame303 = patternStepFrames({ mapTiming: source, exactStepTiming: true } as Parameters<typeof patternStepFrames>[0], SR);
+        const stepTimes = stepTimeTable(stepTimingOf(source), TOTAL);
+        const frame303 = patternStepFrames({ stepTimes, exactStepTiming: true } as Parameters<typeof patternStepFrames>[0], SR);
+        // A gate that ends inside a step ends at that share of it.
+        expect(frame303(TOTAL - 0.5)).toBe(Math.round(((stepTimes[TOTAL - 1] + stepTimes[TOTAL]) / 2) * SR));
         const clock = songStepClock(CLICK_BPM, 0, createTempoMap(source));
         for (let step = 0; step <= TOTAL; step++) {
             expect(Math.abs(frame303(step) - expected[step] * SR)).toBeLessThan(1);

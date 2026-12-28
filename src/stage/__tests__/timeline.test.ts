@@ -7,7 +7,7 @@ import { drawScene, STAGE_SCENES } from '../scenes';
 import { createSceneFrame, type SceneView } from '../scenes/draw';
 import { testSong } from '../testSong';
 import { CLICK_TEMPO_MAP, expectedStepSeconds } from '@/arrangement/__tests__/clickTrack';
-import { bpmAt, buildStageTimeline, laneAt, lastAt, mapOf, secondsAt, stepAt, patternAsSong, patternPeriod, type StageSong } from '../timeline';
+import { bpmAt, buildStageTimeline, laneAt, lastAt, secondsAt, stepAt, patternAsSong, patternPeriod, type StageSong } from '../timeline';
 import type { StagePhrase } from '../words';
 
 const SONG = testSong({ tempo: 120, measures: 2, kick: 'x---', snare: '----x---', lead: [['C3', 0.6, false], ['G3', 1, true]] });
@@ -34,7 +34,9 @@ describe('buildStageTimeline', () => {
 
   it('is pure: the same input gives the same timeline, and is not changed', () => {
     const before = JSON.stringify(SONG);
-    expect(buildStageTimeline(song())).toEqual(buildStageTimeline(song()));
+    // The compiled map holds functions: compared by what it says.
+    const said = ({ map, ...data }: ReturnType<typeof buildStageTimeline>) => ({ ...data, bar3: map.barStartStep(3), seconds: map.beatToSeconds(7) });
+    expect(said(buildStageTimeline(song()))).toEqual(said(buildStageTimeline(song())));
     expect(JSON.stringify(SONG)).toBe(before);
   });
 
@@ -226,7 +228,7 @@ describe('a song whose tempo and meter change (#1828)', () => {
     const tl = buildStageTimeline(song(audio));
     for (const step of [0, 63.5, 64, 100, 150.25, 200]) expect(stepAt(tl, secondsAt(tl, step))).toBeCloseTo(step, 6);
     expect([bpmAt(tl, at[10]), bpmAt(tl, at[70]), bpmAt(tl, at[160])]).toEqual([120, 90, expect.closeTo(105, 6)]);
-    expect(mapOf(tl).gridAt(32 + 13)).toMatchObject({ bar: 3, startStep: 44, stepsPerBar: 12 });
+    expect(tl.map.gridAt(32 + 13)).toMatchObject({ bar: 3, startStep: 44, stepsPerBar: 12 });
     const glyphs = { chars: 'BPM0123456789', advance: new Array<number>(13).fill(0.7) };
     const view: SceneView = { aspect: 1.5, calm: false, flashes: true, glyphs };
     for (const scene of STAGE_SCENES) {

@@ -12,7 +12,7 @@ import type { StemExportInput } from '@/utils/stemExportTypes';
 import { NUM_STEPS, TRACK_KEYS } from '@/constants';
 import { clipAt } from '@/arrangement/playback';
 import { lastClipEnd } from '@/arrangement/model';
-import { createTempoMap, STEPS_PER_BEAT, type TempoMap, type TempoMapSource } from '@/arrangement/tempoMap';
+import { createTempoMap, STEPS_PER_BEAT, type TempoMap } from '@/arrangement/tempoMap';
 import { tempoMapTiming, uniformStepTiming, type StepTiming } from '@/arrangement/stepTiming';
 import { resolveArrangementTimeline, stepDurationSeconds, type ResolvedTimeline } from '@/utils/songTimeline';
 import { withLocks } from '@/audio/automation/lockLanes';
@@ -59,12 +59,10 @@ export interface StageSection {
 
 export interface StageTimeline {
   seed: number;
-  /** Tempo the song begins with; `bpmAt` says what it is at a moment. */
-  tempo: number;
-  /** A step at `tempo`: the unit of what need not follow a change. */
+  /** A step at the tempo the song begins with: the unit of what need not follow a change. */
   stepSeconds: number;
-  /** The song's tempo, meter and their changes (#1828), as `mapOf` reads them. */
-  time: TempoMapSource;
+  /** Its musical time (#1828): bars, beats and tempo by song step. */
+  map: TempoMap;
   /** Steps in a pattern. */
   stepCount: number;
   totalSteps: number;
@@ -256,8 +254,7 @@ export function buildStageTimeline(song: StageSong): StageTimeline {
   const stepCount = input.stepCount ?? NUM_STEPS;
   const steps = resolveArrangementTimeline(arrangement, input.trackStorage, { stepCount, trackLengths: input.trackLengths });
   const dt = stepDurationSeconds(input.tempo);
-  const time: TempoMapSource = { tempo: input.tempo, timeSignature: input.timeSignature, tempoMap: input.tempoMap };
-  const map = createTempoMap(time);
+  const map = createTempoMap(input);
   const timing = map.hasTempoEvents ? tempoMapTiming(map) : uniformStepTiming(dt, input.tempo);
   const audible = (key: TrackKey): boolean => input.isTrackAudible?.(key) ?? true;
 
@@ -269,9 +266,8 @@ export function buildStageTimeline(song: StageSong): StageTimeline {
 
   return {
     seed: song.seed,
-    tempo: input.tempo,
     stepSeconds: dt,
-    time,
+    map,
     stepCount,
     totalSteps: steps.totalSteps,
     duration,
@@ -284,36 +280,25 @@ export function buildStageTimeline(song: StageSong): StageTimeline {
   };
 }
 
-const maps = new WeakMap<TempoMapSource, TempoMap>();
-
-/** The musical time of a timeline: bars, beats and tempo by song step. */
-export function mapOf({ time }: Pick<StageTimeline, 'time'>): TempoMap {
-  let map = maps.get(time);
-  if (!map) maps.set(time, (map = createTempoMap(time)));
-  return map;
-}
-
-type Timed = Pick<StageTimeline, 'stepSeconds' | 'time'>;
+type Timed = Pick<StageTimeline, 'stepSeconds' | 'map'>;
 
 /** Seconds at which a (fractional) step falls. */
-export function secondsAt(tl: Timed, step: number): number {
-  const map = mapOf(tl);
-  return map.hasTempoEvents ? map.beatToSeconds(step / STEPS_PER_BEAT) : step * tl.stepSeconds;
+export function secondsAt({ map, stepSeconds }: Timed, step: number): number {
+  return map.hasTempoEvents ? map.beatToSeconds(step / STEPS_PER_BEAT) : step * stepSeconds;
 }
 
 /** The (fractional) step at `t`. */
-export function stepAt(tl: Timed, t: number): number {
-  const map = mapOf(tl);
-  return map.hasTempoEvents ? map.secondsToBeat(t) * STEPS_PER_BEAT : t / tl.stepSeconds;
+export function stepAt({ map, stepSeconds }: Timed, t: number): number {
+  return map.hasTempoEvents ? map.secondsToBeat(t) * STEPS_PER_BEAT : t / stepSeconds;
 }
 
 export function bpmAt(tl: Timed, t: number): number {
-  return mapOf(tl).bpmAt(stepAt(tl, t) / STEPS_PER_BEAT);
+  return tl.map.bpmAt(stepAt(tl, t) / STEPS_PER_BEAT);
 }
 
 /** How long a step lasts at `t`. */
 export function stepSecondsAt(tl: Timed, t: number): number {
-  return mapOf(tl).hasTempoEvents ? stepDurationSeconds(bpmAt(tl, t)) : tl.stepSeconds;
+  return tl.map.hasTempoEvents ? stepDurationSeconds(bpmAt(tl, t)) : tl.stepSeconds;
 }
 
 /** Index of the last event at or before `t`, or -1. Events are in time order. */

@@ -18,6 +18,8 @@ interface MobileTransportDockProps {
     onPanic: () => void;
 }
 
+const TOUCH = 'touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10]';
+
 /** Sticky thumb-friendly transport bar for narrow / touch viewports. */
 export const MobileTransportDock = memo(function MobileTransportDock({
     isPlaying,
@@ -47,7 +49,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                 aria-pressed={isPlaying}
                 aria-label={isPlaying ? 'Stop playback' : 'Start playback'}
                 title={isPlaying ? 'Stop playback' : 'Start playback'}
-                className={`mobile-tap-target min-w-[4.5rem] flex-1 max-w-[9rem] h-11 rounded-lg font-orbitron text-sm font-bold tracking-wider touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10] ${
+                className={`mobile-tap-target min-w-[4.5rem] flex-1 max-w-[9rem] h-11 rounded-lg font-orbitron text-sm font-bold tracking-wider ${TOUCH} ${
                     isPlaying
                         ? 'bg-red-600 text-white border border-red-400'
                         : 'bg-green-600 text-white border border-green-400'
@@ -62,7 +64,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                 aria-pressed={isRecording}
                 aria-label="Toggle recording"
                 title={recordTitle}
-                className={`mobile-tap-target w-11 h-11 rounded-lg font-orbitron text-xs font-bold touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10] ${
+                className={`mobile-tap-target w-11 h-11 rounded-lg font-orbitron text-xs font-bold ${TOUCH} ${
                     isRecording
                         ? 'bg-red-600 text-white animate-pulse border border-red-400'
                         : 'bg-zinc-800 text-red-400 border border-zinc-700'
@@ -79,7 +81,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                     onPointerLeave={onTempoNudgeEnd}
                     aria-label="Decrease tempo"
                     title="Decrease tempo"
-                    className="mobile-tap-target w-10 h-11 text-cyan-400 font-bold text-lg touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10] rounded-l-lg"
+                    className={`mobile-tap-target w-10 h-11 text-cyan-400 font-bold text-lg ${TOUCH} rounded-l-lg`}
                 >
                     <span aria-hidden="true">−</span>
                 </button>
@@ -96,7 +98,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                     onPointerLeave={onTempoNudgeEnd}
                     aria-label="Increase tempo"
                     title="Increase tempo"
-                    className="mobile-tap-target w-10 h-11 text-cyan-400 font-bold text-lg touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10] rounded-r-lg"
+                    className={`mobile-tap-target w-10 h-11 text-cyan-400 font-bold text-lg ${TOUCH} rounded-r-lg`}
                 >
                     <span aria-hidden="true">+</span>
                 </button>
@@ -108,7 +110,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                 aria-pressed={isSongModeOpen}
                 aria-label="Toggle song mode"
                 title="Toggle song mode"
-                className={`mobile-tap-target h-11 px-3 rounded-lg font-orbitron text-xs font-bold touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10] ${
+                className={`mobile-tap-target h-11 px-3 rounded-lg font-orbitron text-xs font-bold ${TOUCH} ${
                     isSongModeOpen
                         ? 'bg-purple-600 text-white border border-purple-400'
                         : 'bg-zinc-800 text-gray-300 border border-zinc-700'
@@ -124,7 +126,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                 aria-pressed={isSessionOpen}
                 aria-label="Toggle session launcher"
                 title="Toggle session launcher"
-                className={`mobile-tap-target h-11 px-3 rounded-lg font-orbitron text-xs font-bold touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10] ${
+                className={`mobile-tap-target h-11 px-3 rounded-lg font-orbitron text-xs font-bold ${TOUCH} ${
                     isSessionOpen
                         ? 'bg-cyan-600 text-white border border-cyan-400'
                         : 'bg-zinc-800 text-gray-300 border border-zinc-700'
@@ -139,7 +141,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                 onClick={onPanic}
                 aria-label="Panic stop all notes"
                 title="Panic stop all notes"
-                className="mobile-tap-target w-11 h-11 rounded-lg bg-red-950/80 text-red-400 border border-red-900/60 font-bold touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10]"
+                className={`mobile-tap-target w-11 h-11 rounded-lg bg-red-950/80 text-red-400 border border-red-900/60 font-bold ${TOUCH}`}
             >
                 <span aria-hidden="true">!</span>
             </button>

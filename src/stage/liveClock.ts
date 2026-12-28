@@ -39,7 +39,7 @@ export function heardStep(run: PlayheadRun, heardAt: number, stepSeconds: number
 }
 
 /** Seconds on a timeline of `totalSteps`: the song position on the linear player, else the loop's phase. */
-export function stageTime(run: PlayheadRun, heardAt: number, stepSeconds: number, swing: number, timeline: Pick<StageTimeline, 'totalSteps' | 'stepSeconds' | 'time'>): number {
+export function stageTime(run: PlayheadRun, heardAt: number, stepSeconds: number, swing: number, timeline: Pick<StageTimeline, 'totalSteps' | 'stepSeconds' | 'map'>): number {
   const step = heardStep(run, heardAt, stepSeconds, swing);
   if (run.songStep !== null) return secondsAt(timeline, Math.max(0, run.songStep + (step - run.absStep)));
   return secondsAt(timeline, step % timeline.totalSteps);

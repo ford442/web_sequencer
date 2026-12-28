@@ -7,7 +7,7 @@
 // @perf-bottleneck: Loop analysis in findLoopPoints scans entire buffer
 // @future-plan: Move findLoopPoints and audioBufferToMono to WASM for large buffer processing
 
-import type { MapTimingSource } from '@/arrangement/stepTiming';
+import type { StepTiming } from '@/arrangement/stepTiming';
 import { log } from '@/utils/log';
 import type { PartSequence, SynthParams, UnifiedAutomationLane } from '@/types';
 import type { LaneTimeline } from '@/audio/automation/laneResolver';
@@ -181,8 +181,8 @@ export const freezeWithOfflineContext = async (
  */
 export interface FreezePart303 extends Omit<Stem303Request, 'generic'> {
     tempo: number;
-    /** The song's tempo map, when its tempo changes (#1828). */
-    mapTiming?: MapTimingSource;
+    /** Where each step falls, when the song's tempo changes (#1828). */
+    timing?: StepTiming;
     /** The song's lanes and their timeline: the ones the stem renderer resolves. */
     lanes: readonly UnifiedAutomationLane[];
     laneTimeline: LaneTimeline;
@@ -243,8 +243,8 @@ async function schedule303Part(
     // Lazy: the 303 offline engines stay out of a freeze that has no 303 part.
     const { createStem303Renderer } = await import('@/utils/stemExport303');
     const { context } = compiled;
-    const { tempo, mapTiming, lanes, laneTimeline, signal, ...request } = part;
-    const renderer = createStem303Renderer({ tempo, mapTiming, sampleRate: context.sampleRate, signal, lanes, laneTimeline });
+    const { tempo, timing, lanes, laneTimeline, signal, ...request } = part;
+    const renderer = createStem303Renderer({ tempo, timing, sampleRate: context.sampleRate, signal, lanes, laneTimeline });
     let generic = false;
     const stem = await renderer.render({
         ...request,

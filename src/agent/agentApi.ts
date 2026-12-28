@@ -17,6 +17,7 @@ import { getStoredSampleRatePref } from '../utils/audioContextPolicy';
 import { audioBufferToWav, type WavBitDepth } from '../utils/audioExport';
 import { createOfflineBuffer } from '../audio/offline/createOfflineContext';
 import type { StemExportReport } from '../utils/stemExport';
+import { loadStemExport } from '../utils/loadStemExport';
 import { stemInputOf } from '../utils/stemInput';
 import type { ExpressionLedTarget } from '../types/engine';
 import {
@@ -202,7 +203,7 @@ export function createAgentApi(store: Store): HyphonAgentApi {
 
         async renderMix(options = {}) {
             const s = state();
-            const { renderStemFiles } = await import('../utils/stemExport');
+            const { renderStemFiles } = await loadStemExport();
             // The export modal's defaults: song mode, live-patch master, the
             // stored sample-rate policy against the running context.
             const { entries, report } = await renderStemFiles(stemInputOf(s), {
