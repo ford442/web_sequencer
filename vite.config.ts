@@ -165,9 +165,6 @@ export default mergeConfig(
         'Cross-Origin-Embedder-Policy': 'require-corp',
         'Cross-Origin-Resource-Policy': 'same-origin',
       },
-      watch: {
-        ignored: ['**/emsdk/**'],
-      },
     },
     preview: {
       headers: {

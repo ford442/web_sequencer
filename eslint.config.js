@@ -58,6 +58,8 @@ const typeAwareLanguageOptions = {
 export default defineConfig([
   globalIgnores([
     'dist',
+    // Gitignored output of `ai-song:render` and `compare:303`; can hold dangling links.
+    'out/**',
     // Build caches: the pinned emscripten (`pnpm run setup:emsdk`) and native stamps.
     '.cache/**',
     'emsdk/**',
