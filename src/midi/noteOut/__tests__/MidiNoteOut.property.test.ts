@@ -51,7 +51,8 @@ describe('MidiNoteOut: no stuck notes', () => {
         vi.useRealTimers();
     });
 
-    it('every note-on has a note-off', () => {
+    /** `seed` absent: a new one each run, so the suite keeps searching. */
+    function check(seed?: number): void {
         let hidden = false;
         vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'));
         let notes = 0;
@@ -105,9 +106,15 @@ describe('MidiNoteOut: no stuck notes', () => {
                 expect(midi.stuck()).toEqual([]);
                 expect(midi.out.soundingCount).toBe(0);
             }),
-            { numRuns: 500 },
+            { numRuns: 500, seed },
         );
         // The runs did play something.
         expect(notes).toBeGreaterThan(500);
-    });
+    }
+
+    it('every note-on has a note-off', () => check());
+
+    // Fixed runs, the same on every machine. -731967199 is the one that failed CI
+    // on mute then unplug.
+    it.each([-731967199, 1798, 1, 42])('every note-on has a note-off (seed %i)', (seed) => check(seed));
 });

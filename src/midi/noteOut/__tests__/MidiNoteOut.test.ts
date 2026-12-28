@@ -181,11 +181,71 @@ describe('MidiNoteOut', () => {
         expect(midi.stuck()).toEqual([]);
     });
 
+    // CI's counterexample (seed -731967199): the note-off of a muted track was
+    // still queued in the browser when the cable was pulled, and was lost with it.
+    it('mute then unplug: the note-off still reaches the port when it comes back', () => {
+        const midi = setup();
+        midi.route('kick', { port: 'A', channel: 1 });
+        midi.out.play(note({ track: 'kick', voice: 'kick', time: performance.now() / 1000, duration: 0.001 }));
+        midi.out.releaseTrack('kick');
+        midi.unplug('A');
+        run(100);
+        midi.plug('A');
+        expect(midi.stuck()).toEqual([]);
+        run(100);
+        expect(midi.out.soundingCount).toBe(0);
+    });
+
+    it('stop then unplug: the note-offs still reach the port when it comes back', () => {
+        const midi = setup();
+        midi.out.play(note({ time: performance.now() / 1000, duration: 2 }));
+        midi.out.stopAll();
+        midi.unplug('A');
+        run(100);
+        midi.plug('A');
+        expect(midi.stuck()).toEqual([]);
+    });
+
+    it('pattern change then unplug: a note-off queued ahead is not lost', () => {
+        const midi = setup();
+        const t = performance.now() / 1000;
+        midi.out.setSource('partA', 'live:0', t);
+        midi.out.play(note({ time: t, duration: 16 * STEP }));
+        midi.out.setSource('partA', 'live:1', t + STEP);
+        run(STEP * 500);
+        midi.unplug('A');
+        run(100);
+        midi.plug('A');
+        expect(midi.stuck()).toEqual([]);
+    });
+
+    // Found by a 200 000-run search of the property: both note-ons reached the
+    // device, and one owed note-off was not enough.
+    it('owes a note-off for each note-on when the same pitch was queued twice', () => {
+        const midi = setup();
+        const t = performance.now() / 1000;
+        midi.out.play(note({ time: t, duration: 0.001 }));
+        midi.out.panic();
+        midi.out.play(note({ time: t, duration: 0.001 }));
+        midi.unplug('A');
+        midi.plug('A');
+        expect(midi.stuck()).toEqual([]);
+    });
+
     it('sends notes offs before the tab closes, including for notes not yet started', () => {
         const midi = setup();
         midi.out.play(note({ duration: 2 }));
         midi.out.unload();
         expect(midi.stuck()).toEqual([]);
+    });
+
+    it('sends an immediate note-off before the tab closes for a muted note whose off is still queued', () => {
+        const midi = setup();
+        midi.out.play(note({ duration: 2 }));
+        midi.out.releaseTrack('partA');
+        midi.out.unload();
+        const immediate = midi.sent.filter((m) => (m.data[0] & 0xf0) === 0x80 && m.at === performance.now());
+        expect(immediate.map((m) => m.data[1])).toEqual([60]);
     });
 
     it('PANIC sends All Notes Off on every channel of every output', () => {
