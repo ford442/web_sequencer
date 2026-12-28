@@ -7,7 +7,9 @@ import type { ScaleDefinition } from '../utils/musicTheory'
 import type { SongSnapshot } from '../constants/appDefaults'
 import { midiMapStore, useMidiMapStore } from '../stores/midiMapStore'
 import { useTransportSyncStore } from '../stores/transportSyncStore'
+import { mixPanelStore } from '../stores/mixPanelStore';
 import { stageStore } from '../stores/stageStore';
+import { useValueStore } from '../stores/valueStore';
 import { RoomButton } from './RoomButton';
 import { HelpTip } from './help/HelpTip'
 import { TransportSyncControls } from './TransportSyncControls'
@@ -83,6 +85,7 @@ export const TransportToolbar = memo(function TransportToolbar({
 }: TransportToolbarProps) {
     const { learnMode, inputAvailable } = useMidiMapStore();
     const { telemetry } = useTransportSyncStore();
+    const isMixOpen = useValueStore(mixPanelStore);
     const recordTitle = useRecordTitle(isRecording);
     const displayTempo =
         tempoLocked && telemetry.measuredBpm != null
@@ -331,6 +334,16 @@ export const TransportToolbar = memo(function TransportToolbar({
                     ARR
                 </button>
                 )}
+
+                <button type="button"
+                    onClick={() => mixPanelStore.set((open) => !open)}
+                    aria-pressed={isMixOpen}
+                    aria-label="Toggle Mixer"
+                    title={isMixOpen ? "Close the mixer" : "Open the mixer: fader, pan, EQ and sends of every track"}
+                    className={`${isCompactLayout ? 'mobile-tap-target ' : ''}h-7 px-3 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${isMixOpen ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.5)] border border-purple-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
+                >
+                    MIX
+                </button>
 
                 {/* 3D Toggle */}
                 <button type="button"

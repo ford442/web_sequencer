@@ -13,7 +13,7 @@
  * autosave — reads through it.
  */
 
-import { bridgeAbsentNodes, compileAudioGraph, insertStrip, type ChannelStripProvider } from './compileGraph';
+import { bridgeAbsentNodes, compileAudioGraph, insertStrip, removeStrip, type ChannelStripProvider } from './compileGraph';
 import { requiredStrips, stripConfigOf } from './channelStrips';
 import {
     addConnection,
@@ -240,6 +240,33 @@ export class PatchController {
         for (const edge of after) {
             if (edge.from !== id && !had.has(edgeKey(edge.from, edge.to))) this.connectLive(edge.from, edge.to, edge.gain);
         }
+        return true;
+    }
+
+    /**
+     * Take a strip that has gone back to neutral out of the running graph and
+     * run its cables past it, as {@link engageStrip} found them. The caller
+     * waits until the strip's values have settled, so both routes pass the same
+     * samples. False when it is not in, or the user's cabling needs it.
+     *
+     * A strip that audio also enters from outside the patch keeps its way out:
+     * a one-shot already playing into it rings to its end.
+     */
+    disengageStrip(id: GraphNodeId): boolean {
+        const { compiled, context } = this;
+        const strip = compiled?.ports.get(id)?.strip;
+        if (!compiled || !context || !strip) return false;
+        const node = this.config.nodes.find((candidate) => candidate.id === id);
+        const config = node && stripConfigOf(node);
+        if (!config || requiredStrips({ nodes: this.config.nodes, edges: [...this.liveEdges] }).has(id)) return false;
+
+        const before = bridgeAbsentNodes(this.liveEdges, compiled.absentStrips);
+        const after = bridgeAbsentNodes(this.liveEdges, [...compiled.absentStrips, id]);
+        const had = new Set(before.map((edge) => edgeKey(edge.from, edge.to)));
+        for (const edge of before) if (edge.to === id) this.disconnectLive(edge.from, edge.to);
+        for (const edge of after) if (!had.has(edgeKey(edge.from, edge.to))) this.connectLive(edge.from, edge.to, edge.gain);
+        if (!config.entry) for (const edge of before) if (edge.from === id) this.disconnectLive(edge.from, edge.to);
+        removeStrip(compiled, id);
         return true;
     }
 

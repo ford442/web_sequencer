@@ -2,6 +2,9 @@ import React, { Suspense, lazy } from 'react'
 import { useAppStateSelector, useAppStateSlice } from '../../contexts/AppStateContext'
 import { useTransportMixStore } from '../../stores/transportMixStore'
 import { usePianoRollStore } from '../../stores/pianoRollStore'
+import { mixPanelStore } from '../../stores/mixPanelStore'
+import { useValueStore } from '../../stores/valueStore'
+import { useCompactLayoutContext } from '../../contexts/compactLayoutStore'
 import { SongMode } from '../SongMode'
 import { SessionLauncher } from '../SessionLauncher'
 import { MobileTransportDock } from '../MobileTransportDock'
@@ -127,6 +130,25 @@ export const ArrangementNode = React.memo(() => {
     const isOpen = useAppStateSelector((state) => state.isArrangementOpen)
     return isOpen ? <ArrangementBody /> : null
 })
+
+// Lazy: the mixer's code loads on first open; closed, it mounts nothing and no meter runs.
+const MixView = lazy(() => import('../mixer/MixView'))
+
+const closeMix = () => mixPanelStore.set(false)
+
+const MixBody = React.memo(() => {
+    const { isCompact } = useCompactLayoutContext()
+    const analysers = useAppStateSelector((s) => s.audioEngine?.trackAnalysers)
+    // The pattern whose lanes the step handler plays (`lanePatternIndex`).
+    const patternIndex = useAppStateSelector((s) => (s.isSongModeActive ? s.currentSongMeasure % 8 : 0))
+    return (
+        <Suspense fallback={null}>
+            <MixView analysers={analysers} patternIndex={patternIndex} isCompact={isCompact} onClose={closeMix} />
+        </Suspense>
+    )
+})
+
+export const MixNode = React.memo(() => (useValueStore(mixPanelStore) ? <MixBody /> : null))
 
 // Lazy: the piano roll (model, renderers, WGSL) is its own chunk and loads on
 // first open from a row header (#1345). Closed, it mounts nothing.

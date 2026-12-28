@@ -73,7 +73,8 @@ export function useTransportHandlers(deps: {
     useEffect(() => {
         const handleGlobalKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement;
-            const inTextField = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+            // A slider takes no text: play and undo work from the fader just moved.
+            const inTextField = (target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'range') || target.tagName === 'TEXTAREA' || target.isContentEditable;
 
             if (e.code === 'Space') {
                 if (inTextField) return;

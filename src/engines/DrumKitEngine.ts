@@ -38,6 +38,8 @@ import { DrumkitEvent, VoiceEvent } from '@/shared/rt/hyphonNativeExports';
 import { loadWorkletModule } from '../audio/runtime/workletRegistry';
 
 const DRUMKIT_INIT_TIMEOUT_MS = 8000;
+/** Longer than a message takes to reach the worklet. */
+const SPLIT_SETTLE_MS = 100;
 
 /**
  * Per-hit pan law, shared with panGains() in emscripten/drumkit_wrapper.cpp:
@@ -98,13 +100,22 @@ export class DrumKitEngine {
   setSoundOutput(sound: DrumSound, destination: AudioNode | null): void {
     const previous = this.soundOutputs.get(sound) ?? null;
     if (previous === destination) return;
-    if (previous && this.wasmReady) this.workletNode?.disconnect(previous, 1 + DRUMKIT_VOICE[sound]);
+    const node = this.wasmReady ? this.workletNode : null;
+    if (previous && destination) node?.disconnect(previous, 1 + DRUMKIT_VOICE[sound]);
     if (destination) this.soundOutputs.set(sound, destination);
     else this.soundOutputs.delete(sound);
     if (!this.wasmReady || !this.workletNode) return;
     // Cabled before the voice moves over, so nothing is dropped in between.
     if (destination) this.workletNode.connect(destination, 1 + DRUMKIT_VOICE[sound]);
     this.postSplit();
+    // Likewise on the way back: the old cable goes once the voice has moved.
+    if (previous && !destination) {
+      setTimeout(() => {
+        if (node === this.workletNode && this.soundOutputs.get(sound) !== previous) {
+          node?.disconnect(previous, 1 + DRUMKIT_VOICE[sound]);
+        }
+      }, SPLIT_SETTLE_MS);
+    }
   }
 
   private postSplit(): void {

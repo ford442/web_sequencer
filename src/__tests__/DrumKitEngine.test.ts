@@ -298,9 +298,17 @@ describe('DrumKitEngine', () => {
     engine.setSoundOutput('kick', strip); // no change, no message
     expect(splits()).toEqual([{ mask: 0b100 }, { mask: 0b101 }]);
 
-    engine.setSoundOutput('closedHat', null);
-    expect(node.disconnect).toHaveBeenCalledWith(strip, 3);
-    expect(splits().at(-1)).toEqual({ mask: 0b001 });
+    vi.useFakeTimers();
+    try {
+      engine.setSoundOutput('closedHat', null);
+      expect(splits().at(-1)).toEqual({ mask: 0b001 });
+      // The worklet still plays the voice there until the message reaches it.
+      expect(node.disconnect).not.toHaveBeenCalled();
+      vi.runAllTimers();
+      expect(node.disconnect).toHaveBeenCalledWith(strip, 3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('fallback: a sound with its own strip plays into it, the others into the kit', () => {

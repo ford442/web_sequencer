@@ -66,6 +66,18 @@ test('a song that never touched the mixer plays sample for sample as without one
   }
 });
 
+test('a mixer edited and undone plays sample for sample as without one', async ({ page }) => {
+  const results = await page.evaluate(() => (window as unknown as ParityWindow).mixerParity.undoneAgainstNoMixer());
+  expect(results).toHaveLength(5);
+  for (const { diff, settled, peak } of results) {
+    expect(peak).toBeGreaterThan(0.01);
+    expect(settled).toBe(0);
+    expect(diff).toBeLessThan(1e-4);
+  }
+  // The FX buses: exact from the first sample.
+  expect(results[0].diff).toBe(0);
+});
+
 for (const automated of [false, true]) {
   test(`fader, pan, EQ and sends match the export${automated ? ', with lanes moving them' : ''}`, async ({ page }) => {
     const result = await page.evaluate(

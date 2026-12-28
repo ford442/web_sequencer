@@ -4,8 +4,9 @@
  * The strips are patch nodes that stay out of the audio graph while they are
  * neutral (`graph/channelStrips.ts`). This host puts one in the first time its
  * channel is edited or automated, and keeps the ones that are in on the
- * store's values. Once in, a strip stays until the engine is rebuilt: taking
- * it out again at 0 dB would save little and could click.
+ * store's values. A strip edited back to neutral (undo, a reset fader) is taken
+ * out again once its values have settled there, so the swap is silent. One that
+ * only lanes use stays, or it would come and go with every PLAY.
  */
 
 import type { MixTrackKey } from '@/types/song';
@@ -20,6 +21,9 @@ import { isNeutralStrip } from './model';
 import type { StripParam } from './mixParams';
 import { reachableFrom, sendBusNode } from './sendBuses';
 
+/** How long a strip is neutral before it leaves the graph: far past the glide of its last edit. */
+export const STRIP_SETTLE_MS = 500;
+
 const SENDS: readonly SendBus[] = ['reverbSend', 'delaySend'];
 
 /** Compiles the strips the song uses, and leaves the neutral ones out. */
@@ -28,8 +32,11 @@ export const liveStripProvider: ChannelStripProvider = (context, { config, requi
     return required || !isNeutralStrip(strip) ? new ChannelStrip(context, strip) : null;
 };
 
-/** Called when a strip that also takes audio from outside the patch comes in: send that audio to `input`. */
-export type StripEntryListener = (track: MixTrackKey, input: AudioNode) => void;
+/**
+ * Called when a strip that also takes audio from outside the patch comes in
+ * (send that audio to `input`) or leaves (null: send it where it went before).
+ */
+export type StripEntryListener = (track: MixTrackKey, input: AudioNode | null) => void;
 
 export class MixerHost {
     private readonly controller: PatchController;
@@ -38,6 +45,9 @@ export class MixerHost {
     /** Strip nodes of the patch, by channel (the sampler has two). */
     private readonly nodes = new Map<MixTrackKey, GraphNodeId[]>();
     private readonly entered = new Set<GraphNodeId>();
+    /** Channels the song's own settings have brought in: these leave again at neutral. */
+    private readonly edited = new Set<MixTrackKey>();
+    private settling: ReturnType<typeof setTimeout> | undefined;
     private readonly stops: (() => void)[];
 
     /** `graph` was compiled by `controller` with {@link liveStripProvider}. */
@@ -58,6 +68,7 @@ export class MixerHost {
     }
 
     dispose(): void {
+        clearTimeout(this.settling);
         for (const stop of this.stops) stop();
     }
 
@@ -71,6 +82,7 @@ export class MixerHost {
     /** Transport stop: every strip returns to the song's own settings. */
     release(): void {
         for (const strip of this.strips()) strip[1].release();
+        this.settle();
     }
 
     private *strips(): Generator<[GraphNodeId, ChannelStrip, MixTrackKey]> {
@@ -85,7 +97,9 @@ export class MixerHost {
     private reconcile(): void {
         const mixer = mixerStore.getSnapshot();
         for (const [track, ids] of this.nodes) {
-            if (!isNeutralStrip(mixer[track])) for (const id of ids) this.controller.engageStrip(id);
+            if (isNeutralStrip(mixer[track])) continue;
+            this.edited.add(track);
+            for (const id of ids) this.controller.engageStrip(id);
         }
         this.connectSends();
         const nodes = this.controller.getConfig().nodes;
@@ -95,6 +109,35 @@ export class MixerHost {
             this.entered.add(id);
             const node = nodes.find((candidate) => candidate.id === id);
             if (node && stripConfigOf(node)?.entry) this.onEntry(track, strip.input);
+        }
+        this.settle();
+    }
+
+    /** Edited strips that are neutral now and that no lane holds. */
+    private idleTracks(): MixTrackKey[] {
+        const mixer = mixerStore.getSnapshot();
+        return [...this.edited].filter((track) => isNeutralStrip(mixer[track])
+            && (this.nodes.get(track) ?? []).every((id) => !this.graph.ports.get(id)?.strip?.isAutomated));
+    }
+
+    /** Take idle strips out once nothing has been edited for {@link STRIP_SETTLE_MS}. */
+    private settle(): void {
+        clearTimeout(this.settling);
+        if (this.idleTracks().length > 0) this.settling = setTimeout(() => this.takeOut(), STRIP_SETTLE_MS);
+    }
+
+    private takeOut(): void {
+        const nodes = this.controller.getConfig().nodes;
+        for (const track of this.idleTracks()) {
+            this.edited.delete(track);
+            for (const id of this.nodes.get(track) ?? []) {
+                const strip = this.graph.ports.get(id)?.strip;
+                if (!strip || !this.controller.disengageStrip(id)) continue;
+                for (const send of SENDS) strip.setBus(send, null);
+                this.entered.delete(id);
+                const node = nodes.find((candidate) => candidate.id === id);
+                if (node && stripConfigOf(node)?.entry) this.onEntry(track, null);
+            }
         }
     }
 

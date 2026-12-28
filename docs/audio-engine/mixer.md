@@ -1,8 +1,8 @@
 # Mixer: channel strips
 
 Every track has a strip (#1796): input → 4-band EQ → fader → pan, with post-fader
-sends to the song's reverb and delay. There is no MIX view yet. The strips are
-driven by the song, by automation lanes and by collaborators.
+sends to the song's reverb and delay. The strips are driven by the
+song (edited in the MIX view), by automation lanes and by collaborators.
 
 | Where | What |
 |-------|------|
@@ -13,6 +13,7 @@ driven by the song, by automation lanes and by collaborators.
 | `src/audio/mixer/MixerHost.ts` | Plays the store on the running patch |
 | `src/audio/mixer/renderStrip.ts` | Applies the strips in stems, the WAV master and the AI preview |
 | `src/audio/mixer/mixParams.ts` | The `mix*` automation lanes |
+| `src/components/mixer/` | The MIX view |
 
 ## A strip that does nothing is not there
 
@@ -22,7 +23,9 @@ and the cables run as they did before there was a mixer. So a song that never
 touched the mixer plays the same samples as before.
 
 The first edit or lane of a channel brings its strip in (`PatchController.engageStrip`)
-on the running graph. It then stays until the engine is rebuilt. Within a strip the
+on the running graph. A strip edited back to neutral (by hand or by undo) is taken out
+again half a second later (`disengageStrip`), once its values have settled. One that
+only a lane brought in stays until the engine is rebuilt. Within a strip the
 EQ and each send are built only once they are used. Mute and solo act on the notes
 and never need a strip.
 
@@ -43,6 +46,23 @@ A cable the user has rerouted gets a strip of its own on the new route.
 
 The drum kit still renders one sum. `setSoundOutput` takes a sound out of the sum
 and onto its own worklet output when its strip comes in ([drumkit.md](drumkit.md)).
+
+## MIX view
+
+MIX in the toolbar opens one strip per channel: mute, solo, fader, pan, sends, and the
+EQ behind its own toggle. It is a lazy chunk and opening it engages nothing.
+
+- Controls write `setMixerStrip`; the fader and pan of `audio1`…`audio8` write
+  `audioTracks[]`. Mute and solo are `trackMuteSoloStore`, so one solo mask covers
+  pattern and audio tracks. Strips of empty audio tracks are disabled.
+- While a lane holds a setting, its control shows the lane's value and edits the lane.
+- Every control is a named slider. Enter or a double click returns it to neutral.
+- Meters use only the analysers that exist: SYNTH A, SYNTH B and SAMPLER have a level
+  bar (before the strip). Every sequencer channel has a lamp for its notes. Audio
+  tracks have no analyser and so no meter. They are painted from one animation frame.
+
+Not there yet: automation lanes for audio tracks. That is the follow-up; they need a
+lane target first.
 
 ## Sends
 
@@ -73,6 +93,7 @@ different channels or settings, and undo steps name the setting.
 ## Tests
 
 - `tests/mixer-parity.spec.ts` compares samples in Chromium: neutral against no mixer
-  (exact), live against export (within rounding), kick and hats apart.
+  (exact), edited and undone against no mixer (exact once the reverb tail is over), live against export (within rounding), kick and hats apart.
+- `MixView.test.tsx` checks the controls: edits, lanes, undo, names.
 - `mixerHost.test.ts` checks the wiring: what comes in when, sends, loops, patch edits.
 - `drumkit_offline_test.cpp` and `voiceTiming.realWasm.test.ts` check the split outputs.

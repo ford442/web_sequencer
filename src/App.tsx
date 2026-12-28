@@ -16,7 +16,7 @@ import {
 } from './components/appParts/AppOverlays'
 import { ModalHosts } from './components/appParts/ModalHosts'
 import { StageHost } from './components/appParts/StageHost'
-import { ArrangementNode, LyricTrackNode, MobileTransportNode, PianoRollNode, SessionNode, SongModeNode } from './components/appParts/PanelNodes'
+import { ArrangementNode, LyricTrackNode, MixNode, MobileTransportNode, PianoRollNode, SessionNode, SongModeNode } from './components/appParts/PanelNodes'
 
 import { WhatsNewBanner } from './components/help/WhatsNewBanner'
 import { UpdateAvailableToast } from '@/components/UpdateAvailableToast'
@@ -141,6 +141,7 @@ export const App: React.FC = () => {
                 <ArrangementNode />
                 <PianoRollNode />
             </PanelErrorBoundary>
+            <PanelErrorBoundary panel="mix"><MixNode /></PanelErrorBoundary>
 
             <MobileTransportNode />
 
