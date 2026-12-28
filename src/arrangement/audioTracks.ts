@@ -11,7 +11,7 @@
  */
 import { AUDIO_TRACK_KEYS, MAX_AUDIO_TRACKS, MEDIA_ID_PATTERN } from '@/constants';
 import type { Arrangement, AudioTrack, AudioTrackKey, MediaRef } from '@/types/song';
-import { isAudioClip, isAudioTrackKey } from './model';
+import { clipEnd, isAudioClip, isAudioTrackKey } from './model';
 
 export interface AudioTrackState {
     /** In lane order. */
@@ -44,6 +44,26 @@ export function addAudioTrack(state: AudioTrackState, id?: AudioTrackKey): { sta
     if (state.tracks.some((t) => t.id === key)) return { state, id: key };
     const tracks = [...state.tracks, defaultAudioTrack(key)].sort((a, b) => keyOrder(a.id) - keyOrder(b.id));
     return { state: { ...state, tracks }, id: key };
+}
+
+/**
+ * The audio track a clip over `[startStep, endStep)` can go on without cutting
+ * anything: a track with no clips, else a new one, else (all in use) one that
+ * is empty over that range. `id` is null when there is none.
+ */
+export function freeAudioTrackAt(
+    state: AudioTrackState,
+    arrangement: Arrangement,
+    startStep: number,
+    endStep: number,
+): { state: AudioTrackState; id: AudioTrackKey | null } {
+    const clipsOn = (id: AudioTrackKey) => arrangement.clips.filter((c) => c.track === id);
+    const empty = state.tracks.find((t) => clipsOn(t.id).length === 0);
+    if (empty) return { state, id: empty.id };
+    const added = addAudioTrack(state);
+    if (added.id) return added;
+    const gap = state.tracks.find((t) => clipsOn(t.id).every((c) => clipEnd(c) <= startStep || c.startStep >= endStep));
+    return { state, id: gap?.id ?? null };
 }
 
 /** Change one track's strip (name, fader, pan). */

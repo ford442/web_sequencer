@@ -179,7 +179,10 @@ null`, `ceilingAction: 'unlimited'`), and the dialog labels it as such.
 
 ### Track freeze
 
-`freezeThroughPatch({ durationSeconds, schedule, part303? })` in `trackFreezer.ts`.
+`freezeThroughPatch({ durationSeconds, schedule, part303?, masterChain? })` in `trackFreezer.ts`.
+The ❄ button of a pattern lane calls it for the synth parts ([audio-tracks.md](../audio-tracks.md#freeze))
+with `masterChain: 'dry'`, which leaves out the master FX and the loudness stage: the clip plays back
+through the live ones. The default, `'live-patch'`, prints them.
 `schedule` places the generic synth's sources. A track that may be a 303 part
 (SYNTH A / B on `303-*`, BASS 2) also passes `part303`: it then renders through the
 voice it selected (`model303`) via `createStem303Renderer`, the stem export's route —

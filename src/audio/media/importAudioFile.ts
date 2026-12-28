@@ -66,12 +66,32 @@ async function browserDecode(bytes: ArrayBuffer): Promise<DecodedAudio> {
     return { sampleRate: buffer.sampleRate, channels };
 }
 
+/** Put planar audio (one or two channels) and its waveform peaks into the store. */
+export async function storeAudio(
+    planar: readonly Float32Array[],
+    sampleRate: number,
+    name: string,
+    store: MediaStore = mediaStore,
+): Promise<Omit<ImportedMedia, 'decoder'>> {
+    const stored = await store.put(planar, sampleRate);
+    const peaks = buildPeaks(planar);
+    // Peaks are derived: a write that fails costs a rebuild when the clip is drawn, not the audio.
+    await store.writePeaks(stored.id, peaks).catch((err: unknown) => {
+        console.warn(`[media] ${name}: could not store waveform peaks:`, err);
+    });
+    return {
+        mediaId: stored.id,
+        ref: { name, sampleRate: stored.sampleRate, channels: stored.channels, frames: stored.frames },
+        created: stored.created,
+        peaks,
+    };
+}
+
 /** Decode `file` and put it into the media store. Throws with a message a user can read. */
 export async function importAudioFile(
     file: Blob & { name?: string },
     options: ImportAudioOptions = {},
 ): Promise<ImportedMedia> {
-    const store = options.store ?? mediaStore;
     const name = file.name ?? 'audio';
     const buffer = await file.arrayBuffer();
     let decoder: ImportedMedia['decoder'] = 'wav';
@@ -89,18 +109,5 @@ export async function importAudioFile(
     if (frames / decoded.sampleRate > MAX_IMPORT_SECONDS) {
         throw new Error(`${name}: longer than ${MAX_IMPORT_SECONDS / 60} minutes`);
     }
-    const planar = toStereo(decoded.channels);
-    const stored = await store.put(planar, decoded.sampleRate);
-    const peaks = buildPeaks(planar);
-    // Peaks are derived: a write that fails costs a rebuild when the clip is drawn, not the import.
-    await store.writePeaks(stored.id, peaks).catch((err: unknown) => {
-        console.warn(`[import] ${name}: could not store waveform peaks:`, err);
-    });
-    return {
-        mediaId: stored.id,
-        ref: { name, sampleRate: stored.sampleRate, channels: stored.channels, frames: stored.frames },
-        created: stored.created,
-        decoder,
-        peaks,
-    };
+    return { ...await storeAudio(toStereo(decoded.channels), decoded.sampleRate, name, options.store), decoder };
 }

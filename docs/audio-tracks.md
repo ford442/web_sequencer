@@ -7,8 +7,8 @@ audio track, played by the same clock as the patterns.
 import, static playback (`warp: 'off'`) and audio-track stems. P2 adds
 waveform peaks, GPU waveforms on the timeline, and fade / gain / slip / split
 editing with undo. Recording (P3) is built, with takes, comps and the loop range
-of song v8: [audio-recording.md](audio-recording.md) (#1498, #1812). Warp (P4),
-and freeze / bundles / co-producer tools (P5) come next.
+of song v8: [audio-recording.md](audio-recording.md) (#1498, #1812). Of P5, [freeze](#freeze) is
+built. Warp (P4), and bundles / co-producer tools (P5) come next.
 
 ## Model (song schema v6)
 
@@ -87,6 +87,8 @@ media/<sha256>.f32    "HYMF" · u32le header length · JSON header · planar flo
   WAVE_FORMAT_EXTENSIBLE, truncated data chunks). Every other format the
   browser reads goes through `decodeAudioData` at the live context's rate.
   More than two channels are mixed down to stereo.
+- **Freeze** stores its render through the same function as the import
+  (`storeAudio`), peaks included.
 
 ## Waveform peaks (P2)
 
@@ -180,6 +182,35 @@ and solo apply as they do to the other stems. Stems are rendered straight, like
 the pattern stems. Media missing from this browser renders silent and is listed
 as `missingMedia` in `metadata.json`.
 
+## Freeze
+
+The ❄ button of a pattern lane in ARR renders that track to an audio clip
+(`src/audio/audioTracks/freezeTrack.ts`).
+
+- **One render path per track.** The stem export and the freeze both render
+  through `createSongParts` (`src/utils/songParts.ts`), so a frozen track is its
+  stem. SYNTH A / B and BASS 2 go through `freezeThroughPatch`, where a 303 part
+  plays through its own voice (`part303`,
+  [303-render-vs-live.md](audio-engine/303-render-vs-live.md)). Drums and sampler
+  banks use their stem renderers. The Pyodide freezer is never used.
+- **What it renders.** With LOOP SONG on: the LOOP / PUNCH range if one is set,
+  else the whole song. Otherwise the current pattern, once. The rate is
+  `resolveExportSampleRate`.
+- **What is in the audio.** The track's strip (fader, pan, EQ and their lanes), as
+  in the stem. Nothing of the master chain is (`masterChain: 'dry'`): the clip
+  plays through the live one. Swing and the reverb / delay sends are not in it
+  either, and mute and solo are ignored. The status line names whatever the audio
+  lacks, and why a 303 part kept the generic synth.
+- **Where it goes.** An audio track with no clips, else a new one, else (all eight
+  in use) one that is empty over that range. A pattern goes where the arrangement
+  first plays it from its first step, or to step 0. The clip has `warp: 'off'` and
+  its length in steps comes from the pattern, not from the file.
+- **One undo step** ("freeze BASS2") removes the clip, and the track if the freeze
+  added it. The media stays in the store.
+- **The source track keeps playing.** Mute it to hear only the clip.
+- **In a room** the clip is like any imported one: peers get its length and, unless
+  they hold the file, the missing-media state.
+
 ## UI
 
 ARR (`ArrangementView` + `src/components/arrangement/`):
@@ -190,6 +221,7 @@ ARR (`ArrangementView` + `src/components/arrangement/`):
   step under the pointer), on any other lane or on the drop row (each file gets
   a new track), or use **IMPORT** / **+ AUDIO**. A clip is as long as its file
   at the current tempo.
+- **Freeze.** ❄ on a pattern lane ([above](#freeze)).
 - **Waveforms** (P2, `AudioWaveformCanvas.tsx`, `waveformScene.ts`). One
   canvas sits behind the clip blocks, as tall as the audio lanes and as wide as
   the lanes in view. It is `position: sticky`, and the scene is drawn for the
@@ -244,6 +276,11 @@ ARR (`ArrangementView` + `src/components/arrangement/`):
 - Undo: `src/collab/__tests__/appBindings.test.ts` (trim, split, fades, gain
   and slip as named steps, undone back to the import).
 
+- Freeze: `src/audio/audioTracks/__tests__/freezeTrack.test.ts` (against the stem,
+  played back in time, span, placement, undo),
+  `src/components/__tests__/ArrangementView.freeze.test.tsx` (the button), and
+  `tests/track-freeze.spec.ts` (the built app).
+
 ## Not built yet
 
 - **Decode.** WebCodecs `AudioDecoder` (it needs a demuxer per container) and
@@ -253,7 +290,7 @@ ARR (`ArrangementView` + `src/components/arrangement/`):
   A feed holds about 0.68 s, so a main-thread stall up to that long is
   absorbed.
 - **Later slices.** `repitch` / `stretch` and BPM detection
-  (P4); freeze to audio, project bundles with media, garbage collection of
+  (P4); project bundles with media, garbage collection of
   unused media (and their peaks), the AI-song format and co-producer tools
   (P5).
 - **Waveforms, not in P2.** The canvas is drawn on the main thread: the

@@ -7,10 +7,10 @@ import { automationStore } from '@/stores/automationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { trackMuteSoloStore } from '@/stores/trackMuteSoloStore';
-import { transportMixStore } from '@/stores/transportMixStore';
 import { hasVocalPhrase } from '@/hooks/appState/vocalPriors';
 import type { Pattern, TrackKey } from '@/types';
 import type { StemExportInput } from '@/utils/stemExportTypes';
+import { stemInputOf } from '@/utils/stemInput';
 import { mixSeed } from '@/sequencer/noteFx/chain';
 import { buildStageTimeline, patternAsSong, patternPeriod, type StageSong, type StageTimeline } from './timeline';
 import type { StagePhrase } from './words';
@@ -25,23 +25,8 @@ export type StageState = Pick<AppState, (typeof STAGE_STATE_KEYS)[number]>;
 
 /** The offline render's input, with the store values it would read by itself written out. */
 export function stageAudioInput(s: StageState): StemExportInput {
-  const meter = transportMixStore.meterRef.current;
   return {
-    songStructure: s.songStructure,
-    arrangement: s.arrangement,
-    trackStorage: s.trackStorage,
-    currentPattern: s.pattern,
-    tempo: s.tempo,
-    stepCount: meter.stepCount,
-    trackLengths: meter.trackLengths,
-    params: {
-      synthA: s.synthA, synthB: s.synthB, bass2: s.bass2,
-      kick: s.kick, snare: s.snare, closedHat: s.closedHat, openHat: s.openHat, sampler: s.sampler,
-    },
-    engines: { webGpuEngine: s.audioEngine?.webGpuEngine, wasmEngine: s.audioEngine?.wasmEngine, pyodide: s.pyodide },
-    sampleBuffers: s.sampleBuffers,
-    harmonizerActive: s.isHarmonizeActive,
-    vocal: { alignments: s.sampler.map((_, bank) => s.audioEngine?.getAlignment?.(bank) ?? null), tuning: s.currentScale },
+    ...stemInputOf(s),
     isTrackAudible: (track: TrackKey) => trackMuteSoloStore.isAudible(track),
     noteFx: noteFxStore.exportChains(),
     automationLanes: automationStore.getState().playbackEnabled ? automationStore.exportLanes() : [],

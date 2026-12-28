@@ -1,15 +1,8 @@
 import type { TrackKey } from '../constants/appDefaults';
-import type { Bass2Params, SynthParams } from '../types';
 import { audioBufferToWav } from './audioExport';
-import { resolveSongTimeline, timelineDurationSeconds } from './songTimeline';
+import { createSongParts } from './songParts';
 import { describeOfflineVocalSupport } from '../audio/offline/vocalOfflineSupport';
-import {
-    bass2ToSynthParams,
-    renderDrumPattern,
-    renderSynthPattern,
-} from './patternRenderer';
 import { createZipBlob } from './zipStore';
-import { renderSamplerBankStem } from './stemExportVocal';
 import {
     bounceBuffersThroughOfflineGraph,
     type OfflineGraphReport,
@@ -19,22 +12,11 @@ import {
     resolveExportSampleRate,
 } from './audioContextPolicy';
 import { trackMuteSoloStore } from '../stores/trackMuteSoloStore';
-import { mixerStore } from '../stores/mixerStore';
-import { transportMixStore } from '../stores/transportMixStore';
-import { OfflineMixer } from '../audio/mixer/renderStrip';
 import { audioTrackStore } from '../stores/audioTrackStore';
-import { noteFxStore } from '../stores/noteFxStore';
-import { measurePassStarts } from '../sequencer/noteFx/chain';
-import { noteFxLaneLookup } from '../sequencer/noteFx/runtime';
-import { chainIsActive, type NoteFxTrack } from '../sequencer/noteFx/types';
-import { trackLoopLength } from './songMeter';
-import { NUM_STEPS } from '../constants';
-import { automationStore } from '../stores/automationStore';
 import {
     PCF_DRY_MASTER_SKIP_REASON,
     PCF_UNAVAILABLE_SKIP_REASON,
     resolveMasterPcfTimeline,
-    resolveSynthLaneAutomation,
     withMasterPcfNotRendered,
 } from '../audio/offline/offlineLaneAutomation';
 import { getMasterPcf } from '../audio/pcf/masterPcf';
@@ -154,84 +136,20 @@ export async function renderStemFiles(
     const sampleRate =
         options.sampleRate ?? resolveExportSampleRate(sampleRatePref, options.liveSampleRate);
 
-    const timeline = resolveSongTimeline(
-        input.songStructure,
-        input.trackStorage,
-        input.currentPattern,
-        useSongMode,
-        { stepCount: input.stepCount, trackLengths: input.trackLengths },
-        input.arrangement,
-    );
-
-    const targetLength = Math.ceil(
-        timelineDurationSeconds(timeline.totalSteps, input.tempo) * sampleRate,
-    );
-
-    const renderOpts = {
-        tempo: input.tempo,
+    // Timeline, note FX, lanes, strips and the per-track renderers, shared with the track freeze.
+    const parts = createSongParts(input, {
         sampleRate,
+        useSongMode,
+        liveMaster: masterChain === 'live-patch',
         signal,
-        engines: input.engines,
-    };
+    });
+    const { timeline, targetLength, stepSeconds, automationLanes, laneTimeline, mixer, automation, noteFxFor } = parts;
 
     // Mute and solo are honored here: a silenced track is rendered as silence
     // rather than omitted, so the ZIP keeps a stable file set and the master
     // stem (the sum of the dry stems) reflects the mix the user is hearing.
     const isAudible: StemExportMuteSolo =
         input.isTrackAudible ?? ((track) => trackMuteSoloStore.isAudible(track));
-
-    // Note FX (#1345): the same chain the live step handler plays, one pass
-    // per track loop — re-anchored at each measure in song mode, as live.
-    const songNoteFx = input.noteFx ?? noteFxStore.exportChains();
-    const noteFxFor = (track: NoteFxTrack, salt = 0) => {
-        const chain = songNoteFx[track];
-        if (!chainIsActive(chain)) return undefined;
-        const loopLength = trackLoopLength(
-            { stepCount: input.stepCount ?? NUM_STEPS, trackLengths: input.trackLengths ?? {} },
-            track,
-        );
-        return {
-            chain,
-            loopLength,
-            passStarts: useSongMode ? measurePassStarts(timeline.measureStepCounts, loopLength) : undefined,
-            salt,
-            lookup: noteFxLaneLookup(track),
-        };
-    };
-
-    // Automation lanes (#1384): resolved onto the timeline exactly as the live
-    // scheduler plays them, measure by measure — clip lanes (#1494) layered
-    // over the song lanes on the steps their clips cover.
-    const automationLanes = input.automationLanes
-        ?? (automationStore.getState().playbackEnabled ? automationStore.exportLanes() : []);
-    const laneTimeline = {
-        totalSteps: timeline.totalSteps,
-        stepCount: input.stepCount ?? NUM_STEPS,
-        songMode: useSongMode,
-        arrangement: useSongMode ? input.arrangement : undefined,
-    };
-    const stepSeconds = timelineDurationSeconds(timeline.totalSteps, input.tempo) / Math.max(1, timeline.totalSteps);
-    // The mixer (#1796): each track goes through its strip before it is summed.
-    const mixer = new OfflineMixer({
-        mixer: mixerStore.getSnapshot(),
-        lanes: automationLanes,
-        timeline: laneTimeline,
-        stepSeconds,
-        sampleRate,
-        reverbType: transportMixStore.getSnapshot().reverbType,
-        sends: masterChain === 'live-patch',
-    });
-    const automation = resolveSynthLaneAutomation(
-        automationLanes,
-        laneTimeline,
-        [
-            { target: 'synthA', waveform: input.params.synthA.waveform ?? '', patch: input.params.synthA, sequence: timeline.sequences.partA },
-            { target: 'synthB', waveform: input.params.synthB.waveform ?? '', patch: input.params.synthB, sequence: timeline.sequences.partB },
-            { target: 'bass2', waveform: input.params.bass2.waveform ?? '', patch: input.params.bass2, sequence: timeline.sequences.bass2 },
-        ],
-        // Master PCF lanes play in the master stem's live-patch bounce only.
-        { masterPcf: masterChain === 'live-patch' },
-    );
 
     // The 303 parts render through the voice they selected where its offline
     // engine can play them; the rest keep the generic synth, with the reason
@@ -243,22 +161,8 @@ export async function renderStemFiles(
         lanes: automationLanes,
         laneTimeline,
     });
-    const renderSynthStem = (
-        track: Stem303Track,
-        part: SynthParams | Bass2Params,
-        synth: SynthParams,
-        target: 'synthA' | 'synthB' | 'bass2',
-    ) => {
-        const sequence = timeline.sequences[track];
-        const noteFx = noteFxFor(track);
-        return stem303.render({
-            track,
-            params: part,
-            sequence,
-            noteFxActive: noteFx !== undefined,
-            generic: () => renderSynthPattern(synth, { ...renderOpts, sequence, noteFx, automation: automation.byTarget[target] }),
-        }).then((buffer) => mixer.apply(track, buffer));
-    };
+    const renderSynthStem = async (track: Stem303Track) =>
+        mixer.apply(track, await stem303.render(parts.synthRequest(track)));
 
     const stems = new Map<StemId, AudioBuffer>();
     /** Stretch banks the offline vocal host could not render: no stem, never dry. */
@@ -302,37 +206,28 @@ export async function renderStemFiles(
                 case 'partA':
                     audible = isAudible('partA');
                     buffer = audible
-                        ? await renderSynthStem('partA', input.params.synthA, input.params.synthA, 'synthA')
+                        ? await renderSynthStem('partA')
                         : silentBuffer(targetLength, sampleRate);
                     break;
                 case 'partB':
                     audible = isAudible('partB');
                     buffer = audible
-                        ? await renderSynthStem('partB', input.params.synthB, input.params.synthB, 'synthB')
+                        ? await renderSynthStem('partB')
                         : silentBuffer(targetLength, sampleRate);
                     break;
                 case 'bass2':
                     audible = isAudible('bass2');
                     buffer = audible
-                        ? await renderSynthStem('bass2', input.params.bass2, bass2ToSynthParams(input.params.bass2), 'bass2')
+                        ? await renderSynthStem('bass2')
                         : silentBuffer(targetLength, sampleRate);
                     break;
                 case 'drums': {
                     // The drum stem mixes four tracks, so each is gated on its own.
                     const drumMix = bus.begin(targetLength, 2);
                     try {
-                        const drums = [
-                            ['kick', input.params.kick],
-                            ['snare', input.params.snare],
-                            ['closedHat', input.params.closedHat],
-                            ['openHat', input.params.openHat],
-                        ] as const;
-                        for (const [track, params] of drums) {
+                        for (const track of ['kick', 'snare', 'closedHat', 'openHat'] as const) {
                             if (!isAudible(track)) continue;
-                            const rendered = await mixer.apply(track, await renderDrumPattern(track, params, {
-                                ...renderOpts,
-                                sequence: timeline.sequences[track],
-                            }));
+                            const rendered = await mixer.apply(track, await parts.renderDrum(track));
                             drumMix.add(bufferChannels(rendered));
                             audible = true;
                             throwIfAborted(signal);
@@ -348,17 +243,7 @@ export async function renderStemFiles(
                         const bankIndex = Number(id.replace('sampler-bank-', '')) - 1;
                         audible = isAudible('sampler');
                         const bankStem = audible
-                            ? await renderSamplerBankStem({
-                                  bankIndex,
-                                  sequence: timeline.sequences.sampler[bankIndex],
-                                  sampleBuffer: input.sampleBuffers?.[bankIndex] ?? null,
-                                  params: input.params.sampler[bankIndex],
-                                  tempo: input.tempo,
-                                  sampleRate,
-                                  signal,
-                                  noteFx: noteFxFor('sampler', bankIndex),
-                                  vocal: input.vocal,
-                              })
+                            ? await parts.renderSamplerBank(bankIndex)
                             : { kind: 'rendered' as const, buffer: silentBuffer(targetLength, sampleRate) };
                         if (bankStem.kind === 'unsupported') {
                             vocalUnsupported.set(bankIndex, bankStem.reason);

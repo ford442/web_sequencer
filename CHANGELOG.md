@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Freeze a track to an audio clip
+- **Freeze.** ❄ on a pattern lane in the arrangement renders that track to a clip on a free audio track: the current pattern, or with LOOP SONG on the song or its LOOP / PUNCH range. One undo removes it.
+- **303 parts** freeze through the voice they selected and match their stem sample for sample. When a part has to use the generic synth, the status line says why.
+- **Mix.** The clip has the track's fader, pan and EQ. It does not have the swing or the reverb and delay sends, and the master effects still apply as it plays. Mute the source track to hear only the clip.
+- `docs/audio-tracks.md#freeze`.
+
 ### 303 volume lanes are as loud live as in the stem (#1820)
 - **Playing.** A volume lane now holds its value for the whole step. The next note's VOLUME knob used to replace it for the last 40–150 ms of each step.
 - `docs/audio-engine/303-render-vs-live.md`.

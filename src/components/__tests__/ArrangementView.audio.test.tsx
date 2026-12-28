@@ -45,6 +45,7 @@ function Harness({ initial }: { initial: Arrangement }) {
             activeTrackSlots={SLOTS}
             isSongModeActive={false}
             onSetIsSongModeActive={vi.fn()}
+            getFreezeInput={vi.fn()}
             onEdit={(updater) => setArrangement((prev) => updater(prev))}
             onUndo={vi.fn()}
             onRedo={vi.fn()}

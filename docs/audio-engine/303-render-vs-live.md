@@ -35,7 +35,7 @@ glides on a flagged note-on ([openrb338-voice.md](openrb338-voice.md)).
 | 3 | **Drive ignored** — knob, per-step drive and drive lanes (reported as not rendered). | Missing saturation / level squash on driven parts. | `applyOpen303StripDrive` (`src/audio/offline/open303StripDrive.ts`) runs the strip's crossfade + exact `WaveShaperNode` curve lookup after the engine; `stripDriveChanges` sets it per step as live does. Drive lanes now report as played. |
 | 4 | **Lanes held their last value** where live returns to the knob (a pattern-scoped lane in song mode, a clip that ends). | Cutoff / resonance / decay stuck after a lane ends. | `knobsOnNoteSteps`: on a note step with no lane value, the knob comes back, as `apply*Params` re-sends it. Lane values are clamped to 0–1 like the scheduler. |
 | 5 | **The AI song preview** rendered every 303 part through the generic synth. | Preview ≠ export ≠ live. | `renderSongPreview` uses the same `createStem303Renderer`; its result carries `voices303`. |
-| 6 | **Freeze** (`freezeThroughPatch`) rendered every 303 part through the generic synth. | A frozen 303 track did not sound like the live part or its stem. | `freezeThroughPatch` takes the track as `part303` and renders it with `createStem303Renderer` at the freeze's rate; the result carries `voices303`. A part the stem route keeps on the generic synth keeps it in the freeze, with the same reason. |
+| 6 | **Freeze** (`freezeThroughPatch`) rendered every 303 part through the generic synth. | A frozen 303 track did not sound like the live part or its stem. | `freezeThroughPatch` takes the track as `part303` and renders it with `createStem303Renderer` at the freeze's rate; the result carries `voices303`. A part the stem route keeps on the generic synth keeps it in the freeze, with the same reason. Freeze is a user action: the ❄ button of a pattern lane in ARR renders the part this way and puts it on an audio track ([audio-tracks.md](../audio-tracks.md#freeze)). |
 | 7 | **A volume lane was not held for its step** ([#1820](https://github.com/ford442/web_sequencer/issues/1820)). Steps are posted 40–150 ms early and the knob re-send had no time, so the next note's VOLUME knob replaced the lane's value on the step still sounding. (The lane also turned the strip gain, squaring it, until #1824.) | Up to about 4 dB per step against the stem. | The volume is re-sent on its step's frame (`volumeAt`), ahead of the lane's record for that frame, which wins. A lane turns the voice only; the strip gain stays the mute. |
 
 Unchanged, and already matching: knob scaling, accent above velocity 100,
@@ -73,6 +73,10 @@ step grid, lane interpolation (both sides use `laneResolver`), the export rate.
   high-fid CPU) is the stem of the same part sample for sample, lanes included; each stem fallback
   (note FX, microtiming, ratchet, foreign stage, failed or non-finite render) keeps the generic
   `schedule` and reports its reason in `voices303`; a track that is not a 303 part is `schedule` alone.
+- `ArrangementView.freeze.test.tsx` — the ❄ button calls `freezeThroughPatch` with `part303` and shows
+  the reason when the part kept the generic synth. `freezeTrack.test.ts` — the clip it makes is the stem
+  of the part, and plays where the pattern plays. `tests/track-freeze.spec.ts` checks both in the built
+  app, against the exported stem and the output of the clip worklet.
 - Stock (non-303) parts are untouched: `stemExport.voice303.test.ts` "what is
   not a 303 part is untouched" and the full unit suite.
 

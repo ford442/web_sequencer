@@ -42,9 +42,11 @@ import { RangeBar, RangeModeButtons } from './arrangement/RangeBar';
 import { RecordStatus } from './arrangement/RecordLane';
 import { audioRows, waveClips } from './arrangement/takeRows';
 import { audioFilesOf, useAudioImport } from './arrangement/useAudioImport';
+import { useTrackFreeze } from './arrangement/useTrackFreeze';
 import { arrangementPlayhead } from '../arrangement/playhead';
 import { trackLoopLength, transportGrid, type SongMeter } from '../utils/songMeter';
 import { SONG_MODE_TRACKS } from '../utils/songModeEditing';
+import type { StemExportInput } from '../utils/stemExportTypes';
 import { ClipLanePanel } from './ClipLanePanel';
 
 export type ArrangementZoom = 'bar' | '4bars';
@@ -57,6 +59,8 @@ export interface ArrangementViewProps {
     isSongModeActive: boolean;
     onSetIsSongModeActive: (active: boolean) => void;
     onEdit: (updater: (prev: Arrangement) => Arrangement) => void;
+    /** The song as it is now, for an offline render of one track. */
+    getFreezeInput: () => StemExportInput;
     onUndo: () => void;
     onRedo: () => void;
     canUndo: boolean;
@@ -110,6 +114,7 @@ export const ArrangementView = memo(function ArrangementView({
     isSongModeActive,
     onSetIsSongModeActive,
     onEdit,
+    getFreezeInput,
     onUndo,
     onRedo,
     canUndo,
@@ -125,6 +130,9 @@ export const ArrangementView = memo(function ArrangementView({
     const [dropActive, setDropActive] = useState(false);
     const audio = useValueStore(audioTrackStore);
     const { status: importStatus, importFiles } = useAudioImport(onEdit, setSelectedId);
+    const { status: freezeStatus, freeze } = useTrackFreeze({
+        getInput: getFreezeInput, songMode: isSongModeActive, activeTrackSlots, onPlaced: setSelectedId,
+    });
     const tempo = useTransportMixStore((m) => m.tempo);
     const swing = useTransportMixStore((m) => m.swing);
     const clock = useMemo(() => ({ tempo, swing: swingPercentToClock(swing) }), [swing, tempo]);
@@ -413,6 +421,11 @@ export const ArrangementView = memo(function ArrangementView({
                         {importStatus.text}
                     </span>
                 )}
+                {freezeStatus.kind !== 'idle' && (
+                    <span role="status" className={`font-mono text-[10px] ${freezeStatus.kind === 'error' ? 'text-red-400' : freezeStatus.kind === 'warn' ? 'text-amber-400' : 'text-gray-400'}`}>
+                        {freezeStatus.text}
+                    </span>
+                )}
                 <RangeModeButtons
                     range={arrangement.range}
                     fallback={selected ? { startStep: selected.startStep, endStep: clipEnd(selected) } : { startStep: 0, endStep: 4 * stepsPerBar }}
@@ -467,14 +480,24 @@ export const ArrangementView = memo(function ArrangementView({
                     {/* Lanes */}
                     {SONG_MODE_TRACKS.map((row) => (
                         <div key={row.key} className="flex border-b border-gray-900" style={{ height: ROW_HEIGHT }}>
-                            <div className="sticky left-0 z-10 shrink-0 flex items-center justify-between gap-1 px-2 bg-[#0b0d10] border-r border-gray-800" style={{ width: HEADER_WIDTH }}>
+                            <div className="sticky left-0 z-10 shrink-0 flex items-center justify-between gap-0.5 pl-2 pr-1 bg-[#0b0d10] border-r border-gray-800" style={{ width: HEADER_WIDTH }}>
                                 <span className="font-mono text-[10px] font-bold tracking-[0.12em]" style={{ color: row.color }}>{row.label}</span>
+                                <button
+                                    type="button"
+                                    aria-label={`Freeze ${row.label} to audio`}
+                                    title={`Render ${row.label} to an audio clip: ${isSongModeActive ? 'the song, or the LOOP / PUNCH range' : 'the current pattern'}`}
+                                    onClick={() => void freeze(row.key)}
+                                    disabled={freezeStatus.kind === 'busy'}
+                                    className="ml-auto shrink-0 w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                >
+                                    <span aria-hidden="true">{'❄\uFE0E'}</span>
+                                </button>
                                 <button
                                     type="button"
                                     aria-label={`Add ${row.label} clip`}
                                     title={`Add a clip of pattern ${(activeTrackSlots[row.key] ?? 0) + 1} after the last ${row.label} clip`}
                                     onClick={() => appendClip(row.key)}
-                                    className="w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                    className="shrink-0 w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                                 >
                                     +
                                 </button>

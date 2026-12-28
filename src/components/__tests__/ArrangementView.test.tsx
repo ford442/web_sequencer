@@ -20,6 +20,7 @@ function Harness({ initial, onRender }: { initial: Arrangement; onRender?: () =>
         activeTrackSlots: SLOTS,
         isSongModeActive: false,
         onSetIsSongModeActive: vi.fn(),
+        getFreezeInput: vi.fn(),
         onEdit: (updater) => setArrangement((prev) => updater(prev)),
         onUndo: vi.fn(),
         onRedo: vi.fn(),
@@ -67,6 +68,7 @@ describe('ArrangementView', () => {
                     activeTrackSlots={SLOTS}
                     isSongModeActive={false}
                     onSetIsSongModeActive={vi.fn()}
+                    getFreezeInput={vi.fn()}
                     onEdit={(u) => { edits(); setArr((p) => u(p)); }}
                     onUndo={vi.fn()} onRedo={vi.fn()} canUndo={false} canRedo={false} onClose={vi.fn()}
                 />
@@ -110,6 +112,7 @@ describe('ArrangementView', () => {
                     activeTrackSlots={SLOTS}
                     isSongModeActive={false}
                     onSetIsSongModeActive={vi.fn()}
+                    getFreezeInput={vi.fn()}
                     onEdit={(u) => setArr((p) => { const next = u(p); edits.push(next); return next; })}
                     onUndo={vi.fn()}
                     onRedo={vi.fn()}
