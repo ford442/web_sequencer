@@ -91,12 +91,19 @@ function withCrossTabLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
 
 export interface ProjectMeta {
     id: string;
+    /** Only projects that were given one have it: the autosave and rooms do not. */
+    name?: string;
     updatedAt: number;
     /** false when the last session touching this project did not shut down cleanly. */
     cleanShutdown: boolean;
 }
 
 export type { ProjectFileBackend };
+
+export interface SaveProjectOptions {
+    /** Shown where projects are listed. A save without one leaves the project unnamed. */
+    name?: string;
+}
 
 export interface SaveProjectResult {
     ok: boolean;
@@ -164,6 +171,8 @@ function mimeToExt(mime: string): string {
 interface StoredProjectJson extends Omit<SavedSongData, 'embeddedSamples' | 'backgroundImage'> {
     schemaVersion: number;
     updatedAt: number;
+    /** The project's name (`SaveProjectOptions.name`), not part of the song. */
+    projectName?: string;
     sampleRefs?: Record<string, string>;
     backgroundImageRef?: string;
     backgroundImageMime?: string;
@@ -206,7 +215,7 @@ export class ProjectStore {
         return [PROJECTS_ROOT, id, ...segments].join('/');
     }
 
-    async saveProject(id: string, data: SavedSongData): Promise<SaveProjectResult> {
+    async saveProject(id: string, data: SavedSongData, options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
         try {
             const backend = await this.getBackend();
             const { embeddedSamples, backgroundImage, ...rest } = data;
@@ -251,6 +260,7 @@ export class ProjectStore {
                 ...rest,
                 schemaVersion: PROJECT_STORE_VERSION,
                 updatedAt: Date.now(),
+                projectName: options.name,
                 sampleRefs,
                 backgroundImageRef,
                 backgroundImageMime,
@@ -288,9 +298,8 @@ export class ProjectStore {
         const stored = await this.readStoredProject(id);
         if (!stored) return null;
 
-        const { sampleRefs, backgroundImageRef, backgroundImageMime, backgroundImageUrl, schemaVersion: _sv, updatedAt: _u, ...rest } = stored;
-        void _sv;
-        void _u;
+        const { sampleRefs, backgroundImageRef, backgroundImageMime, backgroundImageUrl, schemaVersion: _sv, updatedAt: _u, projectName: _pn, ...rest } = stored;
+        void [_sv, _u, _pn];
 
         const embeddedSamples: Record<number, string> = {};
         if (sampleRefs) {
@@ -330,9 +339,10 @@ export class ProjectStore {
             backgroundImageUrl: _bu,
             schemaVersion: _sv,
             updatedAt: _u,
+            projectName: _pn,
             ...rest
         } = stored;
-        void [_sr, _br, _bm, _bu, _sv, _u];
+        void [_sr, _br, _bm, _bu, _sv, _u, _pn];
         return rest as SavedSongData;
     }
 
@@ -433,13 +443,14 @@ export class ProjectStore {
             const text = await backend.readText(this.path(id, 'project.json'));
             if (!text) continue;
             let updatedAt = 0;
+            let name: string | undefined;
             try {
-                updatedAt = (JSON.parse(text) as { updatedAt?: number }).updatedAt ?? 0;
+                ({ updatedAt = 0, projectName: name } = JSON.parse(text) as Partial<StoredProjectJson>);
             } catch {
                 /* corrupt project.json — still list it so it can be inspected/deleted */
             }
             const shutdown = await this.readShutdownMeta(backend, id);
-            metas.push({ id, updatedAt, cleanShutdown: shutdown?.clean ?? true });
+            metas.push({ id, ...(name ? { name } : {}), updatedAt, cleanShutdown: shutdown?.clean ?? true });
         }
         return metas.sort((a, b) => b.updatedAt - a.updatedAt);
     }

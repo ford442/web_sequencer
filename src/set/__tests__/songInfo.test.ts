@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import type { SavedSongData } from '@/types';
+import { songInfo } from '../songInfo';
+
+const song = (fields: Partial<SavedSongData>) => fields as SavedSongData;
+const clip = (startStep: number, lengthSteps: number) =>
+    ({ id: `clip-${startStep}`, track: 'kick' as const, patternSlot: 0, startStep, lengthSteps, loop: true });
+
+describe('songInfo', () => {
+    it('counts bars up to the end of the last clip, not to the loop point', () => {
+        const info = songInfo(song({ tempo: 128, arrangement: { clips: [clip(0, 64), clip(64, 32)], lengthSteps: 512 } }));
+        expect(info).toEqual({ bars: 6, barSeconds: 1.875, tempo: 128 });
+    });
+
+    it('counts a bar the song ends in as a whole one', () => {
+        expect(songInfo(song({ tempo: 120, arrangement: { clips: [clip(0, 17)], lengthSteps: 17 } })).bars).toBe(2);
+    });
+
+    it('counts in the song\'s own meter', () => {
+        const info = songInfo(song({ tempo: 120, timeSignature: [3, 4], stepCount: 12, arrangement: { clips: [clip(0, 48)], lengthSteps: 48 } }));
+        expect(info).toMatchObject({ bars: 4, barSeconds: 1.5 });
+    });
+
+    it('reads Song Mode rows of songs saved before the arrangement', () => {
+        expect(songInfo(song({ tempo: 120, songStructure: [{ kick: 0 }, { kick: 1 }, {}] })).bars).toBe(4);
+    });
+
+    it('takes one pass of the pattern when there are no clips, and the default tempo when there is none', () => {
+        expect(songInfo(song({ stepCount: 64, arrangement: { clips: [], lengthSteps: 512 } })))
+            .toEqual({ bars: 4, barSeconds: 2, tempo: 120 });
+    });
+});
