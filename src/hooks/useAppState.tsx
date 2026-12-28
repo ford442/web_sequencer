@@ -37,7 +37,7 @@ import { useScheduler } from './useScheduler'
 import { useStepHandler } from './useStepHandler'
 import { useGamepad } from './useGamepad'
 import { useMidi } from './useMidi'
-import { useTransportSyncStore } from '../stores/transportSyncStore'
+import { useTransportSyncMode } from '../stores/transportSyncStore'
 import { useStableKnobConfig } from './useStableKnobConfig'
 import { useSongStorage } from './useSongStorage'
 import { useProjectAutosave } from './useProjectAutosave'
@@ -255,7 +255,7 @@ export function useAppState() {
     )
     useMidi({ handlers: midiHandlers, showToast })
 
-    const { mode: transportSyncMode } = useTransportSyncStore()
+    const transportSyncMode = useTransportSyncMode()
     const tempoLocked = transportSyncMode === 'slave'
     const slavePlayLabel = transportSyncMode === 'slave'
         ? (schedPlaying ? '■ UNARM' : '◎ ARM')

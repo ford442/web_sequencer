@@ -15,6 +15,14 @@ export interface TransportSyncStoreState {
 
 type Listener = (state: TransportSyncStoreState) => void;
 
+function sameTelemetry(a: TransportSyncTelemetry, b: TransportSyncTelemetry): boolean {
+  return (Object.keys(a) as (keyof TransportSyncTelemetry)[]).every((key) => Object.is(a[key], b[key]));
+}
+
+function samePorts(a: TransportSyncStoreState['inputs'], b: TransportSyncStoreState['inputs']): boolean {
+  return a.length === b.length && a.every((port, i) => port.id === b[i].id && port.name === b[i].name);
+}
+
 function buildTelemetry(): TransportSyncTelemetry {
   return transportClockController.getTelemetry();
 }
@@ -79,13 +87,23 @@ class TransportSyncStoreImpl {
     transportClockController.resync();
   }
 
+  /**
+   * Polled, so it notifies only on a change. A notification is a React update,
+   * which restarts a render of lower priority: one every 250 ms kept the lazy
+   * chassis and project runtime from ever mounting on a slow machine.
+   */
   refreshTelemetry(): void {
-    this.state = {
-      ...this.state,
-      telemetry: buildTelemetry(),
-      inputs: midiPortManager.getInputs(),
-      outputs: midiPortManager.getOutputs(),
-    };
+    const telemetry = buildTelemetry();
+    const inputs = midiPortManager.getInputs();
+    const outputs = midiPortManager.getOutputs();
+    if (
+      sameTelemetry(telemetry, this.state.telemetry) &&
+      samePorts(inputs, this.state.inputs) &&
+      samePorts(outputs, this.state.outputs)
+    ) {
+      return;
+    }
+    this.state = { ...this.state, telemetry, inputs, outputs };
     this.notify();
   }
 
@@ -122,6 +140,14 @@ export function useTransportSyncStore(): TransportSyncStoreState {
   const [state, setState] = React.useState(() => transportSyncStore.getState());
   React.useEffect(() => transportSyncStore.subscribe(setState), []);
   return state;
+}
+
+const subscribe = (listener: () => void) => transportSyncStore.subscribe(listener);
+const getMode = () => transportSyncStore.getState().mode;
+
+/** Just the sync mode: does not re-render while the clock's telemetry moves. */
+export function useTransportSyncMode(): TransportSyncMode {
+  return React.useSyncExternalStore(subscribe, getMode, getMode);
 }
 
 export function syncStateLabel(state: TransportSyncState): string {
