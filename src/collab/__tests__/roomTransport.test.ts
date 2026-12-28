@@ -10,6 +10,13 @@ import type { ClockStart, StartPlanner, StartRequest, StepCallback } from '@/mid
 import type { RoomRole } from '../providers/webrtc/roomKeys';
 import { START_LEAD_MS, RoomTransport, TRANSPORT_MAP } from '../room/roomTransport';
 import type { RoomRun } from '../room/roomRun';
+import { CLICK_BPM, CLICK_TEMPO_MAP, expectedStepSeconds } from '@/arrangement/__tests__/clickTrack';
+import { createArrangement, placeClip } from '@/arrangement/model';
+import { SongClock, type PlayedSong } from '@/midi/clock/songClock';
+import { arrangementStore } from '@/stores/songRecordStore';
+import { tempoMapStore } from '@/stores/tempoMapStore';
+import { transportMixStore } from '@/stores/transportMixStore';
+import type { SongTempoMap } from '@/types/song';
 
 /** True time, in milliseconds. */
 let t = 0;
@@ -37,6 +44,8 @@ class Browser {
     nudges: number[] = [];
     private next = { audioTime: 0, step: 0 };
     meter = { tempo: 120, swing: 50, timeSignature: [4, 4] as [number, number] };
+    /** The song PLAY plays here, when its tempo changes (#1828). */
+    song: PlayedSong | null = null;
     transport!: RoomTransport;
     private planner: StartPlanner | null = null;
     private onStep: StepCallback = () => {};
@@ -91,6 +100,7 @@ class Browser {
             },
             song: {
                 read: () => this.meter,
+                played: () => this.song,
                 subscribe: (listener) => {
                     this.songListener = listener;
                     return () => {};
@@ -127,9 +137,17 @@ class Browser {
         while (this.live && this.playing && this.next.audioTime <= this.context.currentTime + 0.055) {
             const { audioTime, step } = this.next;
             this.steps.push({ step, heardAt: (audioTime - this.audioOrigin) * 1000 });
-            this.next = { audioTime: audioTime + 0.125, step: step + 1 };
+            this.next = { audioTime: audioTime + this.stepSeconds(step), step: step + 1 };
             this.onStep(step % 32, audioTime, step);
         }
+    }
+
+    private stepSeconds(step: number): number {
+        if (!this.song) return 0.125;
+        const walk = this.song.walkFrom(step, this.song.stepAt(step));
+        const from = walk.seconds;
+        walk.advance();
+        return walk.seconds - from;
     }
 
     get last() {
@@ -524,5 +542,79 @@ describe('RoomTransport', () => {
         pass(100);
         expect(b.playing).toBe(false);
         expect(b.transport.getSnapshot().roomPlaying).toBe(false);
+    });
+});
+
+describe('a song whose tempo changes (#1828)', () => {
+    const song = (map: SongTempoMap | null, range?: { startStep: number; endStep: number; mode: 'loop' }): PlayedSong | null => {
+        transportMixStore.setTempo(CLICK_BPM);
+        tempoMapStore.set(map);
+        arrangementStore.set({
+            ...placeClip(createArrangement(256), { id: 'k', track: 'kick', patternSlot: 0, startStep: 0, lengthSteps: 256, loop: true }),
+            ...(range ? { range } : {}),
+        });
+        const clock = new SongClock({ setTiming: () => {}, isSlaveMode: () => false });
+        clock.songMode = () => true;
+        return clock.song();
+    };
+    afterEach(() => tempoMapStore.set(null));
+    const at = expectedStepSeconds(256);
+
+    it('whoever joins late comes in on a bar of the song, at its time, and stays on it', () => {
+        const played = song(CLICK_TEMPO_MAP);
+        const [a, b] = [new Browser().enter(), new Browser()];
+        for (const x of [a, b]) {
+            x.song = played;
+            x.live = true;
+        }
+        a.setPlaying(true);
+        const zero = a.last!.heardAt;
+        // Into the ramp, which begins on step 128.
+        pass(20_000);
+        b.enter();
+        link(a, b);
+        pass(9000);
+        const { step } = b.last!;
+        expect(step % 16).toBe(0);
+        expect(step).toBeGreaterThan(128);
+        expect(b.last!.heardAt).toBeCloseTo(zero + at[step] * 1000, 3);
+        for (const heard of b.steps) expect(heard.heardAt).toBeCloseTo(zero + at[heard.step] * 1000, 3);
+        expect(b.steps.length).toBeGreaterThan(16);
+        // Nobody thought they were late when only the tempo had moved.
+        expect([a.nudges, b.nudges]).toEqual([[], []]);
+    });
+
+    it('a sound card that lags is still held to the run, and one in another song is let be', () => {
+        const played = song(CLICK_TEMPO_MAP);
+        const [a, b, c] = [new Browser().enter(), new Browser().enter(), new Browser().enter()];
+        a.song = b.song = played;
+        c.song = song(CLICK_TEMPO_MAP, { startStep: 0, endStep: 128, mode: 'loop' });
+        expect(c.song!.key).not.toBe(played!.key);
+        for (const x of [a, b, c]) x.live = true;
+        link(a, b);
+        link(a, c);
+        a.setPlaying(true);
+        pass(10_000);
+        b.nudges.length = c.nudges.length = 0;
+        b.audioOrigin -= 0.01;
+        c.audioOrigin -= 0.01;
+        pass(3000);
+        expect(b.nudges.length).toBeGreaterThan(0);
+        expect(c.nudges).toEqual([]);
+    });
+
+    it('is written again when the song gets, changes or loses its events', () => {
+        const a = new Browser().enter();
+        a.live = true;
+        a.setPlaying(true);
+        pass(1000);
+        expect(runOf(a).songKey).toBeUndefined();
+        a.song = song(CLICK_TEMPO_MAP);
+        pass(1500);
+        expect(runOf(a)).toMatchObject({ songKey: a.song!.key, songStep: runOf(a).anchorStep });
+        a.song = null;
+        pass(1500);
+        expect(runOf(a)).not.toHaveProperty('songKey');
+        expect(runOf(a)).not.toHaveProperty('songStep');
     });
 });

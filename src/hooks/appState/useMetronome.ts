@@ -28,6 +28,7 @@ export function useMetronome({ audioEngine, isRecording, isSongModeActiveRef }: 
         if (!context) return
         metronome.attach(context)
         transportClockController.setTimingPlanner(songClock.planRun)
+        songClock.songMode = () => isSongModeActiveRef.current
         transportClockController.setStartRequester(() => {
             const { countInBars } = metronome
             if (!isSongModeActiveRef.current) return { absStep: 0, leadInSec: metronome.leadInSeconds() }

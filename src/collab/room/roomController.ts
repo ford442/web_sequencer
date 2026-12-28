@@ -17,6 +17,7 @@ import type { SavedSongData } from '@/types';
 import { projectStore } from '@/services/ProjectStore';
 import { collabRoomStore } from '@/stores/collabRoomStore';
 import { transportMixStore } from '@/stores/transportMixStore';
+import { songClock } from '@/midi/clock/songClock';
 import { transportClockController } from '@/midi/clock/TransportClockController';
 import { applySongToBoundStores } from '../appBindings';
 import { liveProject } from '../liveProject';
@@ -394,7 +395,7 @@ export class RoomController {
             doc: session.doc,
             provider,
             clock: transportClockController,
-            song: { read: transportMixStore.getSnapshot, subscribe: transportMixStore.subscribe },
+            song: { read: transportMixStore.getSnapshot, subscribe: transportMixStore.subscribe, played: songClock.song },
             setPlaying: (playing) => this.app?.setPlaying(playing),
             canPlay: () => this.app?.canPlay() ?? false,
             playing: this.playing,

@@ -70,7 +70,7 @@ it('gives every note the length the map does, over a change and a ramp too', () 
         expect(time).toBe(expected[i * 8]);
         expect(length * stepTime).toBeCloseTo(expected[i * 8 + 8] - expected[i * 8], 9);
     });
-    const [, , , , drumStepTime] = engine.playDrum.mock.calls[8 + 2];
+    const drumStepTime = (engine.playDrum.mock.calls as unknown[][])[8 + 2][4];
     expect(drumStepTime).toBeCloseTo(60 / 90 / 4, 9);
     // Synced gates and LFOs of the sampler read the tempo here.
     expect([heard[0], heard[63], heard[64], heard[127], heard[160], heard[192]]).toEqual([120, 120, 90, 90, 105, 120]);

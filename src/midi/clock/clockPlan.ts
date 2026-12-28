@@ -37,43 +37,62 @@ export interface ClockPlanInput {
   steps?: number;
 }
 
-/** A stretch of the run in which the song position goes up one at a time. */
-interface Stretch {
+/** The song played on from one of its steps, one step at a time: where it is and when. */
+export class SongWalk {
   absStep: number;
   pos: number;
-  /** Seconds of the run (from the plan's first step, unswung) that `pos` falls on. */
-  seconds: number;
+  /** Seconds to add to the map's time of a song step here: what the repeats so far took. */
+  origin = 0;
+  private readonly input: Omit<ClockPlanInput, 'steps'>;
+
+  constructor(input: Omit<ClockPlanInput, 'steps'>) {
+    this.input = input;
+    this.absStep = input.absStep;
+    this.pos = input.pos;
+  }
+
+  songSeconds(step: number): number {
+    return this.input.map.beatToSeconds(step / STEPS_PER_BEAT);
+  }
+
+  /** Seconds of this step, swung. Only differences mean anything. */
+  get seconds(): number {
+    return this.origin + this.songSeconds(swungStep(this.pos, this.absStep, this.input.swing));
+  }
+
+  /** On to the next step. Returns whether the song jumped back to get there. */
+  advance(): boolean {
+    const next = nextSongStep(this.pos, songWrapAt(this.input.arrangement, this.pos, this.input.open));
+    const jumped = next !== this.pos + 1;
+    if (jumped) this.origin += this.songSeconds(this.pos + 1) - this.songSeconds(next);
+    this.pos = next;
+    this.absStep++;
+    return jumped;
+  }
 }
 
-export function buildClockPlan({ map, arrangement, pos, absStep, open = false, swing, steps = PLAN_STEPS }: ClockPlanInput): ClockPlan {
-  const songSeconds = (step: number) => map.beatToSeconds(step / STEPS_PER_BEAT);
-  const stretches: Stretch[] = [{ absStep, pos, seconds: 0 }];
-  const stretchAt = (abs: number): Stretch => {
+export function buildClockPlan({ steps = PLAN_STEPS, ...input }: ClockPlanInput): ClockPlan {
+  const { absStep } = input;
+  const walk = new SongWalk(input);
+  const first = walk.seconds;
+  const times = new Float64Array(steps + 1);
+  // Between two jumps the song position goes up with the count.
+  const stretches = [{ absStep, pos: walk.pos, origin: walk.origin }];
+  for (let i = 1; i <= steps; i++) {
+    if (walk.advance()) stretches.push({ absStep: walk.absStep, pos: walk.pos, origin: walk.origin });
+    times[i] = walk.seconds - first;
+  }
+  const stretchAt = (abs: number) => {
     let i = stretches.length - 1;
     while (i > 0 && stretches[i].absStep > abs) i--;
     return stretches[i];
   };
-  const secondsIn = (s: Stretch, songStep: number) => s.seconds + songSeconds(songStep) - songSeconds(s.pos);
-
-  const times = new Float64Array(steps + 1);
-  let current = stretches[0];
-  const first = secondsIn(current, swungStep(pos, absStep, swing));
-  for (let i = 1, at = pos; i <= steps; i++) {
-    const next = nextSongStep(at, songWrapAt(arrangement, at, open));
-    const abs = absStep + i;
-    if (next !== at + 1) {
-      current = { absStep: abs, pos: next, seconds: secondsIn(current, at + 1) };
-      stretches.push(current);
-    }
-    at = next;
-    times[i] = secondsIn(current, swungStep(at, abs, swing)) - first;
-  }
   return {
     absStep,
     times,
     straightAt(abs) {
       const s = stretchAt(abs);
-      return secondsIn(s, s.pos + abs - s.absStep) - first;
+      return s.origin + walk.songSeconds(s.pos + abs - s.absStep) - first;
     },
     songStepAt(abs) {
       if (abs < absStep || abs > absStep + steps) return null;

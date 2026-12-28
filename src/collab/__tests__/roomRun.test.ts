@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { PlayedSong } from '@/midi/clock/songClock';
 import { swingPercentToClock } from '@/utils/musicTheory';
-import { MAX_START_AHEAD_MS, nextBar, parseRun, stepOffsetMs, type RoomRun } from '../room/roomRun';
+import { MAX_START_AHEAD_MS, nextBar, parseRun, SongRun, stepOffsetMs, type RoomRun } from '../room/roomRun';
 
 const RUN: RoomRun = { id: 'a', playing: true, tempo: 120, swing: 50, stepsPerBar: 16, anchorStep: 0, anchorAt: 10_000, by: 1 };
 const run = (over: Partial<RoomRun> = {}): RoomRun => ({ ...RUN, ...over });
@@ -38,6 +39,34 @@ describe('a count-in (#1812)', () => {
     expect(nextBar(run({ anchorAt: 16_000 }), 0, 100).at).toBeLessThan(2_200);
     expect(parseRun(counted)).toEqual(counted);
     for (const leadMs of [-1, 1e9, NaN, '16000']) expect(parseRun({ ...RUN, leadMs })).toEqual(RUN);
+  });
+});
+
+describe('a song whose tempo changes (#1828)', () => {
+  it('is taken with its key and its place in the song, or not at all', () => {
+    const mapped = run({ songKey: 'abc', songStep: 32 });
+    expect(parseRun(mapped)).toEqual(mapped);
+    for (const bad of [{ songKey: 'abc' }, { songKey: 1, songStep: 0 }, { songKey: 'x'.repeat(65), songStep: 0 }, { songKey: 'a', songStep: 0.5 }]) {
+      expect(parseRun({ ...RUN, ...bad })).toEqual(RUN);
+    }
+  });
+
+  it('does not follow an unbelievable anchor for ever', () => {
+    let walked = 0;
+    const song: PlayedSong = {
+      key: 'k', stepAt: (step) => step, isBar: (step) => step % 16 === 0,
+      walkFrom: (from, pos) => {
+        const walk = { absStep: from, pos, seconds: 0, advance: () => { walked++; walk.absStep++; walk.pos++; walk.seconds += 0.1; return false; } };
+        return walk;
+      },
+    };
+    const of = (over: Partial<RoomRun>) => SongRun.of(run({ songKey: 'k', songStep: 0, ...over }), song)!;
+    expect(of({ anchorAt: -1e12 }).nextBar(0, 100)).toBeNull();
+    expect(of({ anchorAt: 1e12 }).nextBar(0, 100)).toBeNull();
+    expect(walked).toBeLessThanOrEqual(1_000_000);
+    expect(of({ anchorAt: 0 }).nextBar(5000, 5100)).toMatchObject({ step: 64, songStep: 64 });
+    expect(of({ anchorAt: 0, anchorStep: 10 }).dueAt(9)).toBeNull();
+    expect(SongRun.of(run({ songKey: 'other', songStep: 0 }), song)).toBeNull();
   });
 });
 
