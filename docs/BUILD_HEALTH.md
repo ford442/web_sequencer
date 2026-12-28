@@ -1,18 +1,43 @@
 # BUILD_HEALTH.md — web_sequencer pipeline hygiene pass
 
-> **Current state (2026-11-17, #1596 follow-up P5).** This file is a dated log; the
-> sections below describe the tree on their own dates. Today:
+> **Current state (2026-12-28, #1816).** This file is a dated log; the sections below
+> "What a merge needs" describe the tree on their own dates. Today:
 > - **Emscripten pin: 6.0.13**, recorded in `emscripten/toolchain.json` and nowhere
 >   else. Every em++ script refuses any other `emcc` (`emscripten/toolchain_env.sh`),
 >   and every CI workflow reads the same field.
-> - **No `tools/optimize.sh`, no binaryen or wasmedge install.** The `-O3 -flto` link
->   runs the pinned emsdk's own `wasm-opt` (`docs/wasm/BUILD_NOTES.md#wasm-opt`).
-> - **No Rust in the default build or CI.** `rust-audio` is bench-only (#1294) and
->   `openrb338` is opt-in (`pnpm run build:wasm:openrb338`, its own pinned toolchain).
-> - **WASM artifacts are build output, not committed** (except the Rubber Band glue
->   and the export maps). `pnpm run build:native` rebuilds every world.
+> - **Rust is part of the default build and CI.** `build:native` builds the `rust-*` and
+>   `dwgs-*` voices (#1664, #1666), and `build:release` also builds `openrb338.wasm`
+>   (GPL-3.0-only), which the default bundle ships. Each crate pins its toolchain.
+> - **WASM artifacts are build output, not committed** (only the export maps are).
+>   `pnpm run build:native` rebuilds every world.
 > - **Every module an AudioWorklet loads has fixed memory and no exceptions**
 >   (`docs/wasm/BUILD_NOTES.md#fixed-voice-memory`, `#rubberband-fixed-memory`).
+
+## What a merge needs
+
+| Check (name in GitHub) | Workflow | What it proves |
+|---|---|---|
+| `Source Integrity (fail-fast)` | `ci.yml` | `tsc -b` |
+| `Lint` | `ci.yml` | `pnpm lint` and the lint ratchet |
+| `Unit tests (Vitest)` | `ci.yml` | the unit tier, no WASM build |
+| `Integration + native tests` | `ci.yml` | native build, export map, bundle budgets, integration tier, offline 303 |
+| `Budget ratchet (dist-budget.json raises need their own PR)` | `ci.yml` | pull requests only |
+| `E2E summary` | `playwright-e2e.yml` | every Playwright test, three browsers, on the release build |
+
+Require all of them on `main` (repository settings, Branches). Require every `ci.yml`
+job, not only the later ones: a job skipped because an earlier one failed counts as
+passed. Not required: `Lint (strict ratchet, informational)`, the perf tier and the
+single `E2E (…)` jobs (`E2E summary` covers them, and their names change with the
+shard matrix).
+
+### How E2E runs
+
+`Build` makes the release bundle once; nine `E2E (…)` jobs download it and test it, one
+Playwright worker each; `E2E summary` merges their reports into `playwright-report` and
+`visual-report` and fails if a job failed or was cancelled, or if a test that
+`playwright test --list` names is in no report. The two STAGE specs have a job each:
+Playwright runs them last, so `--shard` alone would put them in one shard. To change the
+split, edit the matrix; the summary job catches a test that falls between shards.
 
 **Date:** 2026-06-01  **Branch:** `claude/gallant-carson-8737B`  **Mode:** verification only (no source changes)
 **Environment:** ephemeral CI-like container (Node 22, pnpm 11, cargo 1.94). **Not** a full build host.

@@ -8,6 +8,11 @@ earlier Ideas / Backlog / Done blocks, the "Last run (archived)" notes, the #720
 notes and the 2026-06-16 context packet) lives in docs/archive/weekly_plan_history_2026-12-21.md.
 -->
 
+> **Status, 2026-12-28: history.** The last weekly run was 2026-11-09, so "Today's focus"
+> below is not today's. Open work is on the GitHub issue board. Which checks a merge
+> needs: [BUILD_HEALTH.md](BUILD_HEALTH.md#what-a-merge-needs). The next weekly run edits
+> the sections in place and removes this note.
+
 ## Today's focus
 **2026-11-09 — USER IDEA mode (first non-Fix-First run since 2026-08-24): the 11-02 plan LANDED in full as #1567 (11-03) and the owner shipped the whole 11-01 openrb-338 board plus #1497 P2 and the co-producer P1 inside 36 h. `main` CI has been green on every completed push since 11-05 (#2410 → #2431), E2E green on the last three runs (#2423 / #2424 / #2426), the unit tier is at ~3,087 tests. What is left is small and goes first inside the swarm as a 30-minute preamble: the nightly perf tier fails on the sibling of last week's race (`vocalFx.perf.test.ts:82`, nightly #309 / #312), and `scripts/lint-ratchet.mjs:67,90,97` still have `// process.exit(1)` from #1547, so the ratchet and `lint-baseline-bank` have been no-ops since 11-02. Deploy: `test.1ink.us/hyphon/index.html` → 2026-11-04; `go.1ink.us/hyphon` still 2026-03-06.**
 

@@ -666,10 +666,8 @@ Located in `.github/workflows/`:
 
 3. **Playwright E2E** (`playwright-e2e.yml`)
    - Triggers on push/PR to `main`
-   - Builds the full project (`pnpm run build`)
-   - Installs Playwright browsers with deps
-   - Serves `dist/` on port 5173
-   - Runs Playwright tests with GitHub reporter
+   - `Build` makes the release bundle once; a matrix of `E2E (…)` jobs tests it with one worker each
+   - `E2E summary` merges the reports and is the check to require (`docs/BUILD_HEALTH.md#what-a-merge-needs`)
 
 ---
 

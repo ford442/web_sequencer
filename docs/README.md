@@ -137,6 +137,7 @@ Completed or historical documents kept for reference. Stale root-level planning 
 | [PR_SUMMARY.md](archive/PR_SUMMARY.md) | PR description for the holographic knobs feature |
 | [work_jan26.md](archive/work_jan26.md) | Work log from January 26 planning session |
 | [plan2.md](archive/plan2.md) | Formant envelope planning scratch (archived from root) |
+| [sample_slicing_plan.md](archive/sample_slicing_plan.md) | Note that custom sample slicing shipped (was `docs/plan.md`) |
 | [test_plan.md](archive/test_plan.md) | Formant filter test planning scratch (archived from root) |
 | [test_plan2.md](archive/test_plan2.md) | Formant envelope test planning scratch (archived from root) |
 | [lfo_sync_plan.md](archive/lfo_sync_plan.md) | LFO sync feature planning scratch (archived from root) |
@@ -151,4 +152,3 @@ Completed or historical documents kept for reference. Stale root-level planning 
 |------|---------|
 | [DEVELOPER_CONTEXT.md](DEVELOPER_CONTEXT.md) | Developer onboarding context and architecture overview |
 | [features-implementation.md](features-implementation.md) | Feature implementation tracking and notes |
-| [plan.md](plan.md) | High-level project planning notes |

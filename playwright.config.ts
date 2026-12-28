@@ -25,7 +25,8 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   // Two concurrent AudioContexts + hyphon_native pthread WASM abort Chromium
   // and WebKit renderers (`Target page has been closed`). One worker is slow
-  // (~45m for the full matrix) but is the only stable configuration.
+  // (about an hour for the full matrix) but is the only stable configuration;
+  // CI gets its speed from more machines (.github/workflows/playwright-e2e.yml).
   workers: 1,
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,
