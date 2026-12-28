@@ -37,6 +37,7 @@ import {
   parseGraphicsQuality,
   setGraphicsQuality,
 } from '../webgpu/graphicsQuality';
+import { configuredCanvasSummary } from '../webgpu/configureCanvas';
 import { transportSyncStore, syncStateLabel } from '../stores/transportSyncStore';
 import { getWamHost } from '../audio/wam/WamHost';
 
@@ -236,10 +237,12 @@ if (typeof window !== 'undefined' && !document.getElementById(CONTAINER_ID)) {
       if (snap.ok) {
         const desc = snap.adapter?.description || snap.adapter?.vendor || 'adapter';
         const info = snap.deviceInfo;
+        const canvasRows = [...configuredCanvasSummary()].map(([label, count]) => `
+      <div class="row hud-canvas-config"><div style="flex:1">Canvas ×${count}</div><div style="min-width:72px;text-align:right;font-size:10px">${label}</div></div>`).join('');
         return `<div class="subheader">WebGPU session</div>
       <div class="row" title="${probeTitle}"><div style="flex:1">Status</div><div class="cpu-ok" style="min-width:72px;text-align:right">device-ready</div></div>
       <div class="row"><div style="flex:1">Adapter</div><div style="min-width:72px;text-align:right;font-size:10px">${desc}</div></div>
-      <div class="row"><div style="flex:1">Power</div><div style="min-width:72px;text-align:right;font-size:10px">${snap.powerPreference ?? '—'}</div></div>
+      <div class="row"><div style="flex:1">Power</div><div style="min-width:72px;text-align:right;font-size:10px">${snap.powerPreference ?? '—'}</div></div>${canvasRows}
       <div class="row" title="${(info?.features ?? []).join(', ')}"><div style="flex:1">Device</div><div style="min-width:72px;text-align:right;font-size:10px">${info?.label ?? '—'} #${snap.generation ?? 1}</div></div>
       <div class="row"><div style="flex:1">timestamp-query</div><div style="min-width:72px;text-align:right">${info?.timestampQuery ? 'yes' : 'no'}</div></div>${healthRows}`;
       }

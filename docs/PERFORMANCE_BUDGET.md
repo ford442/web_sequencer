@@ -37,7 +37,7 @@ total would absorb.
 | `vendor-react` chunk | < 61 KB br | 56.7 KB |
 | `vendor-onnx` chunk | < 108 KB br | 100.0 KB |
 | Collab WebRTC chunk (lazy; loaded by SHARE or JOIN) | < 13.9 KB br | 13.1 KB (`openRoom`, 2026-12-25) |
-| STAGE chunk (lazy; loaded by STAGE or Export Video) | < 25.6 KB br | 24.2 KB (`StageRoot`, 2026-12-27) |
+| STAGE chunk (lazy; loaded by STAGE or Export Video) | < 25.6 KB br | 24.9 KB (`StageRoot`, 2026-12-28) |
 | Largest worklet chunk | < 31 KB br | 28.5 KB (`rubberband-processor`) |
 | `dist/assets/` total, excluding `.wasm` | < 990 KB br | 975.6 KB (2026-11-17, with session packs) |
 
@@ -150,6 +150,22 @@ test run beside it gave up to 18 underruns a minute whether STAGE was open or no
 
 The container has no sound card, so its audio device is Chrome's silent one. The laptop row is still
 owed: run the script on one and fill it in.
+
+<a id="stage-msaa"></a>
+### STAGE: what 4× MSAA costs
+
+Mean time of a 1280 × 720 frame from submit to done, one at a time, with every sample shaded
+(`__HYPHON_STAGE__.frameMs` under `?e2e=1`; median of three runs of 12 frames, 180 BPM test song):
+
+| Machine | Scene | 1 sample | 4 samples |
+|---|---|---|---|
+| 4-core cloud container, software adapter (2026-12-28) | Acid | 161 ms | 573 ms |
+| | Panel | 229 ms | 1014 ms |
+| | Words | 139 ms | 521 ms |
+| **Mid-range laptop with a GPU** | | **not measured yet** | **not measured yet** |
+
+The CPU pays for every sample, so the factor (3.6–4.4) is a worst case, and such an adapter never gets
+MSAA: STAGE turns it on for **High** only after frames averaged under 3 ms, and off above 9 ms.
 
 ### ONNX Runtime loading
 

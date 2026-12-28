@@ -19,7 +19,7 @@ API: `probeWebGPU()` / `getLastWebGpuProbe()` in [`src/engines/backends/webgpuPr
 | Errors | `webgpuProbe.ts` | `uncapturederror` on the shared device → `engineTelemetry.recordWebGpuError` (HUD *Uncaptured errors*, engine report `runtime.webgpuDevice`). |
 | Loss | `onWebGpuDeviceChange(cb)` | Listeners hear `lost`, then — unless the reason was a plain `destroy()` — the probe runs **once** more and they hear `restored` (rebuild on `probe.device`) or `unavailable` (fall back). More than 3 automatic recoveries in 60 s disables WebGPU for the session. |
 | Swap on purpose | `restartWebGpuDevice(reason)` | Destroys the device and drives the same `lost` → `restored` path (power-preference change; `window.__HYPHON_E2E__.loseWebGpuDevice()` under `?e2e=1`). |
-| Canvases | `src/webgpu/configureCanvas.ts` | `configureCanvas(canvas, { device, alphaMode, colorSpace })` — CSS box × `canvasPixelRatio()` backing store, `premultiplied` + `srgb` by default; `syncCanvasSize` resizes *and* reconfigures. |
+| Canvases | `src/webgpu/configureCanvas.ts` | `configureCanvas(canvas, { device, alphaMode, colorSpace, toneMapping })` — CSS box × `canvasPixelRatio()` backing store, `premultiplied` + `srgb` + `standard` by default; `syncCanvasSize` resizes *and* reconfigures. `toneMapping` on the result is what `getConfiguration()` confirmed, so check it after asking for `extended`. Live STAGE is the one HDR canvas ([stage.md](../stage.md#hdr-and-edge-quality)). The HUD lists the set-ups in use. |
 | Canvas lifecycle | `src/webgpu/gpuCanvasSession.ts` | `startGpuCanvasSession(canvas, { create })`: probe, configure, tear down on loss, call `create` again on the restored device. `create` is async: it compiles with `createRenderPipelineAsync`, and the consumer stays on Canvas2D until it resolves; a build whose device was lost meanwhile is disposed. Scope, curve editor and piano roll use it; knobs keep their scheduler but listen to the same events. |
 
 Every consumer that holds GPU objects subscribes: knobs, scope, curve editor,
@@ -37,7 +37,10 @@ at once.
 |---|---|---|
 | `auto` (default) | starts in the middle of 0.75–2 canvas pixels per CSS pixel, moves in steps of 0.25 with the frame rate; a step up that was too slow is not tried again. No shadow map | display ratio |
 | `high` | display ratio, at most 2; shadow map | display ratio |
-| `low` | at most 1; no shadow map, fewer stars | display ratio, at most 1.5 |
+| `low` | at most 1; no shadow map, no antialiasing, fewer stars | display ratio, at most 1.5 |
+
+The 3D Studio's WebGL context is made with the stored GPU power preference. That and antialiasing are
+fixed for the life of a context, so changing either makes a new one at once, without *Apply*.
 
 `prefers-reduced-motion` holds on every level: the 3D scene draws on demand
 (`frameloop="demand"`, as in a hidden tab), without floating, twinkling or mouse

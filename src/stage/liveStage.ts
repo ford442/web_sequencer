@@ -13,7 +13,7 @@ import { probeWebGPU } from '@/engines/backends/webgpuProbe';
 import { transportPlayhead } from '@/sequencer/transportPlayhead';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { swingPercentToClock } from '@/utils/musicTheory';
-import type { ConfiguredCanvas } from '@/webgpu/configureCanvas';
+import { reconfigureCanvas, type ConfiguredCanvas } from '@/webgpu/configureCanvas';
 import { gpuDspActive } from '@/webgpu/gpuDspGate';
 import { startGpuCanvasSession } from '@/webgpu/gpuCanvasSession';
 import { getGraphicsQuality, subscribeGraphicsQuality } from '@/webgpu/graphicsQuality';
@@ -23,6 +23,7 @@ import { glyphSetFor } from './gpu/glyphAtlas';
 import { createStageRenderer, type StageRenderer } from './gpu/stageRenderer';
 import { stageTime } from './liveClock';
 import type { StageRenderOptions } from './gpu/stageRenderer';
+import { FAST_GPU_MS, SLOW_GPU_MS, judgeMsaa, stageCanvasConfig, wantsHdr, type MsaaState, type StageOutput } from './stageOutput';
 import { lastAt, type StageTimeline } from './timeline';
 
 /** Before the first beat: the scene stands ready, and nothing has been hit. */
@@ -30,9 +31,6 @@ const IDLE_TIME = -1;
 /** After a frame of c ms, the main thread gets this many times c for the rest of the app. */
 const REST_FACTOR = 4;
 const LOW_QUALITY_FRAME_MS = 1000 / 31;
-/** GPU time per frame above which `auto` gets coarser, and below which it may get sharper. */
-const SLOW_GPU_MS = 9;
-const FAST_GPU_MS = 3;
 const FRAMES_PER_VERDICT = 45;
 /** A slow GPU is judged sooner: after this much drawing, whatever the count. */
 const MS_PER_VERDICT = 600;
@@ -74,6 +72,16 @@ export interface LiveStage {
   stop(): void;
 }
 
+interface LiveGpu {
+  device: GPUDevice;
+  surface: ConfiguredCanvas;
+  /** The canvas format outside HDR, which the renderer was made for. */
+  format: GPUTextureFormat;
+  renderer: StageRenderer;
+  /** Parts of the output asked for so far. A refused one is not asked for again on this device. */
+  parts: Partial<Record<keyof StageOutput, 'compiling' | 'ready' | 'refused'>>;
+}
+
 export function startLiveStage(o: LiveStageOptions): LiveStage {
   let raf = 0;
   let stopped = false;
@@ -82,7 +90,7 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
   let restUntil = 0;
   let dspSince: number | null = null;
   let status: StageStatus['kind'] | null = null;
-  let gpu: { device: GPUDevice; surface: ConfiguredCanvas; renderer: StageRenderer } | null = null;
+  let gpu: LiveGpu | null = null;
   let gpuGap: string | null = null;
   let hopeless = 0;
   let endSession: (() => void) | null = null;
@@ -91,8 +99,11 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
   let flatCost = 0;
   let chars = '';
   let dpr: AdaptiveDpr;
+  let msaa: MsaaState = 'untried';
   const verdict = { frames: 0, ms: 0 };
   const mayFlash = createFlashGuard();
+  /** Of the window STAGE is in: it changes when that is dragged to another screen. */
+  const hdrDisplay = o.view.matchMedia?.('(dynamic-range: high)');
 
   const profile = (): ReturnType<typeof studioProfile> => studioProfile(getGraphicsQuality(), o.view.devicePixelRatio || 1);
   dpr = startDpr(profile());
@@ -126,7 +137,7 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
         const renderer = await createStageRenderer(device, surface.format, glyphs);
         return {
           start() {
-            gpu = { device, surface, renderer };
+            gpu = { device, surface, format: surface.format, renderer, parts: {} };
             gpuGap = null;
             inFlight = false;
             refresh();
@@ -165,6 +176,45 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
     return true;
   };
 
+  /** Whether this part of the output can be used. The first question has it compiled; until then STAGE goes without. */
+  const ready = ({ renderer, parts }: LiveGpu, part: keyof StageOutput): boolean => {
+    if (parts[part] === undefined) {
+      parts[part] = 'compiling';
+      renderer.prepare(part).then(() => {
+        parts[part] = 'ready';
+        refresh();
+      }, () => {
+        parts[part] = 'refused';
+      });
+    }
+    return parts[part] === 'ready';
+  };
+
+  /** Give the canvas HDR, or SDR back. It is empty after a change, and drawn in the same task. */
+  const setHdr = (g: LiveGpu, wanted: boolean): boolean => {
+    const { surface, format, parts } = g;
+    const hdr = wanted && ready(g, 'hdr');
+    if (hdr === (surface.toneMapping === 'extended')) return hdr;
+    if (hdr) {
+      try {
+        reconfigureCanvas(surface, stageCanvasConfig(true, format));
+      } catch {
+        /* no such canvas here: toneMapping has stayed `standard` */
+      }
+      if (surface.toneMapping === 'extended') return true;
+      parts.hdr = 'refused';
+    }
+    reconfigureCanvas(surface, stageCanvasConfig(false, format));
+    return false;
+  };
+
+  /** Another size or quality costs something else: judge from the start. */
+  const judgeAgain = (): void => {
+    msaa = 'untried';
+    verdict.frames = 0;
+    verdict.ms = 0;
+  };
+
   /** Song time being heard now, or null while stopped. */
   const now = (tl: StageTimeline, ms: number): number | null => {
     const { step, run, stepSeconds } = transportPlayhead.get();
@@ -177,8 +227,7 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
   const adapt = (ms: number): void => {
     const quality = getGraphicsQuality();
     if (ms > SHARE_ABOVE_MS) restUntil = Math.max(restUntil, performance.now() + ms);
-    if (quality === 'high') return;
-    const coarsest = quality === 'low' || dpr.dpr <= profile().minDpr;
+    const coarsest = quality === 'low' || (quality === 'auto' && dpr.dpr <= profile().minDpr);
     hopeless = coarsest && ms > HOPELESS_GPU_MS ? hopeless + 1 : 0;
     if (hopeless >= HOPELESS_FRAMES) return giveGpuUp();
     if (quality === 'low') return;
@@ -188,6 +237,8 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
     const mean = verdict.ms / verdict.frames;
     verdict.frames = 0;
     verdict.ms = 0;
+    msaa = judgeMsaa(msaa, quality, mean);
+    if (quality === 'high') return;
     if (mean > SLOW_GPU_MS) dpr = lowerDpr(dpr, profile());
     else if (mean < FAST_GPU_MS) dpr = raiseDpr(dpr);
   };
@@ -228,12 +279,18 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
       }
     } else if (gpu) {
       setStatus({ kind: 'gpu' });
-      const { device, surface, renderer } = gpu;
+      const live = gpu;
+      const { device, surface, renderer } = live;
       const { minDpr, maxDpr } = profile();
       if (fit(o.gpuCanvas, Math.min(maxDpr, Math.max(minDpr, dpr.dpr)))) {
-        surface.context.configure({ device, format: surface.format, alphaMode: 'opaque' });
+        reconfigureCanvas(surface);
+        judgeAgain();
       }
-      renderer.render(tl, time ?? IDLE_TIME, surface.context.getCurrentTexture(), { ...look, live: true });
+      const output: StageOutput = {
+        hdr: setHdr(live, wantsHdr(hdrDisplay?.matches ?? false, getGraphicsQuality(), look.calm)),
+        msaa: msaa === 'on' && ready(live, 'msaa'),
+      };
+      renderer.render(tl, time ?? IDLE_TIME, surface.context.getCurrentTexture(), { ...look, live: true }, output);
       inFlight = true;
       const sent = performance.now();
       const done = (): void => {
@@ -257,6 +314,7 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
     subscribeGraphicsQuality(() => {
       dpr = startDpr(profile());
       hopeless = 0;
+      judgeAgain();
       if (gpuGap === TOO_SLOW) {
         // Another choice, another chance.
         gpuGap = null;
@@ -267,6 +325,7 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
     }),
   ];
   o.view.addEventListener('resize', refresh);
+  hdrDisplay?.addEventListener('change', refresh);
   timelineChanged();
 
   return {
@@ -275,6 +334,7 @@ export function startLiveStage(o: LiveStageOptions): LiveStage {
       stopped = true;
       o.view.cancelAnimationFrame(raf);
       o.view.removeEventListener('resize', refresh);
+      hdrDisplay?.removeEventListener('change', refresh);
       for (const off of unsubscribe) off();
       endSession?.();
     },

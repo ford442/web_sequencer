@@ -15,6 +15,9 @@
  *   over the panel behind it. A canvas that always clears opaque says so.
  * - **Colour space.** `srgb` unless asked otherwise, so a GPU canvas matches
  *   the CSS/Canvas2D colours around it.
+ * - **Tone mapping.** `standard` (clipped at SDR white) unless asked otherwise.
+ *   `extended` lets a float canvas go brighter on an HDR display; `toneMapping`
+ *   on the result says what the browser really gave.
  */
 
 import { canvasPixelRatio } from './devicePixelRatio';
@@ -49,6 +52,7 @@ export interface CanvasConfig {
     alphaMode?: GPUCanvasAlphaMode;
     colorSpace?: PredefinedColorSpace;
     format?: GPUTextureFormat;
+    toneMapping?: GPUCanvasToneMappingMode;
     /** An already-acquired context (callers that keep one per slot). */
     context?: GPUCanvasContext | null;
 }
@@ -60,18 +64,33 @@ export interface ConfiguredCanvas {
     format: GPUTextureFormat;
     alphaMode: GPUCanvasAlphaMode;
     colorSpace: PredefinedColorSpace;
+    /** What is in effect: `standard` also when `extended` was asked for and the browser has none. */
+    toneMapping: GPUCanvasToneMappingMode;
     /** Backing-store size the swapchain was last configured at. */
     width: number;
     height: number;
 }
 
+/** Every canvas configured now, for the Engine HUD. */
+const configured = new Set<ConfiguredCanvas>();
+
 function applyConfiguration(target: ConfiguredCanvas): void {
-    target.context.configure({
-        device: target.device,
-        format: target.format,
-        alphaMode: target.alphaMode,
-        colorSpace: target.colorSpace,
-    });
+    const { context, device, format, alphaMode, colorSpace, toneMapping } = target;
+    const plain: GPUCanvasConfiguration = { device, format, alphaMode, colorSpace };
+    // Without the member the mode is `standard`, in every implementation.
+    target.toneMapping = 'standard';
+    if (toneMapping === 'standard') {
+        context.configure(plain);
+        return;
+    }
+    try {
+        context.configure({ ...plain, toneMapping: { mode: toneMapping } });
+    } catch {
+        context.configure(plain);
+        return;
+    }
+    // An implementation without tone mapping ignores the member, and leaves it out here.
+    target.toneMapping = context.getConfiguration?.()?.toneMapping?.mode ?? 'standard';
 }
 
 /**
@@ -92,11 +111,37 @@ export function configureCanvas(canvas: HTMLCanvasElement, config: CanvasConfig)
         format: config.format ?? preferredCanvasFormat(),
         alphaMode: config.alphaMode ?? 'premultiplied',
         colorSpace: config.colorSpace ?? 'srgb',
+        toneMapping: config.toneMapping ?? 'standard',
         width: w,
         height: h,
     };
     applyConfiguration(target);
+    configured.add(target);
     return target;
+}
+
+/**
+ * Configure again at the size the canvas has now, with `change` applied. The
+ * canvas is empty until something is drawn: draw in the same task.
+ */
+export function reconfigureCanvas(
+    target: ConfiguredCanvas,
+    change: Pick<CanvasConfig, 'format' | 'colorSpace' | 'toneMapping'> = {},
+): void {
+    Object.assign(target, change);
+    target.width = target.canvas.width;
+    target.height = target.canvas.height;
+    applyConfiguration(target);
+}
+
+/** The different set-ups in use now, as `format · colour space · tone mapping`, with how many canvases have each. */
+export function configuredCanvasSummary(): Map<string, number> {
+    const summary = new Map<string, number>();
+    for (const { format, colorSpace, toneMapping } of configured) {
+        const label = `${format} · ${colorSpace} · ${toneMapping}`;
+        summary.set(label, (summary.get(label) ?? 0) + 1);
+    }
+    return summary;
 }
 
 /**
@@ -119,6 +164,7 @@ export function syncCanvasSize(target: ConfiguredCanvas): boolean {
 /** Detach from the device (call when the device is lost or the canvas unmounts). */
 export function unconfigureCanvas(target: ConfiguredCanvas | null | undefined): void {
     if (!target) return;
+    configured.delete(target);
     try {
         target.context.unconfigure?.();
     } catch {

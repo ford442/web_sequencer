@@ -13,7 +13,8 @@ import { drawScene, type StageSceneId } from '../scenes';
 import { INSTANCE_FLOATS, createSceneFrame, type DrawList, type GlyphSet, type SceneFrame, type SceneView } from '../scenes/draw';
 import { rasterizeGlyphs } from './glyphAtlas';
 import { GpuResourceScope } from './resourceScope';
-import { BLOOM_WGSL, FINISH_WGSL, SHAPE_WGSL, TRAIL_WGSL } from './shaders';
+import { SDR_OUTPUT, type StageOutput } from '../stageOutput';
+import { BLOOM_WGSL, FINISH_WGSL, TRAIL_WGSL, shapeWgsl } from './shaders';
 
 const HDR: GPUTextureFormat = 'rgba16float';
 const TRAIL_RATE = 30;
@@ -37,6 +38,8 @@ interface Targets {
   width: number;
   height: number;
   picture: GPUTexture;
+  /** What the shapes are drawn into with MSAA, and resolved from; made when first needed. */
+  samples: GPUTexture | null;
   /** `[copy][ping-pong]`. */
   trails: GPUTexture[][];
   bloom: GPUTexture[];
@@ -56,7 +59,10 @@ interface ShapeSource {
 
 export interface StageRenderer {
   readonly glyphs: GlyphSet;
-  render(tl: StageTimeline, time: number, target: GPUTexture, options: StageRenderOptions): void;
+  /** Compile what one part of {@link StageOutput} needs. Ask for it in `render` only after this. */
+  prepare(part: keyof StageOutput): Promise<void>;
+  /** `target` has the format the renderer was made for, or `rgba16float` for an HDR `output`. */
+  render(tl: StageTimeline, time: number, target: GPUTexture, options: StageRenderOptions, output?: StageOutput): void;
   dispose(): void;
 }
 
@@ -71,7 +77,6 @@ export async function createStageRenderer(device: GPUDevice, format: GPUTextureF
 }
 
 async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphSet, scope: GpuResourceScope): Promise<StageRenderer> {
-  const shapeModule = device.createShaderModule({ code: SHAPE_WGSL });
   const shapeLayout = device.createBindGroupLayout({
     entries: [
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} },
@@ -79,10 +84,10 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
     ],
   });
-  const shapePipeline = (color: GPUBlendComponent, alpha: GPUBlendComponent): Promise<GPURenderPipeline> => device.createRenderPipelineAsync({
+  const shapePipeline = (module: GPUShaderModule, count: number, color: GPUBlendComponent, alpha: GPUBlendComponent): Promise<GPURenderPipeline> => device.createRenderPipelineAsync({
     layout: device.createPipelineLayout({ bindGroupLayouts: [shapeLayout] }),
     vertex: {
-      module: shapeModule,
+      module,
       entryPoint: 'shape',
       buffers: [{
         arrayStride: INSTANCE_FLOATS * 4,
@@ -90,8 +95,9 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
         attributes: [0, 1, 2, 3].map((i) => ({ shaderLocation: i, offset: i * 16, format: 'float32x4' as const })),
       }],
     },
-    fragment: { module: shapeModule, entryPoint: 'paint', targets: [{ format: HDR, blend: { color, alpha } }] },
+    fragment: { module, entryPoint: 'paint', targets: [{ format: HDR, blend: { color, alpha } }] },
     primitive: { topology: 'triangle-strip' },
+    multisample: { count },
   });
   const screenPipeline = (code: string, entryPoint: string, target: GPUTextureFormat, blend?: GPUBlendState): Promise<GPURenderPipeline> => {
     const module = device.createShaderModule({ code });
@@ -101,16 +107,39 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
   };
   const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
   const plus: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one' };
-  const [paint, light, fade, bright, down, up, finish] = await Promise.all([
-    shapePipeline(over, over),
-    // dst × (1 + src): a lamp on what is already there.
-    shapePipeline({ srcFactor: 'dst', dstFactor: 'one' }, { srcFactor: 'zero', dstFactor: 'one' }),
+  /** `[painted, lit]`, as {@link DrawList.runs} alternates. */
+  const shapePipelines = (count: number): Promise<GPURenderPipeline[]> => {
+    const module = device.createShaderModule({ code: shapeWgsl(count > 1) });
+    return Promise.all([
+      shapePipeline(module, count, over, over),
+      // dst × (1 + src): a lamp on what is already there.
+      shapePipeline(module, count, { srcFactor: 'dst', dstFactor: 'one' }, { srcFactor: 'zero', dstFactor: 'one' }),
+    ]);
+  };
+  // Named, not `auto`: both finish pipelines read the same bind groups.
+  const finishLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: {} },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+      ...[2, 3, 4, 5].map((binding) => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: {} })),
+    ],
+  });
+  const finishModule = device.createShaderModule({ code: FINISH_WGSL });
+  const finishPipeline = (hdr: boolean): Promise<GPURenderPipeline> => device.createRenderPipelineAsync({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [finishLayout] }),
+    vertex: { module: finishModule, entryPoint: 'screen' },
+    fragment: { module: finishModule, entryPoint: 'finish', constants: { hdr: Number(hdr) }, targets: [{ format: hdr ? HDR : format }] },
+  });
+  const [shapes, fade, bright, down, up, finish] = await Promise.all([
+    shapePipelines(1),
     screenPipeline(TRAIL_WGSL, 'fade', HDR),
     screenPipeline(BLOOM_WGSL, 'bright', HDR),
     screenPipeline(BLOOM_WGSL, 'down', HDR),
     screenPipeline(BLOOM_WGSL, 'up', HDR, { color: plus, alpha: plus }),
-    screenPipeline(FINISH_WGSL, 'finish', format),
+    finishPipeline(false),
   ]);
+  let shapesMsaa: GPURenderPipeline[] | null = null;
+  let finishHdr: GPURenderPipeline | null = null;
 
   const linear = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   const sheet = rasterizeGlyphs(glyphs);
@@ -141,7 +170,7 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
 
   const releaseTargets = (): void => {
     if (!targets) return;
-    for (const t of [targets.picture, ...targets.trails.flat(), ...targets.bloom]) scope.release(t);
+    for (const t of [targets.picture, targets.samples, ...targets.trails.flat(), ...targets.bloom]) scope.release(t);
     targets = null;
     trail = null;
   };
@@ -159,7 +188,7 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
       layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: linear }],
     });
     targets = {
-      width, height, picture, trails, bloom,
+      width, height, picture, samples: null, trails, bloom,
       down: bloom.map((_, i) => read(i === 0 ? bright : down, i === 0 ? picture : bloom[i - 1])),
       up: bloom.map((texture) => read(up, texture)),
       fade: trails.map((pair) => pair.map((texture) => device.createBindGroup({
@@ -167,7 +196,7 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
         entries: [{ binding: 0, resource: { buffer: fadeUniform } }, { binding: 1, resource: texture.createView() }, { binding: 2, resource: linear }],
       }))),
       finish: [0, 1].map((side) => device.createBindGroup({
-        layout: finish.getBindGroupLayout(0),
+        layout: finishLayout,
         entries: [
           { binding: 0, resource: { buffer: finishUniform } }, { binding: 1, resource: linear },
           ...[picture, bloom[0], trails[0][side], trails[1][side]].map((texture, i) => ({ binding: i + 2, resource: texture.createView() })),
@@ -187,13 +216,13 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
     if (bytes > 0) device.queue.writeBuffer(source.instances, 0, list.data, 0, list.count * INSTANCE_FLOATS);
   };
 
-  const drawShapes = (pass: GPURenderPassEncoder, source: ShapeSource, list: DrawList): void => {
+  const drawShapes = (pass: GPURenderPassEncoder, source: ShapeSource, list: DrawList, pipelines = shapes): void => {
     pass.setBindGroup(0, source.bind);
     pass.setVertexBuffer(0, source.instances);
     let first = 0;
     list.runs.forEach((count, i) => {
       if (count > 0) {
-        pass.setPipeline(i % 2 === 0 ? paint : light);
+        pass.setPipeline(pipelines[i % 2]);
         pass.draw(4, count, 0, first);
       }
       first += count;
@@ -203,6 +232,14 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
   const into = (encoder: GPUCommandEncoder, texture: GPUTexture, clear: readonly number[] | null): GPURenderPassEncoder => encoder.beginRenderPass({
     colorAttachments: [{ view: texture.createView(), loadOp: clear ? 'clear' : 'load', clearValue: clear ? [clear[0], clear[1], clear[2], 1] : undefined, storeOp: 'store' }],
   });
+
+  /** The four samples of a pixel are averaged into `picture`, and not kept. */
+  const intoSamples = (encoder: GPUCommandEncoder, t: Targets, [r, g, b]: readonly number[]): GPURenderPassEncoder => {
+    t.samples ??= scope.texture(t.width, t.height, HDR, GPUTextureUsage.RENDER_ATTACHMENT, 4);
+    return encoder.beginRenderPass({
+      colorAttachments: [{ view: t.samples.createView(), resolveTarget: t.picture.createView(), loadOp: 'clear', clearValue: [r, g, b, 1], storeOp: 'discard' }],
+    });
+  };
 
   const screenPass = (encoder: GPUCommandEncoder, texture: GPUTexture, pipeline: GPURenderPipeline, bind: GPUBindGroup, load = false): void => {
     const pass = into(encoder, texture, load ? null : [0, 0, 0]);
@@ -262,8 +299,19 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
 
   return {
     glyphs,
-    render(tl, time, target, options) {
+    async prepare(part) {
+      if (part === 'msaa') shapesMsaa ??= await shapePipelines(4);
+      else finishHdr ??= await finishPipeline(true);
+    },
+    render(tl, time, target, options, output = SDR_OUTPUT) {
+      const finishTo = output.hdr ? finishHdr : finish;
+      const paintWith = output.msaa ? shapesMsaa : shapes;
+      if (!finishTo || !paintWith) throw new Error('STAGE output used before it was prepared');
       const t = targetsFor(target.width, target.height);
+      if (!output.msaa && t.samples) {
+        scope.release(t.samples);
+        t.samples = null;
+      }
       const aspect = target.width / target.height;
       const view: SceneView = { aspect, calm: options.calm, flashes: options.flashes, glyphs };
       const side = advanceTrail(t, tl, time, view, options);
@@ -279,12 +327,12 @@ async function build(device: GPUDevice, format: GPUTextureFormat, glyphs: GlyphS
       ]));
 
       const encoder = device.createCommandEncoder();
-      const pass = into(encoder, t.picture, now.background);
-      drawShapes(pass, pictureShapes, now.base);
+      const pass = output.msaa ? intoSamples(encoder, t, now.background) : into(encoder, t.picture, now.background);
+      drawShapes(pass, pictureShapes, now.base, paintWith);
       pass.end();
       t.bloom.forEach((level, i) => screenPass(encoder, level, i === 0 ? bright : down, t.down[i]));
       for (let i = t.bloom.length - 1; i > 0; i--) screenPass(encoder, t.bloom[i - 1], up, t.up[i], true);
-      screenPass(encoder, target, finish, t.finish[side]);
+      screenPass(encoder, target, finishTo, t.finish[side]);
       device.queue.submit([encoder.finish()]);
     },
     dispose() {

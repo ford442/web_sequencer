@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### STAGE in HDR, smoother thin lines, and a 3D Studio that keeps to the GPU choice
+- **HDR.** On an HDR display accents and flares in STAGE are brighter than the page's white, up to four times. It follows the window to another screen. CALM, graphics quality Low, the video export and the simple scene stay SDR, and look as before.
+- **Flashes** add no HDR brightness, and the limit of three a second is tested on HDR frames too.
+- **Graphics quality High** draws STAGE with 4× MSAA while the GPU has time to spare.
+- **3D Studio** uses the GPU power preference from the Engine HUD, and no antialiasing on Low.
+- **Engine HUD** shows format, colour space and tone mapping of the WebGPU canvases.
+- `docs/stage.md#hdr-and-edge-quality`.
+
 ### Recording onto the timeline (#1812)
 - **Metronome.** CLICK in the transport: a click on the beat of the song's meter, straight when the song swings, with its own level. While recording (default), always or never. It is never in an export, a stem or a take.
 - **Count-in** of 1 (default), 2 or 4 bars before PLAY with REC on. In a room everybody comes in after it.

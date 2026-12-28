@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canvasBufferSize, configureCanvas, syncCanvasSize, unconfigureCanvas } from '../configureCanvas';
+import { canvasBufferSize, configureCanvas, configuredCanvasSummary, reconfigureCanvas, syncCanvasSize, unconfigureCanvas } from '../configureCanvas';
 
 function canvasWithBox(cssW: number, cssH: number) {
     const canvas = document.createElement('canvas');
@@ -54,6 +54,43 @@ describe('configureCanvas', () => {
         const b = canvasWithBox(10, 10);
         configureCanvas(b.canvas, { device, context: b.context, format: 'bgra8unorm', alphaMode: 'opaque', colorSpace: 'display-p3' });
         expect(b.context.configure).toHaveBeenCalledWith(expect.objectContaining({ alphaMode: 'opaque', colorSpace: 'display-p3' }));
+    });
+
+    describe('tone mapping', () => {
+        const HDR = { format: 'rgba16float', colorSpace: 'display-p3', toneMapping: 'extended' } as const;
+        /** A context that remembers its configuration, as far as the implementation knows it. */
+        function remembering(configure: (c: GPUCanvasConfiguration) => object) {
+            const made = canvasWithBox(10, 10);
+            let now: object | null = null;
+            made.context.configure.mockImplementation((c: GPUCanvasConfiguration) => { now = configure(c); });
+            return { ...made, configure: made.context.configure, context: Object.assign(made.context, { getConfiguration: () => now }) as unknown as GPUCanvasContext };
+        }
+
+        it('says extended when the browser confirms it, and can go back', () => {
+            const { canvas, context, configure } = remembering((c) => ({ toneMapping: { mode: 'standard' }, ...c }));
+            const target = configureCanvas(canvas, { device, context, ...HDR })!;
+            expect(target).toMatchObject(HDR);
+            expect(configuredCanvasSummary().get('rgba16float · display-p3 · extended')).toBe(1);
+            reconfigureCanvas(target, { format: 'bgra8unorm', colorSpace: 'srgb', toneMapping: 'standard' });
+            expect(configure).toHaveBeenLastCalledWith({ device, format: 'bgra8unorm', alphaMode: 'premultiplied', colorSpace: 'srgb' });
+            expect(target.toneMapping).toBe('standard');
+            unconfigureCanvas(target);
+            expect(configuredCanvasSummary().has('rgba16float · display-p3 · extended')).toBe(false);
+        });
+
+        it('says standard when the member is ignored, rejected or cannot be confirmed', () => {
+            const ignores = remembering(({ format }) => ({ format }));
+            const rejects = remembering((c) => {
+                if (c.toneMapping) throw new TypeError('unknown member');
+                return c;
+            });
+            const silent = canvasWithBox(10, 10);
+            for (const { canvas, context } of [ignores, rejects, silent]) {
+                const target = configureCanvas(canvas, { device, context, ...HDR })!;
+                expect(target.toneMapping).toBe('standard');
+                unconfigureCanvas(target);
+            }
+        });
     });
 
     it('returns null when the canvas has no webgpu context', () => {

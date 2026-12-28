@@ -3,6 +3,7 @@
  * resolution a machine can hold. Pure, so both are tested without a GPU.
  */
 import type { GraphicsQuality } from '../../webgpu/graphicsQuality';
+import type { GpuPowerPreference } from '../../webgpu/powerPreference';
 
 export interface StudioProfile {
     /** Render resolution, in canvas pixels per CSS pixel. `auto` moves between the two. */
@@ -10,6 +11,8 @@ export interface StudioProfile {
     maxDpr: number;
     /** Real shadows from the key light; the soft ones under the panels are always there. */
     shadows: boolean;
+    /** Fixed when the WebGL context is made: a change makes a new one. */
+    antialias: boolean;
     /** Texture size of the soft shadows, which are drawn once and kept. */
     contactShadowSize: number;
     stars: number;
@@ -24,14 +27,24 @@ export function studioProfile(quality: GraphicsQuality, deviceRatio: number): St
     const full = Math.min(deviceRatio, MAX_DPR);
     switch (quality) {
         case 'high':
-            return { minDpr: full, maxDpr: full, shadows: true, contactShadowSize: 512, stars: 5000 };
+            return { minDpr: full, maxDpr: full, shadows: true, antialias: true, contactShadowSize: 512, stars: 5000 };
         case 'low': {
             const dpr = Math.min(deviceRatio, 1);
-            return { minDpr: dpr, maxDpr: dpr, shadows: false, contactShadowSize: 256, stars: 1500 };
+            return { minDpr: dpr, maxDpr: dpr, shadows: false, antialias: false, contactShadowSize: 256, stars: 1500 };
         }
         case 'auto':
-            return { minDpr: Math.min(MIN_AUTO_DPR, full), maxDpr: full, shadows: false, contactShadowSize: 512, stars: 3000 };
+            return { minDpr: Math.min(MIN_AUTO_DPR, full), maxDpr: full, shadows: false, antialias: true, contactShadowSize: 512, stars: 3000 };
     }
+}
+
+/** What the WebGL context is made with. */
+export interface StudioContext {
+    powerPreference: GpuPowerPreference;
+    antialias: boolean;
+}
+
+export function studioContext({ antialias }: StudioProfile, powerPreference: GpuPowerPreference): StudioContext {
+    return { powerPreference, antialias };
 }
 
 /** Where `auto` stands. `ceiling` is the highest resolution not yet found too slow. */

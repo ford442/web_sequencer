@@ -8,6 +8,14 @@ export const FLASHES_PER_SECOND = 3;
 /** A little over a third of a second, so any one-second window holds three at most. */
 const MIN_GAP_SECONDS = 1 / FLASHES_PER_SECOND + 0.01;
 
+/**
+ * The brightest STAGE may get on an HDR display, as a multiple of SDR white.
+ * The finish shader holds to it whatever a scene adds up to. A scene-wide flash
+ * gets none of the range above SDR white: it changes the light exactly as much
+ * as it does on an SDR screen (`FINISH_WGSL`).
+ */
+export const HDR_PEAK = 4;
+
 export interface StageFlash {
   t: number;
   /** 0–1. */

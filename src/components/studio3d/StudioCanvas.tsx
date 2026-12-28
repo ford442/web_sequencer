@@ -9,9 +9,11 @@
 import { createRoot, extend, type ReconcilerRoot } from '@react-three/fiber';
 import { Component, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
+    ACESFilmicToneMapping, SRGBColorSpace,
     AmbientLight, BufferAttribute, BufferGeometry, CircleGeometry, Color, Fog, Group, Mesh, MeshBasicMaterial,
     MeshStandardMaterial, OrthographicCamera, PlaneGeometry, PointLight, Points, ShaderMaterial, SpotLight,
 } from 'three';
+import type { StudioContext } from './studioProfile';
 
 // Every lower-case tag in the scene and in the drei parts it uses (Html, Float, Stars, ContactShadows).
 extend({
@@ -20,6 +22,9 @@ extend({
 });
 
 const CAMERA = { position: [0, 5, 18] as [number, number, number], fov: 50 };
+
+/** The studio is an SDR sRGB picture like the page around it, whatever the libraries' defaults become. */
+const COLOR = { toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace };
 
 /** Errors in the scene's root stop there; this hands them to the DOM tree. */
 class SceneErrorForwarder extends Component<{ onError: (error: Error) => void; children: ReactNode }, { failed: boolean }> {
@@ -45,9 +50,11 @@ export interface StudioCanvasProps {
     /** `demand`: draw only when something asks for a frame. */
     frameloop: 'always' | 'demand';
     shadows: boolean;
+    /** Read once, when the context is made: give the component another `key` to change it. */
+    context: StudioContext;
 }
 
-export function StudioCanvas({ children, dpr, frameloop, shadows }: StudioCanvasProps) {
+export function StudioCanvas({ children, dpr, frameloop, shadows, context: { powerPreference, antialias } }: StudioCanvasProps) {
     const hostRef = useRef<HTMLDivElement>(null);
     const rootRef = useRef<ReconcilerRoot<HTMLCanvasElement> | null>(null);
     /** Null until the first layout, which is when the scene starts. */
@@ -79,6 +86,7 @@ export function StudioCanvas({ children, dpr, frameloop, shadows }: StudioCanvas
         if (!root || !size || size.width === 0 || size.height === 0) return;
         let stale = false;
         void root.configure({
+            gl: { powerPreference, antialias, ...COLOR },
             camera: CAMERA,
             size: { ...size, top: 0, left: 0 },
             dpr,
@@ -92,7 +100,7 @@ export function StudioCanvas({ children, dpr, frameloop, shadows }: StudioCanvas
         return () => {
             stale = true;
         };
-    }, [children, dpr, frameloop, shadows, size]);
+    }, [children, dpr, frameloop, shadows, powerPreference, antialias, size]);
 
     if (error) throw error;
 
