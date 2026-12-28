@@ -141,9 +141,26 @@ export interface RestStep {
   slide?: boolean;
 }
 
+/**
+ * The parameter locks of one knob on one part (docs/automation.md, "Parameter
+ * locks"): `values[step]` is the knob position (0–1) that step plays with,
+ * `null` where the knob is not locked.
+ */
+export interface LockLane {
+  values: (number | null)[];
+  /** Unlocked steps between two locks glide from one to the other. Absent: stepped. */
+  smooth?: boolean;
+}
+
 export interface PartSequence {
   steps: (Note | null)[];
   automation?: { [param: string]: (number | null)[] };
+  /**
+   * Parameter locks, by knob id of the instrument this part plays. The target
+   * of a lock is that instrument, so locks go wherever the sequence goes:
+   * slots, clips, copies. Absent on every part that has none.
+   */
+  locks?: { [param: string]: LockLane };
   /**
    * Rest steps of an RBS-imported 303 part, parallel to `steps`. A rest plays
    * only where its step is `null`; editing a step drops its entry. Absent on

@@ -14,6 +14,7 @@ import {
   resolveTrakEventKind,
   type TrakEventKind,
 } from './trakControllers';
+import { withLockEvents, type LockedTb303 } from './lockEvents';
 import { MAX_TRACK_PATTERN_SLOTS } from '../../constants';
 import type { TrackKey } from '../../constants/appDefaults';
 
@@ -148,6 +149,8 @@ export interface TrakExportLayout {
   tb303BSource?: TrackKey;
   /** Pattern slots the song fills; the next one is empty and plays silence. */
   slotsInUse?: number;
+  /** The TB-303s whose parameter locks become knob moves, and whether 32-step patterns are halved. */
+  locks?: { devices: readonly LockedTb303[]; halve: boolean };
 }
 
 function synthesizeArrangementEvents(song: HyphonSong, layout: TrakExportLayout): RbsTrakEvent[] {
@@ -230,7 +233,7 @@ function isTuneEvent(ev: RbsTrakEvent): boolean {
 /**
  * Build per-track TRAK event lists for IFF TRKL export.
  * Prefers preserved trakEvents (accurate round-trip); falls back to songStructure
- * plus trakParamEvents / automation lanes for knob moves.
+ * plus trakParamEvents / automation lanes for knob moves. Parameter locks go on top.
  */
 export function buildSongModeTrakTracks(
   song: HyphonSong,
@@ -240,11 +243,8 @@ export function buildSongModeTrakTracks(
   if (!arrangement) return emptyTrakTracks();
 
   const preserved = arrangement.trakEvents ?? [];
-  if (preserved.length > 0) {
-    return groupEventsByTrack(preserved.filter((ev) => !isTuneEvent(ev)));
-  }
-
-  return groupEventsByTrack(synthesizeArrangementEvents(song, layout).filter((ev) => !isTuneEvent(ev)));
+  const events = (preserved.length > 0 ? preserved : synthesizeArrangementEvents(song, layout)).filter((ev) => !isTuneEvent(ev));
+  return groupEventsByTrack(layout.locks ? withLockEvents(events, layout.locks.devices, layout.locks.halve) : events);
 }
 
 /** Count non-null pattern slots used across track storage banks. */

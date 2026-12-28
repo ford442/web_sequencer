@@ -4,6 +4,8 @@ import { useStepHandler } from '../useStepHandler';
 import type { Note, Pattern, PartSequence } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
 import type { PlayRest303Fn } from '../audioEngine/audioPlayback/types';
+import { setLocks } from '../../sequencer/paramLocks/locks';
+import { automationStore } from '../../stores/automationStore';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { resolveSongMeter } from '../../utils/songMeter';
 import { createArrangement, songStructureToArrangement } from '@/arrangement/model';
@@ -273,5 +275,65 @@ describe('useStepHandler imported rest steps (divergence 2)', () => {
     const { result } = renderHook(() => useStepHandler(makeOptions(engine, restPattern())));
     expect(() => result.current.onStep(1, 1)).not.toThrow();
     expect(engine.playSynth).not.toHaveBeenCalled();
+  });
+});
+
+describe('useStepHandler parameter locks', () => {
+  const NOTE: Note = { note: 'C3', velocity: 1, length: 1 };
+
+  function lockedPattern(): Pattern {
+    const pattern = patternArmedOnStepZero();
+    const everyStep = (): PartSequence => ({ steps: Array.from({ length: NUM_STEPS }, () => ({ ...NOTE })) });
+    pattern.partA = setLocks('partA', everyStep(), 'filterCutoff', [[0, 0.9], [4, 0.1], [8, 0.65]]);
+    pattern.kick = setLocks('kick', everyStep(), 'volume', [[1, 0.25]]);
+    pattern.sampler[0] = setLocks('sampler', everyStep(), 'volume', [[2, 0.5]]);
+    return pattern;
+  }
+
+  function play(steps: number[], change: (options: Parameters<typeof useStepHandler>[0]) => void = () => {}) {
+    const engine = makeEngine();
+    const options = makeOptions(engine, lockedPattern());
+    options.synthARef.current = { waveform: '303-saw', filterCutoff: 1600, filterResonance: 10 } as never;
+    options.kickRef.current = { volume: 1 } as never;
+    options.samplerRef.current = Array.from({ length: 8 }, () => ({ volume: 1 })) as never;
+    const scheduleStep = vi.fn();
+    options.automationSchedulerRef = ref({ scheduleStep } as never);
+    change(options);
+    const { result } = renderHook(() => useStepHandler(options));
+    for (const step of steps) result.current.onStep(step, 1 + step * 0.125);
+    const lead = engine.playSynth.mock.calls.filter((c) => c[6] === 'partA');
+    return { engine, options, lead, scheduleStep };
+  }
+
+  it('a note plays the patch with its step\'s locks; the patch itself never changes', () => {
+    const { lead, options } = play([0, 1, 4, 5]);
+    expect(lead.map((c) => (c[0] as { filterCutoff: number }).filterCutoff)).toEqual([7200, 1600, 800, 1600]);
+    expect(options.synthARef.current).toMatchObject({ filterCutoff: 1600 });
+  });
+
+  it('knobs reach the voice on the step\'s frame where a lock starts or ends, ahead of it elsewhere', () => {
+    const { lead } = play([0, 1, 2]);
+    const at = lead.map((c) => c.find((a: unknown): a is { knobsAt?: number } => typeof a === 'object' && a !== null && 'knobsAt' in a)?.knobsAt);
+    expect(at).toEqual([1, 1.125, undefined]);
+  });
+
+  it('hands every step\'s locks to the one scheduler, lanes or not, playback on or off', () => {
+    for (const enabled of [true, false]) {
+      automationStore.setPlaybackEnabled(enabled);
+      const { scheduleStep } = play([0, 1]);
+      expect(scheduleStep.mock.calls.map((c) => (c[1] as Array<{ target: string; locks: unknown }>)[0])).toEqual([
+        expect.objectContaining({ target: 'synthA', locks: { filterCutoff: 0.9 } }),
+        expect.objectContaining({ target: 'synthA', locks: null }),
+      ]);
+    }
+    automationStore.reset();
+  });
+
+  it('drums and sampler banks play theirs', () => {
+    const { engine } = play([0, 1, 2]);
+    const volumes = (calls: unknown[][], from: (call: unknown[]) => boolean) =>
+      calls.filter(from).map((call) => call.find((a): a is { volume: number } => typeof a === 'object' && a !== null && 'volume' in a)?.volume);
+    expect(volumes(engine.playDrum.mock.calls, (c) => c[0] === 'kick')).toEqual([1, 0.25, 1]);
+    expect(volumes(engine.playSampler.mock.calls, () => true)).toEqual([1, 1, 0.5]);
   });
 });

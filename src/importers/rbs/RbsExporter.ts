@@ -44,7 +44,8 @@ import {
   type RbsExportOptions,
   type RbsExportResult,
 } from './exporter-types';
-import type { Tb303Step, DrumPattern } from './types';
+import { lockWarnings, type LockedTb303 } from './lockEvents';
+import { TRAK_TRACK_INDEX, type Tb303Step, type DrumPattern } from './types';
 
 interface Tb303Device {
   patterns: Tb303Step[][];
@@ -266,12 +267,31 @@ export class RbsExporter {
       ? (arrangement!.loopEnd ?? Math.max(1, arrangement!.songStructure.length))
       : 1;
 
+    const lockedDevice = (trackIndex: number, source: 'partA' | 'partB' | 'bass2', column: TrackKey, knobs: LockedTb303['knobs']): LockedTb303 => ({
+      trackIndex,
+      slots: arrangement!.trackStorage[source].map((seq) => (seq ? fit(seq) : null)),
+      bars: arrangement!.songStructure.map((row) => row[column]),
+      knobs,
+    });
     const trakTracks = isSongExport
       ? buildSongModeTrakTracks(song, {
         tb303BSource: opts.tb303BSource,
         slotsInUse: countUsedPatternSlots(arrangement.trackStorage),
+        locks: {
+          halve: collapse,
+          devices: [
+            lockedDevice(TRAK_TRACK_INDEX.TB303_1, 'partA', 'partA', tb303AParams),
+            ...(include303B ? [lockedDevice(TRAK_TRACK_INDEX.TB303_2, opts.tb303BSource === 'bass2' ? 'bass2' : 'partB', 'partB', tb303BParams)] : []),
+          ],
+        },
       })
       : undefined;
+    const { sampler, ...parts } = song.pattern;
+    warnings.push(...lockWarnings(
+      { ...(isSongExport ? arrangement.trackStorage : Object.fromEntries(Object.entries(parts).map(([key, seq]) => [key, [seq]]))), sampler },
+      [opts.tb303ASource, ...(include303B ? [opts.tb303BSource] : [])],
+      isSongExport,
+    ));
 
     if (isSongExport && arrangement?.trakEvents?.length) {
       const usage = summarizePatternSelectUsage(arrangement.trakEvents);

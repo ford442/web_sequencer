@@ -59,6 +59,7 @@ import {
   resolveLaneValuesAtStep,
   type Open303LaneParam,
 } from './laneResolver';
+import { LockLayer, type LockPart } from './lockLanes';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -150,6 +151,10 @@ export class AutomationScheduler {
 
   /** Coalesce duplicate lane/TRAK events in the same 1 ms audio-time bucket. */
   private recentScheduleBuckets = new Map<string, number>();
+
+  /** The parameter locks being held, and when their step was scheduled. */
+  private readonly locks = new LockLayer();
+  private lastStepTime = 0;
 
   constructor(
     audioContext: AudioContext,
@@ -246,6 +251,24 @@ export class AutomationScheduler {
   }
 
   /**
+   * Schedule one step of live playback: `lanes` (those in scope) with the
+   * playing parts' parameter locks layered on top. The patch comes back on the
+   * step after a lock, so call it on every step, with or without lanes.
+   */
+  scheduleStep(
+    lanes: UnifiedAutomationLane[],
+    parts: readonly LockPart[],
+    step: number,
+    stepTime: number,
+    audioTime: number,
+    songStep?: number
+  ): void {
+    this.lastStepTime = audioTime;
+    const layered = this.locks.layer(lanes, parts, step, songStep) as UnifiedAutomationLane[];
+    this.scheduleFromLanes(layered, step, 1, stepTime, audioTime, songStep);
+  }
+
+  /**
    * Schedule automation from pre-resolved TRAK events.
    *
    * @param events         Absolute-tick events (use `resolveTrakDeltas` first).
@@ -296,6 +319,12 @@ export class AutomationScheduler {
     if (this.pcfEffect) pcfLaneFanout(this.pcfEffect).cancelScheduledAutomation();
     // The strips go back to the song's own settings.
     this.mixerHost?.release();
+    this.recentScheduleBuckets.clear();
+    // Locked params go back to the patch, after the last step already sent ahead.
+    const at = Math.max(this.lastStepTime, this.ctx.currentTime);
+    for (const { lane, value } of this.locks.release()) {
+      this._scheduleParam(lane.target, lane.parameter, value, at, this.rampDuration);
+    }
     this.recentScheduleBuckets.clear();
   }
 

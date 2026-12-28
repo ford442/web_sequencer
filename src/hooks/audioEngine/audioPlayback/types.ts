@@ -55,6 +55,12 @@ export interface SynthNoteParams {
   velocity?: number;
   /** Macro: per-step knob values (pattern automation lanes), over the part's `macro`. */
   macro?: MacroSynthParams;
+  /**
+   * When the part's knobs land on a voice they are re-sent to (303, Prophecy).
+   * Set around a parameter lock, so it starts and ends with its step; without
+   * it they go out ahead of the note, on the next block.
+   */
+  knobsAt?: number;
 }
 
 export interface DrumNoteParams {

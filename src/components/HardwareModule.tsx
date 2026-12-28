@@ -110,7 +110,7 @@ export const HardwareModule = memo(
         }, []);
 
         const {
-            containerRef, dragHudRef, handleRegisterRef, setKnobCanvasRef,
+            containerRef, dragHudRef, handleRegisterRef, setKnobCanvasRef, getLockedValue,
         } = useHardwareModuleKnobRack({
             controls,
             onParamChange,
@@ -145,7 +145,7 @@ export const HardwareModule = memo(
         }, [automationMenu, closeAutomationMenu]);
 
         return (
-            <div ref={containerRef} data-collab-scope={title} className={`relative touch-none hyphon-chrome-panel hyphon-rack-surface ${children ? 'overflow-visible' : 'overflow-hidden'}`} style={{ width: '100%', height: '100%', minHeight: isCompact ? '260px' : '220px' }}>
+            <div ref={containerRef} data-collab-scope={title} data-lock-surface="" className={`relative touch-none hyphon-chrome-panel hyphon-rack-surface ${children ? 'overflow-visible' : 'overflow-hidden'}`} style={{ width: '100%', height: '100%', minHeight: isCompact ? '260px' : '220px' }}>
                 <RackPanelChrome vents />
                 {automationMenu && onAutomationLaneAction && (
                     <div
@@ -274,6 +274,7 @@ export const HardwareModule = memo(
                             colorHex={colorHex}
                             index={i}
                             onParamChange={onParamChange}
+                            getLockedValue={getLockedValue}
                             onRecordToggle={onRecordToggle}
                             onRegisterRef={handleRegisterRef}
                             compact={isCompact}

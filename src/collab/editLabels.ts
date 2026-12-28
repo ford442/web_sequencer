@@ -99,6 +99,33 @@ function trackLabel(key: string): string {
     return TRACK_NAMES[key] ?? key;
 }
 
+type Values = readonly (number | null)[];
+const lockValues = (seq: Obj | undefined, param: string): Values => {
+    const lane = isObj(seq?.locks) ? seq.locks[param] : undefined;
+    return isObj(lane) && Array.isArray(lane.values) ? (lane.values as (number | null)[]) : [];
+};
+
+/** What happened to the parameter locks between two versions of one part. */
+function lockEdits(prev: Obj | undefined, next: Obj): { set: number; cleared: number; params: string[] } {
+    const out = { set: 0, cleared: 0, params: [] as string[] };
+    const params = new Set([prev, next].flatMap((seq) => (isObj(seq?.locks) ? Object.keys(seq.locks) : [])));
+    for (const param of params) {
+        const a = lockValues(prev, param);
+        const b = lockValues(next, param);
+        let changed = false;
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+            const was = a[i] ?? null;
+            const is = b[i] ?? null;
+            if (was === is) continue;
+            if (is === null) out.cleared++;
+            else out.set++;
+            changed = true;
+        }
+        if (changed) out.params.push(param);
+    }
+    return out;
+}
+
 function describePattern(before: Json, after: Json): string | null {
     const a = sequences(before);
     const b = sequences(after);
@@ -106,6 +133,9 @@ function describePattern(before: Json, after: Json): string | null {
     let cleared = 0;
     let edited = 0;
     let automation = false;
+    let locked = 0;
+    let unlocked = 0;
+    const lockParams = new Set<string>();
     const tracks = new Set<string>();
     for (const [key, next] of b) {
         const prev = a.get(key);
@@ -127,9 +157,21 @@ function describePattern(before: Json, after: Json): string | null {
             automation = true;
             tracks.add(key);
         }
+        const locks = lockEdits(prev, next);
+        locked += locks.set;
+        unlocked += locks.cleared;
+        for (const param of locks.params) {
+            lockParams.add(param);
+            tracks.add(key);
+        }
     }
     const where = tracks.size === 1 ? ` (${trackLabel([...tracks][0])})` : '';
     const total = painted + cleared + edited;
+    if (total === 0 && lockParams.size > 0) {
+        const verb = locked > 0 ? 'lock' : 'unlock';
+        if (lockParams.size > 1) return `${verb} ${lockParams.size} knobs${where}`;
+        return `${verb} ${humanizeKey([...lockParams][0])} on ${plural(locked + unlocked, 'step')}${where}`;
+    }
     if (total === 0) return automation ? `draw automation${where}` : null;
     if (painted === total) return `paint ${plural(painted, 'step')}${where}`;
     if (cleared === total) return `clear ${plural(cleared, 'step')}${where}`;

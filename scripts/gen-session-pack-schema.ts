@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020';
 import standaloneCode from 'ajv/dist/standalone';
 import { buildSessionPackSchema } from '../src/session/pack/schema';
-import { compactErrorLiterals, pruneEmbeddedSchemas } from './ajvStandalone';
+import { compactChecks, compactErrorLiterals, pruneEmbeddedSchemas } from './ajvStandalone';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCHEMA_PATH = join(ROOT, 'docs/schemas/session-pack.schema.json');
@@ -78,7 +78,7 @@ function generate(): { schema: string; validator: string } {
   }
   return {
     schema: `${JSON.stringify(schema, null, 2)}\n`,
-    validator: `${BANNER}\n${compactErrorLiterals(pruneEmbeddedSchemas(code), { messages: false })}\n`,
+    validator: `${BANNER}\n${compactChecks(compactErrorLiterals(pruneEmbeddedSchemas(code), { messages: false }), { messages: false })}\n`,
   };
 }
 

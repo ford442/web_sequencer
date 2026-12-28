@@ -22,7 +22,8 @@
  * PCF trio on `master`. Unrouted targets are #1387's.
  */
 
-import type { UnifiedAutomationLane } from '../../types';
+import type { Bass2Params, PartSequence, SynthParams, UnifiedAutomationLane } from '../../types';
+import { isLockLane, withLocks, type OfflineLockPart } from '../automation/lockLanes';
 import {
   OPEN303_CUTOFF_FULL_SCALE_HZ,
   OPEN303_RESONANCE_FULL_SCALE,
@@ -38,7 +39,7 @@ import {
 } from '../automation/laneResolver';
 import type { Offline303Params } from './OfflineOpen303Engine';
 import type { PcfTimelineEvent } from '../../engines/PcfEffect';
-import { macroEngineForWaveform } from '../../engines/MacroParams';
+import { isMacroAutomationParam, macroEngineForWaveform } from '../../engines/MacroParams';
 
 /**
  * Cutoff Hz a full-scale per-note override reaches on a non-303 voice.
@@ -150,6 +151,24 @@ export function resolveMasterPcfTimeline(
   return events;
 }
 
+/** Knobs beyond the lane params that a lock carries into a note of the generic synth. */
+const SYNTH_NOTE_LOCKS: ReadonlySet<string> = new Set(['attack', 'sustain', 'release', 'pitch']);
+const isMacroNoteLock = (param: string): boolean => isMacroAutomationParam(param) || param === 'pitch';
+
+/** Report the locks no lane stands for: those the notes render with, and those the renderer has no stage for. */
+function reportLocks(
+  { target, sequence }: OfflineLockPart,
+  rendered: (param: string) => boolean,
+  applied: Set<string>,
+  skips: Map<string, string>,
+): void {
+  for (const param of Object.keys(sequence.locks ?? {})) {
+    if (open303ParamForLane(param)) continue; // scheduled: reported with the lanes
+    if (rendered(param)) applied.add(`${target}.${param}`);
+    else skips.set(`${target}.${param}`, `the offline ${target} voice has no ${param} stage (it does not play the knob value either)`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 303 freeze / export
 // ---------------------------------------------------------------------------
@@ -189,6 +208,8 @@ export interface Offline303AutomationOptions {
    * resolve drive lanes into `driveSteps` and report them as played.
    */
   stripDrive?: boolean;
+  /** The part's patch and steps: its parameter locks then play over the lanes. */
+  part?: Omit<OfflineLockPart, 'target'>;
 }
 
 /** The live scheduler clamps every 303 lane value to 0–1 (`AutomationScheduler._apply303Param`). */
@@ -206,9 +227,11 @@ export function resolveOffline303Automation(
   target: Open303LaneTarget,
   options: Offline303AutomationOptions = {},
 ): Offline303Automation {
-  const resolved = resolveLaneTimeline(lanes.filter((l) => l.target === target), timeline);
+  const part = options.part ? { ...options.part, target } : undefined;
+  const resolved = resolveLaneTimeline(lanes.filter((l) => l.target === target), part ? withLocks(timeline, [part]) : timeline);
   const applied = new Set<string>();
   const skips = new Map<string, string>();
+  if (part) reportLocks(part, (param) => param === 'pitch', applied, skips);
   for (const lane of playedLanes(resolved)) {
     const param = open303ParamForLane(lane.parameter);
     if (!param) continue;
@@ -273,6 +296,9 @@ export interface SynthLaneVoice {
   target: Open303LaneTarget;
   /** The track's waveform as the user set it (`bass2` is always a 303). */
   waveform: string;
+  /** With both, the part's parameter locks play over the lanes (`withLocks`). */
+  patch?: SynthParams | Bass2Params;
+  sequence?: PartSequence;
 }
 
 export interface SynthLaneAutomation {
@@ -310,7 +336,8 @@ export function resolveSynthLaneAutomation(
   voices: readonly SynthLaneVoice[],
   options: SynthLaneAutomationOptions = {},
 ): SynthLaneAutomation {
-  const resolved = resolveLaneTimeline(lanes, timeline);
+  const lockParts = voices.flatMap(({ target, patch, sequence }) => (patch && sequence ? [{ target, patch, sequence }] : []));
+  const resolved = resolveLaneTimeline(lanes, withLocks(timeline, lockParts));
   const applied = new Set<string>();
   const skips = new Map<string, string>();
   const voiceFor = new Map(voices.map((v) => [v.target, v]));
@@ -326,6 +353,10 @@ export function resolveSynthLaneAutomation(
     if (!param) continue;
     const voice = voiceFor.get(lane.target);
     if (!voice) continue;
+    if (isLockLane(lane) && param === (macroEngineForWaveform(voice.waveform) ? 'volume' : 'decay')) {
+      applied.add(laneKey(lane)); // each note renders with its step's locked patch
+      continue;
+    }
     if (macroEngineForWaveform(voice.waveform)) {
       skips.set(laneKey(lane), 'macro voices render offline without filter automation');
     } else if (param === 'decay' && !is303Voice(voice)) {
@@ -335,6 +366,11 @@ export function resolveSynthLaneAutomation(
     } else {
       skips.set(laneKey(lane), `the stem renderer has no ${param} stage (it does not play the knob value either)`);
     }
+  }
+
+  for (const part of lockParts) {
+    const macro = macroEngineForWaveform(voiceFor.get(part.target)?.waveform ?? '') !== undefined;
+    reportLocks(part, macro ? isMacroNoteLock : (param) => SYNTH_NOTE_LOCKS.has(param), applied, skips);
   }
 
   const byTarget: SynthLaneAutomation['byTarget'] = {};

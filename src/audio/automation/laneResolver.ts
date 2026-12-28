@@ -17,6 +17,8 @@
  *   - on the linear player, the lanes of the clips sounding on a song step go
  *     ahead of the song lanes (`layerClipLanes`, #1494), so a clip lane wins
  *     the steps its clip covers;
+ *   - a parameter lock of the part (`PartSequence.locks`) goes ahead of both
+ *     for the length of its step (`LockLayer` in lockLanes.ts);
  *   - the first lane per `target:parameter` with a value wins that step;
  *   - note FX parameters are not scheduled (the step handler reads them).
  */
@@ -333,6 +335,17 @@ export interface LaneTimeline {
    * exactly as the live step handler layers them.
    */
   arrangement?: Arrangement;
+  /**
+   * Starts a pass over the parameter locks of the parts being rendered
+   * (`withLocks` in lockLanes.ts sets it): the returned function puts each
+   * step's locks ahead of its lanes, called once per step in order.
+   */
+  lockLayer?: () => (
+    lanes: readonly UnifiedAutomationLane[],
+    globalStep: number,
+    step: number,
+    songStep: number | undefined,
+  ) => readonly UnifiedAutomationLane[];
 }
 
 /** The pattern step and pattern index the live clock plays at `globalStep`. */
@@ -358,7 +371,8 @@ export function resolveLaneTimeline(
 ): ResolvedLaneValue[][] {
   const out: ResolvedLaneValue[][] = [];
   const hasClipLanes = timeline.songMode && !!timeline.arrangement?.clips.some((c) => c.kind !== 'audio' && c.lanes?.length);
-  if (lanes.length === 0 && !hasClipLanes) {
+  const lockStep = timeline.lockLayer?.();
+  if (lanes.length === 0 && !hasClipLanes && !lockStep) {
     for (let g = 0; g < timeline.totalSteps; g++) out.push([]);
     return out;
   }
@@ -372,7 +386,7 @@ export function resolveLaneTimeline(
     }
     const songStep = timeline.songMode ? g : undefined;
     const layered = timeline.songMode ? layerClipLanes(active, timeline.arrangement, g) : active;
-    out.push(resolveLaneValuesAtStep(layered, step, songStep));
+    out.push(resolveLaneValuesAtStep(lockStep ? lockStep(layered, g, step, songStep) : layered, step, songStep));
   }
   return out;
 }

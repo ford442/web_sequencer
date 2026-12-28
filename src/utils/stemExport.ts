@@ -225,9 +225,9 @@ export async function renderStemFiles(
         automationLanes,
         laneTimeline,
         [
-            { target: 'synthA', waveform: input.params.synthA.waveform ?? '' },
-            { target: 'synthB', waveform: input.params.synthB.waveform ?? '' },
-            { target: 'bass2', waveform: input.params.bass2.waveform ?? '' },
+            { target: 'synthA', waveform: input.params.synthA.waveform ?? '', patch: input.params.synthA, sequence: timeline.sequences.partA },
+            { target: 'synthB', waveform: input.params.synthB.waveform ?? '', patch: input.params.synthB, sequence: timeline.sequences.partB },
+            { target: 'bass2', waveform: input.params.bass2.waveform ?? '', patch: input.params.bass2, sequence: timeline.sequences.bass2 },
         ],
         // Master PCF lanes play in the master stem's live-patch bounce only.
         { masterPcf: masterChain === 'live-patch' },
@@ -364,6 +364,7 @@ export async function renderStemFiles(
                             vocalUnsupported.set(bankIndex, bankStem.reason);
                             continue;
                         }
+                        if ('notRendered' in bankStem) automation.report.notRendered.push(...(bankStem.notRendered ?? []));
                         buffer = audible ? await mixer.apply('sampler', bankStem.buffer) : bankStem.buffer;
                     } else if (id.startsWith('audio-')) {
                         const stem = audio.stems.find((a) => a.id === id);

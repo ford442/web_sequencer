@@ -336,6 +336,23 @@ describe('exportStemsToZip sample rate + master routing', () => {
         expect(onReport).toHaveBeenCalledWith(expect.objectContaining({ vocalOffline: expected }));
     });
 
+    it('says which parameter locks the vocal host did not play', async () => {
+        timelineSampler.sequences = Array.from({ length: 8 }, (_, bank) => ({
+            steps: bank === 1 ? [{ note: 'C4', velocity: 1 }] : [],
+            ...(bank === 1 ? { locks: { filterCutoff: { values: [0.5] } } } : {}),
+        }));
+        const input = makeInput();
+        input.params.sampler[1] = { sampleName: 'bank_1', mode: 'stretch', vocalChorus: 0.4 } as never;
+        input.sampleBuffers = [null, fakeBuffer(100, 48000)];
+        input.vocal = { alignments: [], vowelLibrary: null, render: () => Promise.resolve(fakeBuffer(44100, 44100)) };
+
+        await exportStemsToZip(input, { sampleRate: 44100 });
+
+        expect((writtenMetadata().automation as { notRendered: unknown[] }).notRendered).toEqual(expect.arrayContaining([
+            { lane: 'sampler.filterCutoff', reason: expect.stringMatching(/^bank 2 .*parameter locks are not played/) as unknown },
+        ]));
+    });
+
     it('leaves out a stretch bank the host cannot load instead of shipping it dry', async () => {
         timelineSampler.sequences = Array.from({ length: 8 }, (_, bank) => ({
             steps: bank === 1 ? [{ note: 'C4', velocity: 1, phonemes: [{ id: 'a', symbol: 'AA', start: 0, end: 1, pitchBend: 0, elasticity: 1.3 }] }] : [],

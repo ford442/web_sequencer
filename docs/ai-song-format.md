@@ -34,7 +34,8 @@ effect on the resulting song — do not spend tokens generating it.
   "tracks":   { ... },   // required in v1.0; in v1.1 this or "patterns"
   "patterns": { ... },   // v1.1 only
   "song":     [ ... ],   // v1.1 only
-  "automation": [ ... ]  // optional
+  "automation": [ ... ], // optional
+  "locks":    [ ... ]    // v1.1 only, optional, beside "tracks"
 }
 ```
 
@@ -46,8 +47,9 @@ effect on the resulting song — do not spend tokens generating it.
 | `patterns` | v1.1 | Named patterns, see [Song mode](#song-mode-v11) |
 | `song` | v1.1 | One row per measure; required with `patterns` |
 | `automation` | — | Array of automation lanes |
+| `locks` | v1.1 | Parameter locks of the one pattern in `tracks`; with `patterns` they go inside each pattern. See [Locks](#locks) |
 
-`patterns`, `song` and `globals.stepCount` in a file that says `"1.0"` are a
+`patterns`, `song`, `locks` and `globals.stepCount` in a file that says `"1.0"` are a
 `VALIDATION_ERROR` (`… requires meta.version "1.1"`), not something the
 importer half-applies.
 
@@ -336,7 +338,7 @@ Set `"version": "1.1"`, name your patterns, and list the measures:
 
 An object keyed by pattern id. Ids are any non-empty strings — pick names you
 can keep track of (`"intro"`, `"drop"`, `"B"`). Each pattern is
-`{ "tracks": { ... }, "automation"?: [ ... ] }`, where `tracks` has exactly the
+`{ "tracks": { ... }, "automation"?: [ ... ], "locks"?: [ ... ] }`, where `tracks` has exactly the
 [v1.0 track shapes](#tracks). A pattern does not have to define every track.
 
 ### `song`
@@ -387,6 +389,34 @@ sound.
 **Sampler banks are song-wide.** Bank voice settings (`params`, `ttsText`,
 `sampleUrl`) come from the first pattern, in sampler slot order, that defines
 each `bankIndex`. Note steps are per pattern as usual.
+
+### Locks
+
+A **parameter lock** sets one knob for one step of a pattern. It wins over any
+lane on that parameter for the length of the step, then the lane or the knob
+takes over again ([automation.md](automation.md#parameter-locks)). Use locks for
+a few accented steps, a lane for a movement.
+
+```jsonc
+"locks": [
+  { "step": 0, "target": "synthA", "parameter": "filterCutoff", "value": 0.9 },
+  { "step": 8, "target": "sampler", "bank": 2, "parameter": "volume", "value": 0.4 }
+]
+```
+
+| Field | Type | Required | Notes |
+|-------|------|----------|-------|
+| `step` | integer | ✅ | `0` to `globals.stepCount - 1` |
+| `target` | enum | ✅ | The `automation` targets, without `master` |
+| `parameter` | enum | ✅ | A knob of that target (listed per target in the [schema](schemas/ai-song.schema.json)) |
+| `value` | `number` | ✅ | The knob position, **`0–1`** (not `0–127` as in a lane) |
+| `smooth` | `boolean` | — | On any lock of a parameter: glide between that parameter's locks |
+| `bank` | integer | — | `sampler` only: bank `0–7`, default `0` |
+
+Cutoff, resonance, decay, env mod, accent, volume and drive of a 303 voice move
+on the step even during a held note. Everywhere else a lock is heard by a note on
+its step. A pattern's locks go to the slot of each track that plays the pattern,
+so they repeat wherever it does.
 
 ### Automation in v1.1
 

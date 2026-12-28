@@ -68,7 +68,7 @@ export function hasSongBlock(song: AISongData): boolean {
 /** `patterns`, or top-level `tracks` as pattern `"A"`. */
 function songPatterns(song: AISongData): Record<string, AIPatternData> {
   if (song.patterns) return song.patterns;
-  return { [DEFAULT_AI_PATTERN_ID]: { tracks: song.tracks ?? {} } };
+  return { [DEFAULT_AI_PATTERN_ID]: { tracks: song.tracks ?? {}, ...(song.locks ? { locks: song.locks } : {}) } };
 }
 
 /** `song`, or one measure of pattern `"A"` on every track. */

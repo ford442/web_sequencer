@@ -4,6 +4,7 @@ import type { TrackKey } from '@/constants/appDefaults';
 import { tilePartSequence, trackLoopLength, type TrackLengths } from '@/utils/songMeter';
 import type { Arrangement, PatternClip } from '@/types/song';
 import { lastClipEnd, songStructureToArrangement } from '@/arrangement/model';
+import { layLocks } from '@/sequencer/paramLocks/locks';
 import { clipLocalStep } from '@/arrangement/playback';
 
 /** Song meter fields the timeline needs; absent = 32 steps, no per-track loops. */
@@ -57,6 +58,13 @@ function writeClip(
             const lane = (out.automation ??= {})[param] ??= new Array<number | null>(totalSteps).fill(null);
             lane[pos] = local >= 0 ? values[local] ?? null : null;
         }
+    }
+    // Parameter locks of this clip only: a later clip over the same steps replaces them.
+    for (const { values } of Object.values(out.locks ?? {})) values.fill(null, clip.startStep, end);
+    const locks = layLocks(seq, Math.max(0, end - clip.startStep), (i) => clipLocalStep(clip, clip.startStep + i, loopLength), loopLength);
+    for (const [param, { values }] of Object.entries(locks ?? {})) {
+        const lane = (out.locks ??= {})[param] ??= { values: new Array<number | null>(totalSteps).fill(null) };
+        values.forEach((value, i) => { lane.values[clip.startStep + i] = value; });
     }
 }
 

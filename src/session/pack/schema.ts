@@ -205,10 +205,22 @@ function patternSchema(orNull: boolean): Json {
           items: { type: ['number', 'null'], minimum: SANITY_MIN, maximum: SANITY_MAX },
         },
       },
+      // v5: parameter locks, parallel to `steps`.
+      locks: ref('Locks'),
     },
     ['steps'],
   );
   return orNull ? nullable(schema) : schema;
+}
+
+/** Parameter locks per knob. A definition of its own, so the generated validator checks it in one place. */
+function locksSchema(): Json {
+  return {
+    type: 'object',
+    maxProperties: PACK_LIMITS.maxAutomationLanes,
+    propertyNames: { pattern: PARAM_NAME_SOURCE, not: { enum: ['__proto__', 'constructor', 'prototype'] } },
+    additionalProperties: ref('LockLane'),
+  };
 }
 
 function trackStorageSchema(): Json {
@@ -341,6 +353,14 @@ export function buildSessionPackSchema(): Json {
       TrackStorage: trackStorageSchema(),
       PatternSlot: patternSchema(true),
       Pattern: patternSchema(false),
+      Locks: locksSchema(),
+      LockLane: closed(
+        {
+          values: { type: 'array', maxItems: PACK_LIMITS.maxSteps, items: { type: ['number', 'null'], minimum: 0, maximum: 1 } },
+          smooth: bool(),
+        },
+        ['values'],
+      ),
       SamplerSlot: {
         type: ['array', 'null'],
         minItems: 1,

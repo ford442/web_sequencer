@@ -102,7 +102,7 @@ song JSON.
 | JSON | Stored as | Why |
 |------|-----------|-----|
 | object | `Y.Map` | each key merges on its own: two knob moves on one synth both land |
-| array, rule `slots` | `Y.Map` of index → value + a length register | fixed slots (the 32 steps). Two edits to one step are one register and converge on one value; a `Y.Array` would end with both inserted (33 steps) |
+| array, rule `slots` | `Y.Map` of index → value + a length register | fixed slots (the 32 steps). Two edits to one step are one register and converge on one value; a `Y.Array` would end with both inserted (33 steps). A parameter's locks (`locks.*.values`) are slots too, so two people locking one knob on different steps keep both |
 | array, rule `list` | `Y.Array` | ordered collections (clips, lanes, points, scenes). Elements with a unique `id` / `slotId` are matched by it |
 | array of primitives | one atom | time signature, chord notes |
 | string, rule `text` | `Y.Text` | lyrics; patched by a prefix/suffix diff |

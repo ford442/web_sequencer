@@ -10,7 +10,7 @@ This document summarizes the current automation architecture and how `.rbs` data
   - PCF data can be converted into automation lanes or preserved as `song.pcfFilter` (`importPcfAsFilter`).
   - Supported automation parameters are mapped to Hyphon targets (`synthA`, `synthB`, `master`).
 - `src/audio/automation/AutomationScheduler.ts` schedules lane values to engine targets at audio-clock time.
-  - `scheduleFromLanes()` handles step-indexed lanes from app state/import.
+  - `scheduleFromLanes()` handles step-indexed lanes from app state/import; `scheduleStep()` is what playback calls, with the step's [parameter locks](#parameter-locks) ahead of the lanes.
   - `scheduleFromTrakEvents()` handles RBS TRAK tick events.
   - Open303 parameters are applied through `Open303Manager.scheduleParamAtTime()` per voice (`lead303`, `bass1`, `bass2`).
 - WAM2 parameters use `target: 'wam'` and `parameter: '<slotId>/<paramId>'` via `AutomationScheduler.setWamHost()`.
@@ -30,6 +30,80 @@ assertion that rejects out-of-range point values instead of scheduling them.
 
 Consumers convert 0–1 into engine units themselves (e.g. PCF cutoff 0–1 → Hz via
 `20 × 1000^v`, PCF resonance 0–1 → 0–127).
+
+## Parameter locks
+
+A step can remember knob values (the Electribe's *motion sequence*, Elektron's
+*parameter locks*). A lock is `{ step, target, parameter, value }`; the value is
+the **knob position, 0–1**, like a lane's. Locks belong to the pattern slot, not
+to the song: `PartSequence.locks` holds one lane per parameter,
+`{ [parameter]: { values: (number | null)[], smooth?: true } }`, and the target
+is the part the sequence belongs to (a sampler slot has locks per bank). Copying,
+chaining and switching slots therefore carries them, and so does everything that
+stores a `PartSequence`. Code: `src/sequencer/paramLocks/`.
+
+### Lock, clip lane, song lane, patch
+
+For the length of its step a lock wins over every lane that drives the same
+engine parameter (`cutoff` and `filterCutoff` are one parameter). The order is
+**lock → clip lane → song lane → patch**. On the step after, the parameter goes
+back to its lane, or to the patch when it has none, on a rest too. Stopping on a
+locked step puts the patch back. Locks are part of the pattern, so they play with
+automation playback off as well.
+
+There is no second scheduler. `LockLayer` (`src/audio/automation/lockLanes.ts`)
+puts a step's locks ahead of the lanes, and `AutomationScheduler.scheduleStep()`
+sends them where lanes go: `Open303Manager.scheduleParamAtTime()` at the step's
+audio time. Offline, `withLocks()` puts the same layer on the render's timeline.
+
+- **303 voices** get cutoff, resonance, decay, env mod, accent, volume and drive
+  per step, during a held note as well.
+- **Every other voice, drum and sampler bank** reads its knobs when a note
+  starts, so a lock there is heard only by a note on its step.
+- **Smooth** (per parameter) glides in a straight line from one lock to the next,
+  one value per step. It does not glide across the loop point.
+
+### Setting them
+
+| Do this | To |
+|---------|----|
+| Hold a step for half a second, let go, turn knobs | Lock those knobs on the step. The step stays held: click other steps to add or drop them, **Escape** or DONE ends |
+| Hold a step with a finger and turn a knob with another | The same, for as long as the finger is down ([MOBILE_UX.md](ui/MOBILE_UX.md#touch-on-steps)) |
+| Hold **Enter** or **Space** on a focused step and turn a knob (also a mapped MIDI knob) | The same, for as long as the key is down |
+| **REC + PLAY** and turn a knob | Write a lock on each step it crosses while it is held (motion record) |
+| **Delete** while a step is held, CLEAR STEP | Clear the locks on the held steps |
+| × ALL next to a parameter, CLEAR PATTERN | Clear that parameter's locks on every step; clear every lock of the pattern |
+
+The knob edits the lock and never the patch; on release it shows the patch again.
+A knob locks **its own part** at the held step number, whichever row the step is
+on, so one held step can lock the filter of SYNTH A and the tune of the kick.
+Locks need no note, and deleting a note leaves them; clearing the pattern clears
+both. Motion record writes only while the pattern on screen is the one playing.
+A parameter armed for lane recording records into its lane instead.
+
+Steps with locks have an amber mark (`data-locks`), held steps an amber outline
+(`data-held`), and locked knobs an amber ring at the locked position
+(`data-lock`). Holding and playing set these attributes through refs; React
+renders a step again only when its locks change. Undo, the change history
+(*lock Cutoff on 2 steps*) and collab peers treat a lock like a note: two people
+locking the same knob on different steps keep both.
+
+### Where they go
+
+| Goes to | Locks |
+|---------|-------|
+| Freeze, stems, mix, video, `ai-song:render`, AI preview | Played. 303 parts through the freeze renderer's `paramSteps`; other voices note by note. What a renderer has no stage for is in the automation report, as for lanes |
+| AI song | `locks` on a pattern, or top-level beside `tracks`, in v1.1 ([ai-song-format.md](ai-song-format.md#locks)) |
+| Session pack | `locks` on a pattern, from format version 5 |
+| `.rbs`, song mode | CUTOFF, RES, ENV MOD, DECAY and ACCENT of the two TB-303 parts, as knob moves on the TRAK track (and a move back on the next step) |
+| `.rbs`, everything else | Not mapped, and listed in the export's warnings: pattern mode (a ReBirth pattern has no knob data), VOLUME and every other knob, the drum machines |
+| `.xm` | Not mapped: instruments are one-shot samples, which cannot carry them |
+
+**Not lockable:** BASS 2 WAVE, and what is not a knob of one of the eight parts
+(master, PCF, mixer strips, WAM parameters, the Prophecy panel). They have lanes.
+**Not rendered offline:** locks on a sampler bank that needs the Rubber Band vocal
+host, which takes one set of knobs per part; the export report says so.
+Copying a *range of steps* (Ctrl/Cmd + C) copies notes only.
 
 ## TB-303 routing
 
@@ -127,4 +201,6 @@ lane instead of padding with nulls.
 - `src/__tests__/laneResolver.test.ts` checks live/offline parity: the fixture lanes resolve to exactly what the scheduler schedules.
 - `src/__tests__/offlineAutomation.freeze.test.ts` is the spectral golden: a frozen 303 gets brighter and darker with the cutoff lane on every engine family; a flat render does not move.
 - `src/utils/__tests__/offlineAutomation.preview.test.ts` and `stemExport.automation.test.ts` cover the preview and stem paths.
+- `src/audio/automation/__tests__/paramLocks.parity.test.ts` pins lock-over-lane precedence, live against offline on every step, and an exported 303 part with cutoff locks on steps 1, 5 and 9 against the values the live scheduler sends, sample for sample.
+- `src/sequencer/paramLocks/__tests__/` covers lock edits, knob scales, the hold gesture and motion record; `src/__tests__/paramLocks.formats.test.ts` the AI song and `.rbs`; `tests/param-locks.spec.ts` hold-step + knob in a browser, by mouse and by touch.
 - `src/__tests__/automationRenderParity.test.ts` checks a filter sweep and a resonance climb on synthA / synthB / bass2 reach the stem renderer at the Hz / Q live `playSynth` plays, for the Web Audio, rust, cpp, dwgs and 303 voices and all three interpolations, and lists the routed lanes the stem render still reports as not rendered.

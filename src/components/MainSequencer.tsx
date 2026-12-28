@@ -352,6 +352,7 @@ export const MainSequencer = memo(forwardRef<MainSequencerHandle, MainSequencerP
                                 rowRefs={rowRefs}
                                 steps={(row.key === 'sampler' ? pattern.sampler[activeSamplerBank].steps : pattern[row.key].steps)}
                                 automation={(row.key === 'sampler' ? pattern.sampler[activeSamplerBank].automation : pattern[row.key].automation)}
+                                locks={(row.key === 'sampler' ? pattern.sampler[activeSamplerBank] : pattern[row.key]).locks}
                                 rests={row.key === 'sampler' ? undefined : pattern[row.key].rests}
                                 isSelected={selectedTrack === row.key}
                                 activeSlot={activeTrackSlots[row.key]}

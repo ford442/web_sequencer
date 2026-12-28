@@ -24,6 +24,7 @@ import type { AISongMetadata } from '../../services/AISongStorage';
 import type { StorageError } from '../../services/CloudStorage';
 import { isSupportedAISongVersion } from './versioning';
 import { VALID_PARAMETERS_BY_TARGET } from './automationParameters';
+import { aiLockError, type AIParamLock } from './locks';
 import {
   AI_SONG_TRACK_NAMES,
   DEFAULT_AI_PATTERN_ID,
@@ -116,6 +117,8 @@ export interface AIPatternData {
    * are tiled across the measures that play this pattern.
    */
   automation?: AIAutomationLane[];
+  /** Parameter locks: knobs held at a position on single steps of the pattern */
+  locks?: AIParamLock[];
 }
 
 /**
@@ -173,6 +176,9 @@ export interface AISongData {
    * repeat every measure.
    */
   automation?: AIAutomationLane[];
+
+  /** v1.1: parameter locks of the one pattern in `tracks` (named patterns carry their own) */
+  locks?: AIParamLock[];
 }
 
 /** Single track data from AI */
@@ -374,7 +380,7 @@ export function validateAISongData(data: unknown): { valid: true } | { valid: fa
   if (song.meta.version === '1.0') {
     // v1.1 fields in a v1.0 file are a version mistake, not something to
     // half-apply: the file would import as one loop.
-    for (const field of ['patterns', 'song'] as const) {
+    for (const field of ['patterns', 'song', 'locks'] as const) {
       if (song[field] !== undefined) {
         return versionFieldError(field);
       }
@@ -470,6 +476,10 @@ function validateSongBlock(song: AISongData): { valid: true } | { valid: false; 
         const lanes = validateAutomation(pattern.automation, steps, `${prefix}.automation`, lengthLabel);
         if (!lanes.valid) return lanes;
       }
+      if (pattern.locks !== undefined) {
+        const bad = aiLockError(pattern.locks, steps, `${prefix}.locks`);
+        if (bad) return fieldError(bad.field, bad.message);
+      }
     }
     if (song.song === undefined) {
       return fieldError('song', 'song array required with patterns (one row per measure)');
@@ -479,6 +489,13 @@ function validateSongBlock(song: AISongData): { valid: true } | { valid: false; 
       return fieldError('tracks', 'tracks or patterns object required');
     }
     patternIds = [DEFAULT_AI_PATTERN_ID];
+  }
+
+  if (song.locks !== undefined) {
+    const bad = song.patterns
+      ? { field: 'locks', message: 'with patterns, locks go in the pattern they belong to' }
+      : aiLockError(song.locks, steps, 'locks');
+    if (bad) return fieldError(bad.field, bad.message);
   }
 
   if (song.automation !== undefined) {

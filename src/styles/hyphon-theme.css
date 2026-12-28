@@ -398,6 +398,18 @@ body.hyphon-texture-circuit::after {
   }
 }
 
+/* A held step shows the knobs it has locked (docs/automation.md, "Parameter locks"). */
+[role='slider'][data-lock]::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fbbf24, 0 0 10px rgba(251, 191, 36, 0.55);
+}
+
 /* HiDPI: sharper borders on retina */
 @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
   .hyphon-chrome-panel,

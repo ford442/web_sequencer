@@ -20,6 +20,7 @@ import { addAudioTrack, updateAudioTrack } from '@/arrangement/audioTracks';
 import { automationStore } from '@/stores/automationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
 import { defaultNoteFxChain } from '@/sequencer/noteFx/types';
+import { setLocks } from '@/sequencer/paramLocks/locks';
 import { placeClip, splitClip, updateClip } from '@/arrangement/model';
 import { getActivePatchController, restorePatchFromSong } from '@/audio/graph';
 import type { Arrangement, AudioClip, SavedSongData, UnifiedAutomationLane } from '@/types';
@@ -74,6 +75,12 @@ describe('app bindings: every bound domain is undoable', () => {
                 return { ...p, snare: { ...p.snare, steps } };
             }),
             label: /^(paint|clear) 1 step \(Snare\)$/,
+        },
+        {
+            name: 'parameter lock',
+            read: () => patternStore.getSnapshot().partA.locks,
+            write: () => patternStore.set((p) => ({ ...p, partA: setLocks('partA', p.partA, 'filterCutoff', [[0, 0.8], [4, 0.2]]) })),
+            label: /^lock Cutoff on 2 steps \(Synth A\)$/,
         },
         {
             name: 'knobs',

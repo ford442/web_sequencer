@@ -114,28 +114,29 @@ export class ProphecyManager {
         osc: ProphecyOscillator,
         params: SynthParams,
         waveType: string,
+        audioTime?: number,
     ): void {
-        osc.setWaveform(PROPHECY_WAVEFORM_ID[waveType] ?? 0);
-        osc.setVolume(params.volume);
+        osc.setWaveform(PROPHECY_WAVEFORM_ID[waveType] ?? 0, audioTime);
+        osc.setVolume(params.volume, audioTime);
         // Map ADSR: UI values are in seconds/levels; Prophecy params are 0-1
-        osc.setAttack(Math.max(0, Math.min(1, params.attack / 2)));
-        osc.setDecay(Math.max(0, Math.min(1, params.decay / 2)));
-        osc.setSustain(Math.max(0, Math.min(1, params.sustain)));
-        osc.setRelease(Math.max(0, Math.min(1, params.release / 3)));
+        osc.setAttack(Math.max(0, Math.min(1, params.attack / 2)), audioTime);
+        osc.setDecay(Math.max(0, Math.min(1, params.decay / 2)), audioTime);
+        osc.setSustain(Math.max(0, Math.min(1, params.sustain)), audioTime);
+        osc.setRelease(Math.max(0, Math.min(1, params.release / 3)), audioTime);
         // Map filterResonance (0-20) → Prophecy RESONANCE (0-1, inverted: high Q = low value)
-        osc.setResonance(Math.max(0, Math.min(1, 1 - params.filterResonance / 20)));
+        osc.setResonance(Math.max(0, Math.min(1, 1 - params.filterResonance / 20)), audioTime);
         // Prophecy-specific params
-        osc.setVowel(Math.round(Math.max(0, Math.min(4, params.vowel ?? 0))));
-        osc.setPortamento(Math.max(0, Math.min(1, params.portamento ?? 0)));
-        osc.setFormantShift(Math.max(0, Math.min(1, params.formantShift ?? 0)));
+        osc.setVowel(Math.round(Math.max(0, Math.min(4, params.vowel ?? 0))), audioTime);
+        osc.setPortamento(Math.max(0, Math.min(1, params.portamento ?? 0)), audioTime);
+        osc.setFormantShift(Math.max(0, Math.min(1, params.formantShift ?? 0)), audioTime);
     }
 
-    applyPartAParams(params: SynthParams, waveType: string): void {
-        if (this.partA) ProphecyManager.applyParams(this.partA, params, waveType);
+    applyPartAParams(params: SynthParams, waveType: string, audioTime?: number): void {
+        if (this.partA) ProphecyManager.applyParams(this.partA, params, waveType, audioTime);
     }
 
-    applyPartBParams(params: SynthParams, waveType: string): void {
-        if (this.partB) ProphecyManager.applyParams(this.partB, params, waveType);
+    applyPartBParams(params: SynthParams, waveType: string, audioTime?: number): void {
+        if (this.partB) ProphecyManager.applyParams(this.partB, params, waveType, audioTime);
     }
 
     /**

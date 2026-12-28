@@ -40,6 +40,7 @@ import { normalizeArrangement, projectArrangement, songStructureToArrangement } 
 import { resolveSongMeter } from '../../utils/songMeter';
 import { laneDispatchGap } from '../../audio/automation/laneResolver';
 import { VALID_PARAMETERS_BY_TARGET } from './automationParameters';
+import { aiLocksOf, type AIParamLock } from './locks';
 import { AI_SONG_TRACK_NAMES, AI_TRACK_TO_TRACK_KEY, resolveSongBlock } from './songBlock';
 import { tilePatternAutomation } from './automation';
 import { deepEqual, songLevelLosses } from './exportSongLosses';
@@ -514,6 +515,27 @@ function patternTracks(
   return tracks;
 }
 
+/** The parameter locks of the tracks in `which`, one list per pattern. */
+function patternLocks(
+  ex: Exporter,
+  content: (key: TrackKey) => PartSequence | PartSequence[] | null | undefined,
+  which: ReadonlySet<AISongTrackName>,
+  label: string,
+): AIParamLock[] {
+  const out: AIParamLock[] = [];
+  for (const name of AI_SONG_TRACK_NAMES) {
+    if (!which.has(name)) continue;
+    const raw = content(AI_TRACK_TO_TRACK_KEY[name]);
+    (Array.isArray(raw) ? raw : [raw]).forEach((seq, bank) => {
+      if (!seq) return;
+      const { locks, past } = aiLocksOf(name, seq, ex.steps, bank);
+      out.push(...locks);
+      if (past > 0) ex.lose(`${AI_TRACK_TO_TRACK_KEY[name]} ${label}`, `${past} parameter lock${past === 1 ? '' : 's'} past step ${ex.steps} (the song length) not exported`);
+    });
+  }
+  return out;
+}
+
 /** Drop tracks that say nothing (no notes, no hits, no params) from a single-pattern song. */
 function pruneEmpty(tracks: AISongTracks): AISongTracks {
   const out: AISongTracks = {};
@@ -531,7 +553,7 @@ function pruneEmpty(tracks: AISongTracks): AISongTracks {
 }
 
 /**
- * Write `song` as an AI song. v1.0 when it plays one 32-step pattern, else
+ * Write `song` as an AI song. v1.0 when it plays one 32-step pattern without locks, else
  * v1.1: `tracks` for a single measure every track plays from slot 0,
  * `patterns` + `song` otherwise.
  */
@@ -574,11 +596,13 @@ export function exportAISong(song: SavedSongData, options: AISongExportOptions =
     const live = (key: TrackKey) => (rows.length === 0 ? song.pattern[key] : storage[key]?.[0] ?? song.pattern[key]);
     for (const key of TRACK_KEYS) exportedSlots[key].add(rows.length === 0 ? active[key] ?? 0 : 0);
     const tracks = pruneEmpty(withParams(patternTracks(ex, song, live, all, rows.length === 0 ? 'pattern' : 'slot 0', true), songParams));
-    const v10 = rows.length === 0 && steps === 32;
+    const locks = patternLocks(ex, live, all, rows.length === 0 ? 'pattern' : 'slot 0');
+    const v10 = rows.length === 0 && steps === 32 && locks.length === 0;
     out = {
       meta: defaultMeta(options.meta, v10 ? '1.0' : '1.1'),
       globals: v10 ? globals : { ...globals, stepCount: steps },
       tracks,
+      ...(locks.length > 0 ? { locks } : {}),
     };
     if (lanes.songWide.length > 0) out.automation = lanes.songWide;
   } else {
@@ -624,7 +648,8 @@ function exportSongBlock(
       const params = slotParams(song, name, slot, firstSeen[name], ex);
       if (params) tracks[name] = { ...tracks[name]!, params };
     }
-    patterns[slotPatternId(slot)] = { tracks };
+    const locks = patternLocks(ex, slotContent(slot), which, `slot ${slot}`);
+    patterns[slotPatternId(slot)] = { tracks, ...(locks.length > 0 ? { locks } : {}) };
   }
 
   // A track's song params live on the first pattern it plays; a track the song

@@ -164,40 +164,41 @@ export class Open303Manager {
     }
 
     /**
-     * Apply parameters to bass1 (used by partB)
+     * Apply parameters to bass1 (used by partB). They land on the frame of
+     * `audioTime`, or on the next block without one.
      */
-    applyBass1Params(params: { filterCutoff: number; filterResonance: number; filterMode?: number; decay: number; volume: number; pan?: number }, waveform: 'saw' | 'sqr'): void {
+    applyBass1Params(params: { filterCutoff: number; filterResonance: number; filterMode?: number; decay: number; volume: number; pan?: number }, waveform: 'saw' | 'sqr', audioTime?: number): void {
         if (!this.bass1Ready || !this.bass1) return;
 
-        this.bass1.setWaveform(waveform === 'sqr' ? 1.0 : 0.0);
-        this.bass1.setCutoff(Math.max(0, Math.min(1, params.filterCutoff / 8000)));
-        this.bass1.setResonance(Math.max(0, Math.min(1, params.filterResonance / 20)));
-        this.bass1.setFilterMode(Math.max(0, Math.min(1, params.filterMode ?? 0)));
-        this.bass1.setDecay(Math.max(0, Math.min(1, params.decay)));
-        this.bass1.setVolume(params.volume);
+        this.bass1.setWaveform(waveform === 'sqr' ? 1.0 : 0.0, audioTime);
+        this.bass1.setCutoff(Math.max(0, Math.min(1, params.filterCutoff / 8000)), audioTime);
+        this.bass1.setResonance(Math.max(0, Math.min(1, params.filterResonance / 20)), audioTime);
+        this.bass1.setFilterMode(Math.max(0, Math.min(1, params.filterMode ?? 0)), audioTime);
+        this.bass1.setDecay(Math.max(0, Math.min(1, params.decay)), audioTime);
+        this.bass1.setVolume(params.volume, audioTime);
 
         if (params.pan !== undefined) {
-            this.setBass1Pan(params.pan);
+            this.setBass1Pan(params.pan, audioTime);
         }
     }
 
     /**
      * Apply parameters to bass2 (independent bass track)
      */
-    applyBass2Params(params: Bass2Params): void {
+    applyBass2Params(params: Bass2Params, audioTime?: number): void {
         if (!this.bass2Ready || !this.bass2) return;
 
-        this.bass2.setWaveform(params.waveform === '303-sqr' ? 1.0 : 0.0);
-        this.bass2.setCutoff(Math.max(0, Math.min(1, params.cutoff / 8000)));
-        this.bass2.setResonance(Math.max(0, Math.min(1, params.resonance / 20)));
-        this.bass2.setFilterMode(Math.max(0, Math.min(1, params.filterMode)));
-        this.bass2.setDecay(Math.max(0, Math.min(1, params.decay)));
-        this.bass2.setAccent(params.accent);
-        this.bass2.setEnvMod(params.envMod);
-        this.bass2.setVolume(params.volume);
+        this.bass2.setWaveform(params.waveform === '303-sqr' ? 1.0 : 0.0, audioTime);
+        this.bass2.setCutoff(Math.max(0, Math.min(1, params.cutoff / 8000)), audioTime);
+        this.bass2.setResonance(Math.max(0, Math.min(1, params.resonance / 20)), audioTime);
+        this.bass2.setFilterMode(Math.max(0, Math.min(1, params.filterMode)), audioTime);
+        this.bass2.setDecay(Math.max(0, Math.min(1, params.decay)), audioTime);
+        this.bass2.setAccent(params.accent, audioTime);
+        this.bass2.setEnvMod(params.envMod, audioTime);
+        this.bass2.setVolume(params.volume, audioTime);
 
         if (params.pan !== undefined) {
-            this.setBass2Pan(params.pan);
+            this.setBass2Pan(params.pan, audioTime);
         }
     }
 
@@ -205,18 +206,18 @@ export class Open303Manager {
      * Apply parameters to lead303 (used by partA / SYNTH A LEAD).
      * Shares the same SynthParams shape as applyBass1Params.
      */
-    applyLead303Params(params: { filterCutoff: number; filterResonance: number; filterMode?: number; decay: number; volume: number; pan?: number }, waveform: 'saw' | 'sqr'): void {
+    applyLead303Params(params: { filterCutoff: number; filterResonance: number; filterMode?: number; decay: number; volume: number; pan?: number }, waveform: 'saw' | 'sqr', audioTime?: number): void {
         if (!this.lead303Ready || !this.lead303) return;
 
-        this.lead303.setWaveform(waveform === 'sqr' ? 1.0 : 0.0);
-        this.lead303.setCutoff(Math.max(0, Math.min(1, params.filterCutoff / 8000)));
-        this.lead303.setResonance(Math.max(0, Math.min(1, params.filterResonance / 20)));
-        this.lead303.setFilterMode(Math.max(0, Math.min(1, params.filterMode ?? 0)));
-        this.lead303.setDecay(Math.max(0, Math.min(1, params.decay)));
-        this.lead303.setVolume(params.volume);
+        this.lead303.setWaveform(waveform === 'sqr' ? 1.0 : 0.0, audioTime);
+        this.lead303.setCutoff(Math.max(0, Math.min(1, params.filterCutoff / 8000)), audioTime);
+        this.lead303.setResonance(Math.max(0, Math.min(1, params.filterResonance / 20)), audioTime);
+        this.lead303.setFilterMode(Math.max(0, Math.min(1, params.filterMode ?? 0)), audioTime);
+        this.lead303.setDecay(Math.max(0, Math.min(1, params.decay)), audioTime);
+        this.lead303.setVolume(params.volume, audioTime);
 
         if (params.pan !== undefined) {
-            this.setLead303Pan(params.pan);
+            this.setLead303Pan(params.pan, audioTime);
         }
     }
 
@@ -322,8 +323,8 @@ export class Open303Manager {
     }
 
     /** Strip pan (the patch's `<voice>Pan` node; absent without StereoPanner). */
-    setVoicePan(voice: Open303VoiceId, pan: number): void {
-        this.strips[voice]?.panner?.pan.setValueAtTime(pan, this.now());
+    setVoicePan(voice: Open303VoiceId, pan: number, audioTime?: number): void {
+        this.strips[voice]?.panner?.pan.setValueAtTime(pan, this.now(audioTime));
     }
 
     setVoiceMute(voice: Open303VoiceId, muted: boolean): void {
@@ -333,9 +334,9 @@ export class Open303Manager {
     setBass1Volume(volume: number): void { this.setVoiceVolume('bass1', volume); }
     setBass2Volume(volume: number): void { this.setVoiceVolume('bass2', volume); }
     setLead303Volume(volume: number): void { this.setVoiceVolume('lead303', volume); }
-    setBass1Pan(pan: number): void { this.setVoicePan('bass1', pan); }
-    setBass2Pan(pan: number): void { this.setVoicePan('bass2', pan); }
-    setLead303Pan(pan: number): void { this.setVoicePan('lead303', pan); }
+    setBass1Pan(pan: number, audioTime?: number): void { this.setVoicePan('bass1', pan, audioTime); }
+    setBass2Pan(pan: number, audioTime?: number): void { this.setVoicePan('bass2', pan, audioTime); }
+    setLead303Pan(pan: number, audioTime?: number): void { this.setVoicePan('lead303', pan, audioTime); }
     setBass1Mute(muted: boolean): void { this.setVoiceMute('bass1', muted); }
     setBass2Mute(muted: boolean): void { this.setVoiceMute('bass2', muted); }
     setLead303Mute(muted: boolean): void { this.setVoiceMute('lead303', muted); }
@@ -452,7 +453,9 @@ export class Open303Manager {
             this.getVoice(voice)?.setLiveAbMix(value, audioTime);
             return;
         }
-        // Native AudioParam setters (pan, gain) — schedule ahead of time.
+        // Native AudioParam setters (pan, drive) — schedule ahead of time. The
+        // volume is the voice's own, the one every note re-sends (`apply*Params`);
+        // the strip's gain is its mute.
         const strip = this.strips[voice];
         if (func === 'setDrive') {
             this.setDrive(voice, value, audioTime);
@@ -461,10 +464,6 @@ export class Open303Manager {
         if (func === 'setPan') {
             strip?.panner?.pan.setValueAtTime(value, this.now(audioTime));
             return;
-        }
-        if (func === 'setVolume') {
-            strip?.gain.gain.setValueAtTime(value, this.now(audioTime));
-            // Also forward to the worklet so its internal gain state stays consistent with the GainNode.
         }
 
         // Worklet-routed params: postMessage with audioTime to be handled by the worklet.
@@ -557,14 +556,6 @@ export class Open303Manager {
                 strip.panner.pan.linearRampToValueAtTime(toValue, endTime);
             }
             return;
-        }
-        if (func === 'setVolume') {
-            if (strip) {
-                strip.gain.gain.setValueAtTime(fromValue, this.now(startTime));
-                strip.gain.gain.linearRampToValueAtTime(toValue, endTime);
-            }
-            // Also send interpolated snapshots to the worklet (same as the worklet path below)
-            // so its internal gain state mirrors the GainNode ramp.
         }
 
         // Worklet params: send interpolated snapshots.

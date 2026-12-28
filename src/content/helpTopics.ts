@@ -206,6 +206,23 @@ export const HELP_TOPICS: HelpTopic[] = [
     docLink: 'docs/automation.md',
   },
   {
+    id: 'parameter-locks',
+    title: 'Parameter locks — hold a step, turn a knob',
+    summary: 'Hold a step for half a second, then turn any knob: that step remembers the value.',
+    body:
+      'A lock sets a knob for one step only; the patch comes back on the next step. Locks are saved with the pattern and win over automation lanes. Steps with locks have an amber mark.\n\n' +
+      'With REC + PLAY on, a knob you turn writes a lock on every step it crosses.',
+    keywords: ['parameter lock', 'p-lock', 'motion sequence', 'motion', 'step', 'knob', 'hold', 'per step'],
+    category: 'automation',
+    steps: [
+      'Hold a step for half a second (or hold Enter / Space on it). On touch, keep the finger down.',
+      'Turn a knob. Click more steps to set them together.',
+      'Use the lock bar to clear a lock or make it glide (SMOOTH).',
+      'Press Escape or DONE to finish.',
+    ],
+    docLink: 'docs/automation.md',
+  },
+  {
     id: 'automation-rec-auto',
     title: 'REC AUTO — live automation recording',
     summary: 'Bottom bar REC AUTO arms capture while the transport is playing.',

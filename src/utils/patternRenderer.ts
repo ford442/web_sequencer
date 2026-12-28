@@ -17,7 +17,9 @@ import { renderNoteFxTimeline } from '../sequencer/noteFx/chain';
 import { chainIsActive, type NoteFxChain } from '../sequencer/noteFx/types';
 import type { NoteFxParamLookup } from '../sequencer/noteFx/params';
 import { macroEngineForWaveform } from '../engines/MacroParams';
-import { renderMacroBuffer, type OfflineMacroNote } from '../audio/offline/OfflineMacroEngine';
+import { lockedPatch } from '../sequencer/paramLocks/knobScale';
+import { hasLocks, locksAt } from '../sequencer/paramLocks/locks';
+import { renderMacroBuffer, type OfflineMacroNote, type OfflineMacroPatchChange } from '../audio/offline/OfflineMacroEngine';
 import { noteToMidi } from './musicTheory';
 
 export type PatternRenderEngines = RenderSynthEngines;
@@ -255,6 +257,30 @@ function macroNotes(sequence: PartSequence, stepDur: number, fxHits: Hit[] | nul
     return notes;
 }
 
+/**
+ * The part's patch along a macro render with parameter locks, as live playback
+ * sends it: a note takes the locked patch whole, and on every step the macro
+ * knobs go to that step's locks or back to the patch (the scheduler), while
+ * VOLUME and TUNE wait for the next note.
+ */
+function macroPatches(params: SynthParams, sequence: PartSequence, stepDur: number, fxHits: Hit[] | null): OfflineMacroPatchChange[] | undefined {
+    if (!hasLocks(sequence)) return undefined;
+    const onsets = new Set(fxHits?.map((hit) => Math.floor(hit.start)));
+    const out: OfflineMacroPatchChange[] = [];
+    let current = params;
+    sequence.steps.forEach((note, step) => {
+        const locked = lockedPatch('synthA', params, locksAt(sequence, step));
+        const next = (fxHits ? onsets.has(step) : note)
+            ? locked
+            : { ...current, macro: locked.macro };
+        const same = next.volume === current.volume && next.pitch === current.pitch
+            && JSON.stringify(next.macro) === JSON.stringify(current.macro);
+        if (!same) out.push({ startSeconds: step * stepDur, params: next });
+        current = next;
+    });
+    return out;
+}
+
 export async function renderSynthPattern(
     params: SynthParams,
     options: PatternRenderOptions,
@@ -263,8 +289,11 @@ export async function renderSynthPattern(
     throwIfAborted(signal);
     const automation = hasAutomation(options.automation) ? options.automation : undefined;
     const stepSeconds = stepDurationSeconds(tempo);
+    // A step's locks are on the patch its note renders with (BASS 2 arrives as SynthParams, under the same names).
+    const locked = hasLocks(sequence);
     const renderAutomatedHit = (note: string, start: number, lengthSteps: number) => {
-        const hit = automatedHit(params, automation, start, lengthSteps, stepSeconds);
+        const patch = locked ? lockedPatch('synthA', params, locksAt(sequence, Math.floor(start))) : params;
+        const hit = automatedHit(patch, automation, start, lengthSteps, stepSeconds);
         return renderSynthToBuffer(hit.params, note, stepSeconds * lengthSteps, engines, sampleRate, hit.curve);
     };
 
@@ -282,6 +311,7 @@ export async function renderSynthPattern(
             params,
             engine: macroEngine,
             notes: macroNotes(sequence, stepDur, fxHits),
+            patches: macroPatches(params, sequence, stepDur, fxHits),
             durationSeconds: sequence.steps.length * stepDur,
             sampleRate,
         });
@@ -297,13 +327,13 @@ export async function renderSynthPattern(
             fxHits,
             (note, lengthSteps, start) => renderAutomatedHit(note, start, lengthSteps),
             signal,
-            automation ? (hit) => String(hit.start) : undefined,
+            automation || locked ? (hit) => String(hit.start) : undefined,
         );
     }
 
     // The Pyodide freezer takes one set of params for the whole track, so an
-    // automated track renders per hit below.
-    if (engines?.pyodide && !automation) {
+    // automated or locked track renders per hit below.
+    if (engines?.pyodide && !automation && !locked) {
         const freezeParams = {
             ...params,
             waveform: mapWaveformForFreeze(params.waveform),
@@ -348,7 +378,7 @@ export async function renderDrumPattern(
         sampleRate,
         async (step) => {
             if (!sequence.steps[step]) return null;
-            return renderDrumToBuffer(drumType, params, sampleRate);
+            return renderDrumToBuffer(drumType, lockedPatch(drumType, params, locksAt(sequence, step)), sampleRate);
         },
         signal,
     );
@@ -381,14 +411,15 @@ export async function renderSamplerBankPattern(
         const time = hit.start * stepDur;
         const noteFreq = getTunedFrequency(hit.note, '12-TET', 'C');
         if (noteFreq === null) continue; // not a note name: never sounds
-        const playbackRate = (noteFreq / rootFreq) * bankParams.playbackSpeed;
+        const patch = lockedPatch('sampler', bankParams, locksAt(sequence, Math.floor(hit.start)));
+        const playbackRate = (noteFreq / rootFreq) * patch.playbackSpeed;
 
         const source = offlineCtx.createBufferSource();
         source.buffer = sampleBuffer;
         source.playbackRate.setValueAtTime(playbackRate, time);
 
         const gain = offlineCtx.createGain();
-        const velocity = hit.velocity * bankParams.volume;
+        const velocity = hit.velocity * patch.volume;
         gain.gain.setValueAtTime(velocity, time);
 
         source.connect(gain);

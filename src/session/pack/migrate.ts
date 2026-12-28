@@ -37,6 +37,8 @@ export const PACK_MIGRATIONS: Readonly<Record<number, PackMigration>> = {
    * divergence 3). Additive like v3.
    */
   3: (raw) => raw,
+  /** v4 → v5: a pattern may carry `locks` (parameter locks, knob positions per step). Additive like v3. */
+  4: (raw) => raw,
 };
 
 export interface MigrateOptions {

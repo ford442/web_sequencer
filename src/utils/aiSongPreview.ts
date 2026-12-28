@@ -39,6 +39,7 @@ import {
 import { pcfFilterToPcfSettings } from '../importers/rbs/applyImportedEngineState';
 import type { Open303LaneTarget } from '../audio/automation/laneResolver';
 import { NUM_STEPS } from '../constants';
+import { layLocks } from '../sequencer/paramLocks/locks';
 import { OfflineMixer } from '../audio/mixer/renderStrip';
 import { isChannelAudible, normalizeMixer } from '../audio/mixer/model';
 import { transportMixStore } from '../stores/transportMixStore';
@@ -109,7 +110,8 @@ function takeSteps(sequence: PartSequence | undefined, steps: number): PartSeque
     const source = sequence?.steps ?? [];
     const out: PartSequence['steps'] = Array.from({ length: steps }, () => null);
     for (let i = 0; i < Math.min(steps, source.length); i += 1) out[i] = source[i] ?? null;
-    return { steps: out };
+    const locks = layLocks(sequence, steps, (i) => i);
+    return locks ? { steps: out, locks } : { steps: out };
 }
 
 function hasNotes(sequence: PartSequence): boolean {
@@ -273,7 +275,7 @@ export async function renderSongPreview(
     const automation = resolveSynthLaneAutomation(
         song.automationLanes ?? [],
         laneTimeline,
-        synthTracks.map((track) => ({ target: track.slot, waveform: track.waveform })),
+        synthTracks.map((track) => ({ target: track.slot, waveform: track.waveform, patch: track.part, sequence: track.sequence })),
         // The preview bounces through the master chain, PCF stage included.
         { masterPcf: true },
     );

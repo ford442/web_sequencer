@@ -78,6 +78,79 @@ export function compactErrorLiterals(code: string, { messages }: { messages: boo
     return helper + out + code.slice(cursor);
 }
 
+/** The checks ajv spells out at every use, as helpers. Each returns exactly what the spelled-out form does. */
+const CHECK_HELPERS = [
+    "const n$ = (v) => typeof v == 'number' && isFinite(v);",
+    "const o$ = (v) => v && typeof v == 'object' && !Array.isArray(v);",
+    'const p$ = (errors, error) => { if (errors === null) return [error]; errors.push(error); return errors; };',
+    'const c$ = (errors, validate) => errors === null ? validate.errors : errors.concat(validate.errors);',
+].join('\n');
+
+/** `e$(…)` calls whose keyword, params and message follow from one or two values. */
+function errorShorthands(messages: boolean): { helper: string; pattern: RegExp; call: string }[] {
+    const text = (source: string) => source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // PATH and SCHEMA stay what they were; `value` is a number or a variable.
+    const form = (name: string, keyword: string, params: (v: string) => string, message: (v: string) => string, literal: (v: string) => string, value: string) => ({
+        helper: `const ${name} = (instancePath, schemaPath, v) => e$(instancePath, schemaPath + '/${keyword}', '${keyword}', ${params('v')}${messages ? `, ${message('v')}` : ''});`,
+        pattern: new RegExp(
+            `\\be\\$\\(([^,()]+),"([^"]*)/${keyword}","${keyword}",${text(params('@')).replace('@', `(${value})`)}${messages ? `,${text(literal('@')).replace('@', '\\3')}` : ''}\\)`,
+            'g',
+        ),
+        call: `${name}($1,"$2",$3)`,
+    });
+    const limit = String.raw`-?\d+(?:\.\d+)?`;
+    const bound = (name: string, keyword: string, op: string) =>
+        form(name, keyword, (v) => `{comparison: "${op}", limit: ${v}}`, (v) => `"must be ${op} " + ${v}`, (v) => `"must be ${op} ${v}"`, limit);
+    const size = (name: string, keyword: string, more: string, what: string) =>
+        form(name, keyword, (v) => `{limit: ${v}}`, (v) => `"must NOT have ${more} than " + ${v} + " ${what}"`, (v) => `"must NOT have ${more} than ${v} ${what}"`, limit);
+    return [
+        bound('g$', 'minimum', '>='),
+        bound('l$', 'maximum', '<='),
+        size('mi$', 'maxItems', 'more', 'items'),
+        size('ml$', 'maxLength', 'more', 'characters'),
+        size('nl$', 'minLength', 'fewer', 'characters'),
+        form('a$', 'additionalProperties', (v) => `{additionalProperty: ${v}}`, () => '"must NOT have additional properties"', () => '"must NOT have additional properties"', String.raw`\w+`),
+        form('r$', 'required', (v) => `{missingProperty: ${v}}`, (v) => `"must have required property '"+${v}+"'"`, (v) => `"must have required property '"+${v}+"'"`, String.raw`\w+`),
+        form('v$', 'enum', (v) => `{allowedValues: ${v}}`, () => '"must be equal to one of the allowed values"', () => '"must be equal to one of the allowed values"', String.raw`schema\d+[\w.[\]]*`),
+    ];
+}
+
+/**
+ * The second pass, over what {@link compactErrorLiterals} returns: the error calls and
+ * the checks that repeat hundreds of times become calls of shared helpers. A list of
+ * allowed strings is read from the schema that its error quotes anyway, and an optional
+ * property with nothing but a type loses the bookkeeping that can only say `true`.
+ * Verdicts and errors stay the same, member for member.
+ */
+export function compactChecks(code: string, { messages }: { messages: boolean }): string {
+    const shorthands = errorShorthands(messages);
+    let out = code;
+    for (const { pattern, call } of shorthands) out = out.replace(pattern, call);
+    out = out
+        // n$, o$
+        .replace(/\(typeof (data\d*) == "number"\) && \(isFinite\(\1\)\)/g, 'n$($1)')
+        .replace(/\b(data\d*) && typeof \1 == "object" && !Array\.isArray\(\1\)/g, 'o$($1)')
+        // `=== "a" || === "b" …`, where the error of the very same check quotes the list
+        .replace(
+            /if\(!\((\(*(data\d*) === "(?:[^"\\])*"\)(?: \|\| \(\2 === "(?:[^"\\])*"\)\)*)+)\)\)\{((?:validate\d+\.errors = \[|const err\d+ = )v\$\([^,()]+,"[^"]*",(schema\d+[\w.[\]]*)\))/g,
+            (_whole, _chain: string, data: string, error: string, list: string) => `if(!${list}.includes(${data})){${error}`,
+        )
+        // p$, c$
+        .replace(/if\(vErrors === null\)\{vErrors = \[(err\d+)\];\}else \{vErrors\.push\(\1\);\}/g, 'vErrors = p$(vErrors,$1);')
+        .replace(/vErrors = vErrors === null \? (validate\d+)\.errors : vErrors\.concat\(\1\.errors\);/g, 'vErrors = c$(vErrors,$1);')
+        // An optional number, string or boolean: past the check, `errors` has not moved.
+        .replace(
+            /if\((data\d*\.\w+) !== undefined\)\{let (data\d+) = \1;const (_errs\d+) = errors;if\(!\(n\$\(\2\)\)\)\{(validate\d+\.errors = \[t\$\([^()]*\)\];return false;)\}var (valid\d+) = \3 === errors;\}else \{var \5 = true;\}/g,
+            'if($1 !== undefined && !n$($1)){$4}var $5 = true;',
+        )
+        .replace(
+            /if\((data\d*\.\w+) !== undefined\)\{const (_errs\d+) = errors;if\(typeof \1 !== "(string|boolean)"\)\{(validate\d+\.errors = \[t\$\([^()]*\)\];return false;)\}var (valid\d+) = \2 === errors;\}else \{var \5 = true;\}/g,
+            'if($1 !== undefined && typeof $1 !== "$3"){$4}var $5 = true;',
+        )
+        .replace(/var (valid\d+) = true;if\(\1\)\{/g, 'var $1 = true;{');
+    return `${CHECK_HELPERS}\n${shorthands.map(({ helper }) => helper).join('\n')}\n${out}`;
+}
+
 type Json = Record<string, unknown>;
 
 /**

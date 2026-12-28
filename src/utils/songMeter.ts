@@ -8,6 +8,7 @@
 
 import { NUM_STEPS } from '@/constants';
 import type { PartSequence, TrackKey } from '@/types/pattern';
+import { layLocks } from '@/sequencer/paramLocks/locks';
 import {
     DEFAULT_TIME_SIGNATURE,
     stepsPerBar,
@@ -194,11 +195,13 @@ export function tileSteps<T>(steps: readonly (T | null | undefined)[] | undefine
     return out;
 }
 
-/** `tileSteps` for a whole `PartSequence`, including its per-step automation arrays. */
+/** `tileSteps` for a whole `PartSequence`, including its per-step automation arrays and parameter locks. */
 export function tilePartSequence(seq: PartSequence | null | undefined, length: number, loopLength: number): PartSequence {
     const out: PartSequence = { steps: tileSteps(seq?.steps, length, loopLength) };
     // RBS-imported rest steps (openrb-338) tile with their steps; absent stays absent.
     if (seq?.rests) out.rests = tileSteps(seq.rests, length, loopLength);
+    const locks = layLocks(seq, length, (i) => i % loopLength, loopLength);
+    if (locks) out.locks = locks;
     if (seq?.automation) {
         out.automation = {};
         for (const [param, values] of Object.entries(seq.automation)) {

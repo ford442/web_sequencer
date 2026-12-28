@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback } from 'react';
+import { stepHold } from '@/sequencer/paramLocks/stepHold';
 import { MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM } from '@/components/sequencer/constants';
 
 interface UseTimelineZoomOptions {
@@ -83,7 +84,8 @@ export function useTimelineZoom({ containerRef, zoom, onZoomChange }: UseTimelin
 
         const handlePointerDown = (e: PointerEvent) => {
             activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-            if (activePointers.size === 2) {
+            // Two fingers holding two steps for a parameter lock are not a pinch.
+            if (activePointers.size === 2 && stepHold.shown().length === 0) {
                 initialPinchDist = getPinchDist();
                 initialPinchZoom = zoomRef.current;
             }
