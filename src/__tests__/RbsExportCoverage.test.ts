@@ -166,11 +166,11 @@ describe('settings the file cannot hold', () => {
         };
         const text = exportSong(data, 'song', '909').warnings.join('\n');
         for (const expected of [
-            'SYNTH A pan', 'SYNTH A drive', 'SYNTH A distortion', "SYNTH B plays Hyphon's sawtooth synth", 'SYNTH B delay',
-            'KICK decay', 'KICK mixer level', 'KICK mixer pan', 'KICK EQ', 'KICK delay send', 'KICK reverb send',
+            "SYNTH A distortion is written as ReBirth's on/off switch", "SYNTH B plays Hyphon's sawtooth synth", 'SYNTH B delay',
+            'KICK decay', 'KICK pan is not exported: ReBirth has one pan', 'KICK EQ', 'KICK delay send', 'KICK reverb send',
             'SNARE is muted', 'CLOSED HAT per-step probability', 'CLOSED HAT per-step velocity', 'CLOSED HAT per-step vowel',
             'SYNTH A note effects', 'Audio track "Vox"', 'Patch bay changes', 'Plugin "acme.fuzz"', 'high-pass',
-            'one device', 'PCF step pattern', '909 kit',
+            'one device', 'PCF step pattern',
         ]) {
             expect(text).toContain(expected);
         }

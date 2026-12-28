@@ -153,20 +153,42 @@ setting at its default, or on a part with no notes, has no warning.
 | In the song | In the `.rbs` |
 |-------------|---------------|
 | Notes, rests, accent and slide of SYNTH A and of SYNTH B (or BASS 2 when SYNTH B is silent) | Yes, on the two TB-303s |
-| Kick, snare, closed and open hat steps | Yes, on the TR-808 (also when the song plays the 909 kit) |
+| Kick, snare, closed and open hat steps | Yes, on the TR-808 or TR-909, whichever kit is loaded at export |
 | Tempo, shuffle, song order, loop bars | Yes (tempo lanes: no) |
 | 303 knobs: cutoff, resonance, env mod, decay, accent, saw / square | Yes. One setting per part: pattern slots that recall other knobs are warned |
-| Lanes and clip lanes, **song mode**: 303 cutoff, resonance, env mod, decay, accent, volume (mixer level); master PCF cutoff, resonance, env amount | Yes, as knob moves where the lane moves the knob in Hyphon, inside the 16 steps each bar holds. PCF moves are heard only if the PCF is switched to a device |
+| Mixer level, pan and delay send; synth pan; 303 distortion on/off; drum level | Yes: [the mapping](#mixer-and-drum-knobs) |
+| Lanes and clip lanes, **song mode**: 303 cutoff, resonance, env mod, decay, accent, volume, drive (as on/off); `mixGain`, `mixPan`, `mixDelaySend` of the 303s and drums; master PCF cutoff, resonance, env amount | Yes, as knob moves where the lane moves the knob in Hyphon, inside the 16 steps each bar holds. PCF moves are heard only if the PCF is switched to a device |
 | Any other lane; a switched-off lane; every lane in **pattern mode** | No: a ReBirth pattern holds no knob moves |
 | Parameter locks | [Where they go](#where-they-go) |
-| Pan, drive, distortion, delay, filter type, mixer strip (level, pan, EQ, sends, mute, solo), master compressor | No |
-| Drum knobs changed from the kit; per-step velocity (drums), probability, pan, sends and other step fields | No |
+| Distortion amount and shape, delay time and feedback, filter type, EQ, reverb send, mute, solo, master compressor | No |
+| Drum pitch, decay, tone, noise changed from the kit; per-step velocity (drums), probability, pan, sends and other step fields | No |
 | Note effects, sampler, Prophecy, audio tracks, plugins, patch bay | No |
 | 32-step patterns | Squeezed into 16 steps: half the time, odd-step notes dropped |
 
+### Mixer and drum knobs
+
+ReBirth has four mixer channels (two 303s, TR-808, TR-909). 100 is what a new
+ReBirth song holds, so it stands for Hyphon's unity. The laws are the engine's,
+as OpenRB-338 reads them (`src/importers/rbs/mixerExport.ts`).
+
+| Hyphon | ReBirth knob | Law | Approximate where |
+|--------|--------------|-----|-------------------|
+| Fader / `mixGain` of a 303 | Channel level | 100 at 0 dB, one step per 0.37 dB; −60 dB is 0 | Nothing: Hyphon's +6 dB is 116 |
+| Fader / `mixGain` of a drum, and its VOLUME against the kit's | That instrument's LEVEL | amplitude goes with the knob squared: `100·√volume·10^(dB/40)` | Tops out at 127 (≈ +4 dB), with a warning |
+| Strip pan plus synth / drum pan, `mixPan` | Channel pan | −1 → 0, 0 → 64, 1 → 127 | ReBirth's pan law turns the far side down, not equal power |
+| Delay send, `mixDelaySend`; DELAY MIX of a non-303 synth | Channel delay send | 127 is unity, the level knob's curve | ReBirth's delay is not Hyphon's |
+| 303 DRIVE or a distortion source, `drive` lane | Channel distortion switch | on when above 0 | Amount and shape are not per channel in ReBirth |
+
+One knob for several drums: pan and delay send belong to the whole machine, and
+the TR-909 has one LEVEL for both hats. They are written when every drum with
+notes agrees, and named in a warning when not. Settings of a part with no notes
+are not written. Knob events kept from an imported `.rbs` win over these
+settings, with a warning where the two differ.
+
 Tests: `src/__tests__/RbsExportCoverage.test.ts` runs a lane for every
 automatable parameter the app defines and fails if one is neither in the file
-nor in a warning.
+nor in a warning. `openrb338/tests/rbs_export.rs` reads the exports back with
+OpenRB-338's own parser.
 
 ## Offline renders (stems, AI preview, 303 freeze)
 

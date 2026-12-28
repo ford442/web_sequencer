@@ -56,6 +56,7 @@ import {
   USRI_TITLE_MAX,
 } from './rebirthFormat';
 import { TICKS_PER_BAR } from './types';
+import { NEUTRAL_CHANNEL, type RbsChannel } from './mixerExport';
 
 export function writeU32BE(val: number): Uint8Array {
   const buf = new Uint8Array(4);
@@ -212,12 +213,13 @@ export function buildDevlPcfChunkPayload(options: {
 }
 
 /** `MIXR`: master level, compressor and PCF routing, then four 12-byte channels. */
-export function buildDevlMixrChunk(pcfDeviceId = 0): Uint8Array {
+export function buildDevlMixrChunk(pcfDeviceId = 0, channels: readonly RbsChannel[] = []): Uint8Array {
   const payload = new Uint8Array(MIXR_CHUNK_PAYLOAD_SIZE);
   payload[0] = MIXER_DEFAULTS.master;
   payload[2] = pcfDeviceId;
   for (let channel = 0; channel < 4; channel++) {
-    payload.set([1, MIXER_DEFAULTS.level, MIXER_DEFAULTS.pan, 0, 0], 16 + 12 * channel);
+    const { level, pan, delaySend, dist } = channels[channel] ?? NEUTRAL_CHANNEL;
+    payload.set([1, level, pan, delaySend, dist], 16 + 12 * channel);
   }
   return payload;
 }
@@ -252,8 +254,17 @@ const TR909_LAYOUT: DrumLayout = {
   openHat: TR909_OPEN_HAT_COLUMN,
 };
 
-function buildDrumChunk(layout: DrumLayout, patterns: DrumPattern[], shuffle: boolean): Uint8Array {
+/** Device knobs set over the defaults, by chunk offset (which is the TRAK controller). */
+export type DeviceKnobs = ReadonlyArray<{ offset: number; value: number }>;
+
+function buildDrumChunk(
+  layout: DrumLayout,
+  patterns: DrumPattern[],
+  shuffle: boolean,
+  knobs: DeviceKnobs = [],
+): Uint8Array {
   const payload = fixedChunk(layout.size, layout.defaults);
+  for (const { offset, value } of knobs) payload[offset] = value;
   for (let p = 0; p < TR808_PATTERN_COUNT; p++) {
     const patternOffset = layout.patternOffset + p * TR808_PATTERN_SIZE;
     payload[patternOffset] = shuffle ? 1 : 0;
@@ -291,6 +302,10 @@ export interface DevlOptions {
   drumKit?: '808' | '909';
   pcf?: Parameters<typeof buildDevlPcfChunkPayload>[0];
   mixrPcfId?: number;
+  /** The mixer channels (303 #1, 303 #2, 808, 909); absent: a new song's. */
+  mixerChannels?: readonly RbsChannel[];
+  /** Knobs of the drum machine `drumKit` names. */
+  drumKnobs?: DeviceKnobs;
   /** Set every pattern's shuffle flag (ReBirth applies GLOB shuffle only to flagged patterns). */
   shufflePatterns?: boolean;
 }
@@ -306,20 +321,22 @@ function buildDevicePayloads(options: DevlOptions): Array<[string, Uint8Array]> 
     drumKit = '808',
     pcf,
     mixrPcfId = 0,
+    mixerChannels,
+    drumKnobs,
     shufflePatterns = false,
   } = options;
   const drums = Array.isArray(drumPattern) ? drumPattern : [drumPattern];
 
   return [
-    ['MIXR', buildDevlMixrChunk(mixrPcfId)],
+    ['MIXR', buildDevlMixrChunk(mixrPcfId, mixerChannels)],
     ['DELY', fixedChunk(8, DELAY_DEFAULTS)],
     ['PCF ', buildDevlPcfChunkPayload(pcf)],
     ['DIST', fixedChunk(8, DIST_DEFAULTS)],
     ['COMP', fixedChunk(8, COMP_DEFAULTS)],
     ['303 ', buildDevl303ChunkPayload(tb303ASteps, tb303AParams, shufflePatterns)],
     ['303 ', buildDevl303ChunkPayload(tb303BSteps, tb303BParams, shufflePatterns)],
-    ['808 ', buildDrumChunk(TR808_LAYOUT, drumKit === '808' ? drums : [], shufflePatterns)],
-    ['909 ', buildDrumChunk(TR909_LAYOUT, drumKit === '909' ? drums : [], shufflePatterns)],
+    ['808 ', buildDrumChunk(TR808_LAYOUT, drumKit === '808' ? drums : [], shufflePatterns, drumKit === '808' ? drumKnobs : [])],
+    ['909 ', buildDrumChunk(TR909_LAYOUT, drumKit === '909' ? drums : [], shufflePatterns, drumKit === '909' ? drumKnobs : [])],
   ];
 }
 
