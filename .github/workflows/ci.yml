@@ -6,9 +6,10 @@ on:
   pull_request:
     branches: [main]
 
-# Cancel redundant in-progress runs when new commits are pushed to the same branch/PR.
+# A newer push to a pull request cancels the run it replaces. Each push to main gets a group
+# of its own, so nothing on main is cancelled or waits behind another run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
