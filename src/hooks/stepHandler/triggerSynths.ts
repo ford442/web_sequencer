@@ -69,6 +69,7 @@ export function triggerSynths(ctx: StepContext): void {
         }
         const at = knobsAt(ctx, trackKey);
         if (at !== undefined) noteParams.knobsAt = at;
+        noteParams.volumeAt = time;
         return noteParams;
     };
 
@@ -191,7 +192,7 @@ export function triggerSynths(ctx: StepContext): void {
 
     // Only Open303Manager takes BASS 2 params; the other 303 engines skip them.
     const applyBass2Params = () =>
-        (audioEngine.open303Engine as { applyBass2Params?: (p: Bass2Params, audioTime?: number) => void } | null | undefined)?.applyBass2Params?.(ctx.bass2, knobsAt(ctx, 'bass2'));
+        (audioEngine.open303Engine as { applyBass2Params?: (p: Bass2Params, audioTime?: number, volumeAt?: number) => void } | null | undefined)?.applyBass2Params?.(ctx.bass2, knobsAt(ctx, 'bass2'), time);
 
     const playBass2Notes = (notes: string | string[], at: number, lengthSteps: number | undefined, velocity: number, noteParams: SynthNoteParams, slide: boolean | undefined, peek: MidiPeek) => {
         // The built-in BASS 2 voice takes no slide or per-step velocity on a plain step; external gear gets both.

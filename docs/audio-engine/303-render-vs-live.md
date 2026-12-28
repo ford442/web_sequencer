@@ -16,7 +16,7 @@ What the reference is, traced through the code:
 
 | Stage | Live behaviour | Source |
 |-------|----------------|--------|
-| Knobs | Every note re-sends cutoff (`Hz / 8000`), resonance (`Q / 20`), decay and volume (BASS 2 also accent and env mod). | `playSynth` → `Open303Manager.apply*Params`; `useStepHandler` `applyBass2Params` |
+| Knobs | Every note re-sends cutoff (`Hz / 8000`), resonance (`Q / 20`), decay and volume (BASS 2 also accent and env mod). The step handler sends the volume on the step's frame, the others on the next block. | `playSynth` → `Open303Manager.apply*Params`; `useStepHandler` `applyBass2Params` |
 | Lanes | The scheduler sends each 303 lane's value on every step it covers, clamped to 0–1, on the step's frame. | `AutomationScheduler._apply303Param` |
 | Notes | A note-on on the step; its note-off `length` steps later, except a slid-into note, which gets none. A rest step sends nothing (rest records reach the openrb-338 voice only). | `playSynth`, `open303-processor.ts` `pushNote` |
 | Note discipline | Every native 303 voice (open303 family, jc303, high-fid) runs behind `hyphon::MonoNoteEngine`: **a note-on while a note is held releases it first**. The engine never sees a note-on with its gate open, so it **retriggers and never glides**, whatever the slide flag. | `emscripten/core/voice.h`, `NativeVoice<MonoNoteEngine<…>>` in each wrapper |
@@ -36,6 +36,7 @@ glides on a flagged note-on ([openrb338-voice.md](openrb338-voice.md)).
 | 4 | **Lanes held their last value** where live returns to the knob (a pattern-scoped lane in song mode, a clip that ends). | Cutoff / resonance / decay stuck after a lane ends. | `knobsOnNoteSteps`: on a note step with no lane value, the knob comes back, as `apply*Params` re-sends it. Lane values are clamped to 0–1 like the scheduler. |
 | 5 | **The AI song preview** rendered every 303 part through the generic synth. | Preview ≠ export ≠ live. | `renderSongPreview` uses the same `createStem303Renderer`; its result carries `voices303`. |
 | 6 | **Freeze** (`freezeThroughPatch`) rendered every 303 part through the generic synth. | A frozen 303 track did not sound like the live part or its stem. | `freezeThroughPatch` takes the track as `part303` and renders it with `createStem303Renderer` at the freeze's rate; the result carries `voices303`. A part the stem route keeps on the generic synth keeps it in the freeze, with the same reason. |
+| 7 | **A volume lane was not held for its step** ([#1820](https://github.com/ford442/web_sequencer/issues/1820)). Steps are posted 40–150 ms early and the knob re-send had no time, so the next note's VOLUME knob replaced the lane's value on the step still sounding. (The lane also turned the strip gain, squaring it, until #1824.) | Up to about 4 dB per step against the stem. | The volume is re-sent on its step's frame (`volumeAt`), ahead of the lane's record for that frame, which wins. A lane turns the voice only; the strip gain stays the mute. |
 
 Unchanged, and already matching: knob scaling, accent above velocity 100,
 BASS 2 at `playSynth`'s default velocity (always accented), TUNE, the exact
@@ -66,6 +67,8 @@ step grid, lane interpolation (both sides use `laneResolver`), the export rate.
 - `stemExport303.liveParity.test.ts` — knob re-send, drive changes, and the
   WaveShaper lookup against the spec.
 - `aiSongPreview.test.ts` — a 303 part in the preview goes through its voice.
+- `volumeLane.parity.test.ts` — the step handler's own records for a volume lane, replayed as the worklet
+  applies them at 40 and 150 ms lookahead, are within 0.1 dB per step of the stem on all three voices.
 - `trackFreezer.voice303.test.ts` — a frozen 303 part (SYNTH A / B, BASS 2; Stock Open303 and
   high-fid CPU) is the stem of the same part sample for sample, lanes included; each stem fallback
   (note FX, microtiming, ratchet, foreign stage, failed or non-finite render) keeps the generic
@@ -80,6 +83,6 @@ step grid, lane interpolation (both sides use `laneResolver`), the export rate.
 | **jc303 offline is Stock Open303 coefficients** | No TS / offline port of rosic Open303; reported per part as `degraded` in `voices303`. | jc303 parts render with the open303-family filter. |
 | **No glide on 303 slides, live or offline** (except openrb-338) | This is live behaviour (`MonoNoteEngine` retriggers), now matched. Making slides glide is a live change to the native voices (`hyphon_native`, needs `build:emcc`), not a render fix. | Slide flags only change the next note's note-off, not the sound. Worth its own issue if slides should glide. |
 | **Pan** | Stems are dry and centred by design for every track ([offline-graph.md](offline-graph.md)); the 303 strips' pan (BASS ±0.2 by default) is not in the stems or the dry master. | Stereo placement only. |
-| **Knob re-send timing** | Live, `apply*Params` posts without a time, so the knobs land when the message arrives — up to the scheduler's lookahead before the note — and can touch the previous note's tail. Offline applies them on the note's frame. Where a [parameter lock](../automation.md#parameter-locks) starts or ends they are posted with the step's time and land on its frame live as well. | Only where a lane ends mid-note; sub-step. |
+| **Knob re-send timing** | Live, `apply*Params` posts cutoff, resonance, decay (BASS 2 also accent and env mod) without a time, so they land when the message arrives — up to the scheduler's lookahead before the note. Offline applies them on the note's frame. VOLUME (#1820) and every knob where a [parameter lock](../automation.md#parameter-locks) starts or ends are posted with the step's time and land on its frame live as well. | The previous note's tail can take the next note's knobs; with a lane on one of these, its value is replaced for that tail on every step a note follows. Measured on a full-range fade: up to 0.27 dB per step (cutoff), 0.65 dB (resonance), under 0.1 dB (decay). |
 | **Microtiming, ratchets, note FX** | Not a one-note-per-step grid; the part keeps the generic synth and `voices303` says why. | Those parts. |
 | **8 s held-note release** | `MonoNoteEngine` releases a note held 8 s; that only closes the gate, which nothing audible reads. | None. |

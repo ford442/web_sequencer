@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 303 volume lanes are as loud live as in the stem (#1820)
+- **Playing.** A volume lane now holds its value for the whole step. The next note's VOLUME knob used to replace it for the last 40–150 ms of each step.
+- `docs/audio-engine/303-render-vs-live.md`.
+
 ### Faster exports: true-peak metering only where it can matter (#1817)
 - **Exports.** The loudness stage skips its interpolation filter for every block that provably cannot change the result. The files are bit-identical.
 - **Playing.** The master meter and limiter take about a third of their former CPU time on most music, and no more than before in the worst case.

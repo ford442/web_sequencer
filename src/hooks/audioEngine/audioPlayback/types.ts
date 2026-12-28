@@ -61,6 +61,11 @@ export interface SynthNoteParams {
    * it they go out ahead of the note, on the next block.
    */
   knobsAt?: number;
+  /**
+   * The step's frame, for the 303's VOLUME knob: sent there, it cannot
+   * overwrite a volume lane on the step before. Set by the step handler.
+   */
+  volumeAt?: number;
 }
 
 export interface DrumNoteParams {
