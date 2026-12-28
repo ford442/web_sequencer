@@ -13,6 +13,7 @@ import { helpDiscoveryStore } from '../stores/helpDiscoveryStore'
 import { HelpTip } from './help/HelpTip'
 import { LoadingButton } from './LoadingButton'
 import { historyPanelStore } from '../stores/historyPanelStore'
+import { setPanelStore } from '../stores/setPanelStore'
 import { stageStore } from '../stores/stageStore';
 
 interface BottomBarProps {
@@ -508,6 +509,17 @@ export const BottomBar = memo(function BottomBar({
                     data-testid="history-toggle"
                 >
                     HIST
+                </button>
+
+                {/* SET mode (#1818) */}
+                <button type="button"
+                    onClick={() => setPanelStore.set((open) => !open)}
+                    className="h-6 px-2 bg-zinc-800 text-gray-400 hover:text-white hover:bg-zinc-700 border border-zinc-600 flex items-center justify-center font-mono font-bold text-[9px] transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded hover:scale-105 active:scale-95"
+                    aria-label="Set list: several songs in one mix"
+                    title="Set list"
+                    data-testid="set-toggle"
+                >
+                    SET
                 </button>
 
                 {/* Help Button */}

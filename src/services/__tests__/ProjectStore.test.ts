@@ -125,6 +125,16 @@ describe('ProjectStore', () => {
         expect(loaded!.embeddedSamples).toBeUndefined();
     });
 
+    it('lists a project under the name it was saved with, and keeps the name out of the song', async () => {
+        await store.saveProject('named', makeSong(), { name: 'Warm up' });
+        await store.saveProject('plain', makeSong());
+
+        const names = Object.fromEntries((await store.listProjects()).map(({ id, name }) => [id, name]));
+        expect(names).toEqual({ named: 'Warm up', plain: undefined });
+        expect(await store.loadProject('named')).toEqual(await store.loadProject('plain'));
+        expect(await store.loadProjectSnapshot('named')).toEqual(await store.loadProjectSnapshot('plain'));
+    });
+
     it('round-trips Phoneme Painter edits on a sampler step, including elasticity (#1273)', async () => {
         const phonemes = [
             { id: 'eh', symbol: 'EH', start: 0.1, end: 0.5, pitchBend: 12, volume: 0.8, elasticity: 1.35 },

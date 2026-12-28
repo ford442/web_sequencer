@@ -1033,7 +1033,8 @@ if (budget) {
     //   - the WebRTC collab provider with its keys and protocol, fetched when
     //     somebody shares a song or joins a room;
     //   - STAGE and the video export (scenes, shaders, encoder, MP4 writer),
-    //     fetched when either is opened.
+    //     fetched when either is opened;
+    //   - the SET panel, fetched when it is opened.
     const lazyChunks = [
       {
         label: 'agent hook chunk',
@@ -1052,6 +1053,12 @@ if (budget) {
         file: named('StageRoot')[0],
         max: compressed.stageChunkMaxBytes,
         rule: 'src/stage/StageRoot.tsx must stay behind the lazy() import in StageHost.tsx',
+      },
+      {
+        label: 'set chunk',
+        file: named('SetPanel')[0],
+        max: compressed.setChunkMaxBytes,
+        rule: 'src/set/SetPanel.tsx must stay behind the lazy() import in ModalHosts.tsx',
       },
     ];
     for (const { label, file, max, rule } of lazyChunks) {

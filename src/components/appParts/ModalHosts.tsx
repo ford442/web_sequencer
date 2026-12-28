@@ -5,6 +5,7 @@ import { useUIModalsStore, uiModalsStore } from '@/stores/uiModalsStore'
 import { helpDiscoveryStore, useHelpDiscoveryStore } from '../../stores/helpDiscoveryStore'
 import { midiMapStore, useMidiMapStore } from '../../stores/midiMapStore'
 import { historyPanelStore } from '@/stores/historyPanelStore'
+import { setPanelStore } from '@/stores/setPanelStore'
 import { useValueStore } from '@/stores/valueStore'
 
 // Route-split: none of these render on first paint — each is behind a modal
@@ -17,6 +18,7 @@ const ExportModal = lazy(() => import('../ExportModal').then(module => ({ defaul
 const ExportReportDialog = lazy(() => import('../ExportReportDialog'));
 const VoiceEditor = lazy(() => import('../VoiceEditor').then(module => ({ default: module.VoiceEditor })));
 const HistoryPanel = lazy(() => import('../HistoryPanel'));
+const SetPanel = lazy(() => import('@/set/SetPanel'));
 const ShortcutsHelp = lazy(() => import('../ShortcutsHelp').then(module => ({ default: module.ShortcutsHelp })));
 const MidiMapPanel = lazy(() => import('../MidiMapPanel').then(module => ({ default: module.MidiMapPanel })));
 const GamepadDebugger = lazy(() => import('../GamepadDebugger').then(module => ({ default: module.GamepadDebugger })));
@@ -170,6 +172,12 @@ const HistoryPanelHost = React.memo(() => {
     return isOpen ? <Suspense fallback={null}><HistoryPanel onClose={closeHistoryPanel} /></Suspense> : null
 })
 
+const closeSetPanel = () => setPanelStore.set(false)
+const SetPanelHost = React.memo(() => {
+    const isOpen = useValueStore(setPanelStore)
+    return isOpen ? <PanelErrorBoundary panel="set"><Suspense fallback={null}><SetPanel onClose={closeSetPanel} /></Suspense></PanelErrorBoundary> : null
+})
+
 /** All of the app's lazy modals, in their original stacking order. */
 export function ModalHosts() {
     return (
@@ -185,6 +193,7 @@ export function ModalHosts() {
             <GamepadDebugHost />
             <MidiMapHost />
             <HistoryPanelHost />
+            <SetPanelHost />
         </>
     )
 }
