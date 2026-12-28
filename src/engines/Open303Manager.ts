@@ -166,8 +166,13 @@ export class Open303Manager {
     /**
      * Apply parameters to bass1 (used by partB). They land on the frame of
      * `audioTime`, or on the next block without one.
+     *
+     * The step handler also passes `volumeAt`, the step's frame, for the volume:
+     * a step is posted early, so an untimed volume would overwrite a volume
+     * lane's value on the step still sounding. The lane's record for the same
+     * frame is pushed later, and wins (#1820).
      */
-    applyBass1Params(params: { filterCutoff: number; filterResonance: number; filterMode?: number; decay: number; volume: number; pan?: number }, waveform: 'saw' | 'sqr', audioTime?: number): void {
+    applyBass1Params(params: { filterCutoff: number; filterResonance: number; filterMode?: number; decay: number; volume: number; pan?: number }, waveform: 'saw' | 'sqr', audioTime?: number, volumeAt = audioTime): void {
         if (!this.bass1Ready || !this.bass1) return;
 
         this.bass1.setWaveform(waveform === 'sqr' ? 1.0 : 0.0, audioTime);
@@ -175,7 +180,7 @@ export class Open303Manager {
         this.bass1.setResonance(Math.max(0, Math.min(1, params.filterResonance / 20)), audioTime);
         this.bass1.setFilterMode(Math.max(0, Math.min(1, params.filterMode ?? 0)), audioTime);
         this.bass1.setDecay(Math.max(0, Math.min(1, params.decay)), audioTime);
-        this.bass1.setVolume(params.volume, audioTime);
+        this.bass1.setVolume(params.volume, volumeAt);
 
         if (params.pan !== undefined) {
             this.setBass1Pan(params.pan, audioTime);
@@ -185,7 +190,7 @@ export class Open303Manager {
     /**
      * Apply parameters to bass2 (independent bass track)
      */
-    applyBass2Params(params: Bass2Params, audioTime?: number): void {
+    applyBass2Params(params: Bass2Params, audioTime?: number, volumeAt = audioTime): void {
         if (!this.bass2Ready || !this.bass2) return;
 
         this.bass2.setWaveform(params.waveform === '303-sqr' ? 1.0 : 0.0, audioTime);
@@ -195,7 +200,7 @@ export class Open303Manager {
         this.bass2.setDecay(Math.max(0, Math.min(1, params.decay)), audioTime);
         this.bass2.setAccent(params.accent, audioTime);
         this.bass2.setEnvMod(params.envMod, audioTime);
-        this.bass2.setVolume(params.volume, audioTime);
+        this.bass2.setVolume(params.volume, volumeAt);
 
         if (params.pan !== undefined) {
             this.setBass2Pan(params.pan, audioTime);
@@ -206,7 +211,7 @@ export class Open303Manager {
      * Apply parameters to lead303 (used by partA / SYNTH A LEAD).
      * Shares the same SynthParams shape as applyBass1Params.
      */
-    applyLead303Params(params: { filterCutoff: number; filterResonance: number; filterMode?: number; decay: number; volume: number; pan?: number }, waveform: 'saw' | 'sqr', audioTime?: number): void {
+    applyLead303Params(params: { filterCutoff: number; filterResonance: number; filterMode?: number; decay: number; volume: number; pan?: number }, waveform: 'saw' | 'sqr', audioTime?: number, volumeAt = audioTime): void {
         if (!this.lead303Ready || !this.lead303) return;
 
         this.lead303.setWaveform(waveform === 'sqr' ? 1.0 : 0.0, audioTime);
@@ -214,7 +219,7 @@ export class Open303Manager {
         this.lead303.setResonance(Math.max(0, Math.min(1, params.filterResonance / 20)), audioTime);
         this.lead303.setFilterMode(Math.max(0, Math.min(1, params.filterMode ?? 0)), audioTime);
         this.lead303.setDecay(Math.max(0, Math.min(1, params.decay)), audioTime);
-        this.lead303.setVolume(params.volume, audioTime);
+        this.lead303.setVolume(params.volume, volumeAt);
 
         if (params.pan !== undefined) {
             this.setLead303Pan(params.pan, audioTime);

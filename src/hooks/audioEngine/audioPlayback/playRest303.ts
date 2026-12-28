@@ -38,12 +38,12 @@ export function createPlayRest303(
       if (manager.isBass2Ready()) manager.restBass2(engineMidi, velocity, time, offTime, slide);
     } else if (track === "partB" && wave) {
       if (manager.isBass1Ready()) {
-        manager.applyBass1Params(effectiveParams, wave, noteParams?.knobsAt);
+        manager.applyBass1Params(effectiveParams, wave, noteParams?.knobsAt, noteParams?.volumeAt);
         manager.restBass1(engineMidi, velocity, time, offTime, slide);
       }
     } else if (track === "partA" && wave) {
       if (manager.isLead303Ready()) {
-        manager.applyLead303Params(effectiveParams, wave, noteParams?.knobsAt);
+        manager.applyLead303Params(effectiveParams, wave, noteParams?.knobsAt, noteParams?.volumeAt);
         manager.restLead303(engineMidi, velocity, time, offTime, slide);
       }
     }

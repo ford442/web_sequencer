@@ -176,6 +176,7 @@ export function createPlaySynth(
           effectiveParams,
           params.waveform === "303-sqr" ? "sqr" : "saw",
           noteParams?.knobsAt,
+          noteParams?.volumeAt,
         );
       }
     }
@@ -188,6 +189,7 @@ export function createPlaySynth(
           effectiveParams,
           params.waveform === "303-sqr" ? "sqr" : "saw",
           noteParams?.knobsAt,
+          noteParams?.volumeAt,
         );
       }
     }
