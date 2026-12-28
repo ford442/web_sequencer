@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react'
 import { useAppStateSelector, useAppStateSlice } from '../../contexts/AppStateContext'
+import { useAppStateGetter } from '../../contexts/useAppContexts'
 import { useTransportMixStore } from '../../stores/transportMixStore'
 import { usePianoRollStore } from '../../stores/pianoRollStore'
 import { mixPanelStore } from '../../stores/mixPanelStore'
@@ -10,6 +11,7 @@ import { SessionLauncher } from '../SessionLauncher'
 import { MobileTransportDock } from '../MobileTransportDock'
 import { LyricTrack } from '../LyricTrack'
 import { redoHuman, undoHuman, useUndoAvailability } from '../../collab/liveProject'
+import { stemInputOf } from '../../utils/stemInput'
 
 const SONG_KEYS = [
     'isSongModeOpen', 'songStructure', 'currentSongMeasure', 'backgroundImage', 'setBackgroundImage',
@@ -107,9 +109,12 @@ const ArrangementBody = React.memo(() => {
     const timeSignature = useTransportMixStore((m) => m.timeSignature)
     const trackLengths = useTransportMixStore((m) => m.trackLengths)
     const meter = React.useMemo(() => ({ stepCount, timeSignature, trackLengths }), [stepCount, timeSignature, trackLengths])
+    const getState = useAppStateGetter()
+    const getFreezeInput = React.useCallback(() => stemInputOf(getState()), [getState])
     return (
         <Suspense fallback={null}>
             <ArrangementView
+                getFreezeInput={getFreezeInput}
                 arrangement={s.arrangement}
                 meter={meter}
                 activeTrackSlots={s.activeTrackSlots}

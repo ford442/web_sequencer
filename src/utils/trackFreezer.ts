@@ -10,7 +10,7 @@
 import { log } from '@/utils/log';
 import type { PartSequence, SynthParams, UnifiedAutomationLane } from '@/types';
 import type { LaneTimeline } from '@/audio/automation/laneResolver';
-import type { Stem303Request } from '@/utils/stemExport303';
+import type { Stem303Renderer, Stem303Request } from '@/utils/stemExport303';
 import type { Stem303PartReport } from '@/utils/stemExportTypes';
 const initTrackFreezer = async () => {
     const m = await import('../wasm/trackFreezer.wasm?init');
@@ -25,6 +25,7 @@ import {
     type CompiledOfflineGraph,
     type OfflineGraphRenderResult,
 } from '@/audio/offline/compileOfflineGraph';
+import type { AudioGraphConfig } from '@/audio/graph/types';
 
 import type { TrackFreezerWasmExports } from '../shared/rt/assemblyScriptExports';
 // WASM Module Loader
@@ -185,8 +186,25 @@ export interface FreezePart303 extends Omit<Stem303Request, 'generic'> {
     signal?: AbortSignal;
 }
 
+/** The master FX input wired straight to the output, at unity. */
+const DRY_PATCH: AudioGraphConfig = {
+    id: 'freeze-dry',
+    name: 'Freeze (dry)',
+    nodes: [
+        { id: 'input', factory: 'gain', role: 'masterFxInput', config: { gain: 1 } },
+        { id: 'destination', factory: 'destination' },
+    ],
+    edges: [{ from: 'input', to: 'destination' }],
+};
+
 export interface FreezeThroughPatchOptions extends Omit<FreezeOptions, 'bpm'> {
     durationSeconds: number;
+    /**
+     * `live-patch` (default) prints the master FX and loudness stage into the
+     * freeze. `dry` leaves them out: for a freeze that plays back through the
+     * live master, which would otherwise be applied twice.
+     */
+    masterChain?: 'live-patch' | 'dry';
     /**
      * Schedule the sources; `input` is the live patch's master FX entry. For a
      * 303 part (`part303`) this runs only when the part keeps the generic synth.
@@ -204,6 +222,8 @@ export interface FreezeThroughPatchOptions extends Omit<FreezeOptions, 'bpm'> {
 export interface FreezeThroughPatchResult extends OfflineGraphRenderResult {
     /** One row if `part303` was a 303 part with notes: the voice it rendered through, or why not. Empty otherwise. */
     voices303: Stem303PartReport[];
+    /** The lanes a part that rendered through its 303 voice played, by lane target (`mergeRoutedAutomation`). */
+    automation303: Stem303Renderer['automation'];
 }
 
 /**
@@ -216,7 +236,7 @@ async function schedule303Part(
     compiled: CompiledOfflineGraph,
     part: FreezePart303,
     schedule: FreezeThroughPatchOptions['schedule'],
-): Promise<Stem303PartReport[]> {
+): Promise<Pick<FreezeThroughPatchResult, 'voices303' | 'automation303'>> {
     // Lazy: the 303 offline engines stay out of a freeze that has no 303 part.
     const { createStem303Renderer } = await import('@/utils/stemExport303');
     const { context } = compiled;
@@ -238,7 +258,7 @@ async function schedule303Part(
         source.connect(compiled.input);
         source.start(0);
     }
-    return renderer.reports;
+    return { voices303: renderer.reports, automation303: renderer.automation };
 }
 
 /**
@@ -258,18 +278,19 @@ async function schedule303Part(
 export const freezeThroughPatch = async (
     options: FreezeThroughPatchOptions,
 ): Promise<FreezeThroughPatchResult> => {
-    const { durationSeconds, schedule, part303, ...freezeOptions } = options;
-    let voices303: Stem303PartReport[] = [];
+    const { durationSeconds, schedule, part303, masterChain, ...freezeOptions } = options;
+    let routed: Pick<FreezeThroughPatchResult, 'voices303' | 'automation303'> = { voices303: [], automation303: new Map() };
     const rendered = await renderThroughOfflineGraph({
         durationSeconds,
         schedule: part303
-            ? async (compiled) => { voices303 = await schedule303Part(compiled, part303, schedule); }
+            ? async (compiled) => { routed = await schedule303Part(compiled, part303, schedule); }
             : schedule,
         sampleRate: freezeOptions.sampleRate,
         sampleRatePref: freezeOptions.sampleRatePref,
         liveSampleRate: freezeOptions.liveSampleRate ?? null,
+        ...(masterChain === 'dry' ? { patch: DRY_PATCH, wam2: null, loudness: { enabled: false } } : {}),
     });
-    return { ...rendered, voices303 };
+    return { ...rendered, ...routed };
 };
 
 /**

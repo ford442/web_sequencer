@@ -1,12 +1,11 @@
 import type { MutableRefObject } from 'react';
 import { getMasterPcf } from '../../audio/pcf/masterPcf';
 import type { HarmonizerConfig } from '../../engines/Harmonizer';
-import type { AudioEngine, PartSequence, SynthParams, TrackAnalysers } from '../../types';
+import type { AudioEngine, TrackAnalysers } from '../../types';
 import { WebGpuOscillator } from '../../engines/WebGpuOscillator';
 import { WasmOscillator } from '../../engines/WasmOscillator';
 import { Open303Manager } from '../../engines/Open303Manager';
 import { Harmonizer } from '../../engines/Harmonizer';
-import { renderSynthPattern } from '../../utils/patternRenderer';
 import {
     createAmbianceControls,
     createNoteOnSynth,
@@ -67,25 +66,6 @@ export function buildAudioEngine(
     const stopAllNotes = createStopAllNotes(refs);
     const stopTrackNotes = createStopTrackNotes(refs);
 
-    const renderSynthPartToBuffer = (params: SynthParams, sequence: PartSequence, tempo: number): Promise<AudioBuffer> => {
-        return renderSynthPattern(params, {
-            sequence,
-            tempo,
-            sampleRate: context.sampleRate,
-            engines: {
-                webGpuEngine: refs.gpuEngineRef.current ?? undefined,
-                wasmEngine: refs.wasmEngineRef.current ?? undefined,
-            },
-        });
-    };
-
-    const playBufferedPart = (buffer: AudioBuffer, time: number) => {
-        const src = context.createBufferSource();
-        src.buffer = buffer;
-        src.connect(refs.masterSaturationRef.current!);
-        src.start(time);
-    };
-
     const { playAmbiance, stopAmbiance, setAmbianceVolume } = createAmbianceControls(context, refs);
     const setMasterVolume = (value: number) => setMasterGainVolume(refs.masterGainRef, value);
     const setMasterSaturation = (amount: number) => setMasterGainSaturation(refs.masterSaturationRef, amount);
@@ -141,8 +121,6 @@ export function buildAudioEngine(
         stopAllNotes,
         stopTrackNotes,
         loadSampleToEngine: playbackFns.loadSampleToEngine,
-        renderSynthPartToBuffer,
-        playBufferedPart,
         playAmbiance,
         stopAmbiance,
         setAmbianceVolume,

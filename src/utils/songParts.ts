@@ -1,0 +1,165 @@
+/**
+ * The parts of a song, set up for a dry offline render: the timeline, the note
+ * FX, the automation lanes and the mixer strips, and one renderer per track.
+ *
+ * The stem export and the track freeze (`audio/audioTracks/freezeTrack.ts`)
+ * both render through this, so a frozen track is the stem of that track.
+ */
+import { NUM_STEPS } from '../constants';
+import type { TrackKey } from '../constants/appDefaults';
+import type { SynthParams, UnifiedAutomationLane } from '../types';
+import { OfflineMixer } from '../audio/mixer/renderStrip';
+import type { LaneTimeline } from '../audio/automation/laneResolver';
+import { resolveSynthLaneAutomation } from '../audio/offline/offlineLaneAutomation';
+import { measurePassStarts } from '../sequencer/noteFx/chain';
+import { noteFxLaneLookup } from '../sequencer/noteFx/runtime';
+import { chainIsActive, type NoteFxTrack } from '../sequencer/noteFx/types';
+import { automationStore } from '../stores/automationStore';
+import { mixerStore } from '../stores/mixerStore';
+import { noteFxStore } from '../stores/noteFxStore';
+import { transportMixStore } from '../stores/transportMixStore';
+import { bass2ToSynthParams, renderDrumPattern, renderSynthPattern, type PatternNoteFx } from './patternRenderer';
+import { trackLoopLength } from './songMeter';
+import { resolveSongTimeline, timelineDurationSeconds, type ResolvedTimeline } from './songTimeline';
+import type { Stem303Request, Stem303Track } from './stemExport303';
+import type { StemExportInput } from './stemExportTypes';
+import { renderSamplerBankStem, type SamplerBankStem } from './stemExportVocal';
+
+export type DrumTrack = 'kick' | 'snare' | 'closedHat' | 'openHat';
+
+/** The automation-lane target of each synth part. */
+export const SYNTH_LANE_TARGETS = { partA: 'synthA', partB: 'synthB', bass2: 'bass2' } as const satisfies Record<Stem303Track, string>;
+
+export interface SongPartsOptions {
+    sampleRate: number;
+    /** The arrangement; otherwise the current pattern, once. */
+    useSongMode: boolean;
+    /** The render bounces through the live master chain: the sends return there, and its PCF lanes play. */
+    liveMaster: boolean;
+    signal?: AbortSignal;
+}
+
+export interface SongParts {
+    timeline: ResolvedTimeline;
+    /** Frames of the whole timeline. */
+    targetLength: number;
+    stepSeconds: number;
+    automationLanes: readonly UnifiedAutomationLane[];
+    laneTimeline: LaneTimeline;
+    /** Each track goes through its strip (`mixer.apply`) after it is rendered (#1796). */
+    mixer: OfflineMixer;
+    /** The song's lanes as the synth parts play them, and what they cannot play. */
+    automation: ReturnType<typeof resolveSynthLaneAutomation>;
+    noteFxFor: (track: NoteFxTrack, salt?: number) => PatternNoteFx | undefined;
+    /** What `createStem303Renderer` renders for a synth part; `generic` is its non-303 path. */
+    synthRequest: (track: Stem303Track) => Stem303Request;
+    renderDrum: (track: DrumTrack) => Promise<AudioBuffer>;
+    renderSamplerBank: (bankIndex: number) => Promise<SamplerBankStem>;
+}
+
+export function createSongParts(input: StemExportInput, options: SongPartsOptions): SongParts {
+    const { sampleRate, useSongMode, liveMaster, signal } = options;
+    const { params, tempo } = input;
+    const stepCount = input.stepCount ?? NUM_STEPS;
+    const timeline = resolveSongTimeline(
+        input.songStructure,
+        input.trackStorage,
+        input.currentPattern,
+        useSongMode,
+        { stepCount: input.stepCount, trackLengths: input.trackLengths },
+        input.arrangement,
+    );
+    const seconds = timelineDurationSeconds(timeline.totalSteps, tempo);
+    const stepSeconds = seconds / Math.max(1, timeline.totalSteps);
+    const renderOpts = { tempo, sampleRate, signal, engines: input.engines };
+
+    // Note FX (#1345): the same chain the live step handler plays, one pass
+    // per track loop — re-anchored at each measure in song mode, as live.
+    const songNoteFx = input.noteFx ?? noteFxStore.exportChains();
+    const noteFxFor: SongParts['noteFxFor'] = (track, salt = 0) => {
+        const chain = songNoteFx[track];
+        if (!chainIsActive(chain)) return undefined;
+        const loopLength = trackLoopLength({ stepCount, trackLengths: input.trackLengths ?? {} }, track);
+        return {
+            chain,
+            loopLength,
+            passStarts: useSongMode ? measurePassStarts(timeline.measureStepCounts, loopLength) : undefined,
+            salt,
+            lookup: noteFxLaneLookup(track),
+        };
+    };
+
+    // Automation lanes (#1384): resolved onto the timeline exactly as the live
+    // scheduler plays them, measure by measure — clip lanes (#1494) layered
+    // over the song lanes on the steps their clips cover.
+    const automationLanes = input.automationLanes
+        ?? (automationStore.getState().playbackEnabled ? automationStore.exportLanes() : []);
+    const laneTimeline: LaneTimeline = {
+        totalSteps: timeline.totalSteps,
+        stepCount,
+        songMode: useSongMode,
+        arrangement: useSongMode ? input.arrangement : undefined,
+    };
+    const mixer = new OfflineMixer({
+        mixer: mixerStore.getSnapshot(),
+        lanes: automationLanes,
+        timeline: laneTimeline,
+        stepSeconds,
+        sampleRate,
+        reverbType: transportMixStore.getSnapshot().reverbType,
+        sends: liveMaster,
+    });
+    const automation = resolveSynthLaneAutomation(
+        automationLanes,
+        laneTimeline,
+        [
+            { target: 'synthA', waveform: params.synthA.waveform ?? '', patch: params.synthA, sequence: timeline.sequences.partA },
+            { target: 'synthB', waveform: params.synthB.waveform ?? '', patch: params.synthB, sequence: timeline.sequences.partB },
+            { target: 'bass2', waveform: params.bass2.waveform ?? '', patch: params.bass2, sequence: timeline.sequences.bass2 },
+        ],
+        { masterPcf: liveMaster },
+    );
+
+    const synthRequest: SongParts['synthRequest'] = (track) => {
+        const target = SYNTH_LANE_TARGETS[track];
+        const sequence = timeline.sequences[track];
+        const noteFx = noteFxFor(track);
+        const genericParams = (): SynthParams => (target === 'bass2' ? bass2ToSynthParams(params.bass2) : params[target]);
+        return {
+            track,
+            params: params[target],
+            sequence,
+            noteFxActive: noteFx !== undefined,
+            generic: () => renderSynthPattern(genericParams(), { ...renderOpts, sequence, noteFx, automation: automation.byTarget[target] }),
+        };
+    };
+
+    return {
+        timeline,
+        targetLength: Math.ceil(seconds * sampleRate),
+        stepSeconds,
+        automationLanes,
+        laneTimeline,
+        mixer,
+        automation,
+        noteFxFor,
+        synthRequest,
+        renderDrum: (track) => renderDrumPattern(track, params[track], { ...renderOpts, sequence: timeline.sequences[track] }),
+        renderSamplerBank: (bankIndex) => renderSamplerBankStem({
+            bankIndex,
+            sequence: timeline.sequences.sampler[bankIndex],
+            sampleBuffer: input.sampleBuffers?.[bankIndex] ?? null,
+            params: params.sampler[bankIndex],
+            tempo,
+            sampleRate,
+            signal,
+            noteFx: noteFxFor('sampler', bankIndex),
+            vocal: input.vocal,
+        }),
+    };
+}
+
+/** Tracks `createStem303Renderer` takes: the synth parts. */
+export function isSynthPart(track: TrackKey): track is Stem303Track {
+    return track in SYNTH_LANE_TARGETS;
+}

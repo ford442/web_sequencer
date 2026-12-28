@@ -10,7 +10,7 @@ export type { MultisampleBank } from '../engines/MultisampleGenerator';
 import type { SynthParams } from './synth';
 import type { DrumSound, KickParams, SnareParams, HatParams } from './drums';
 import type { SamplerBankParams } from './sampler';
-import type { PartSequence, ReverbType, SamplerNoteParams } from './pattern';
+import type { ReverbType, SamplerNoteParams } from './pattern';
 export type { ReverbType } from './pattern';
 
 /** Instruments that expose a color-coded expression LED in the rack UI. */
@@ -117,8 +117,6 @@ export interface AudioEngine {
 
   // Other existing methods
   loadSampleToEngine: (name: string, buffer: AudioBuffer, onProgress?: (progress: number) => void) => Promise<void> | void;
-  renderSynthPartToBuffer: (params: SynthParams, sequence: PartSequence, tempo: number) => Promise<AudioBuffer>;
-  playBufferedPart: (buffer: AudioBuffer, time: number) => void;
   playAmbiance: (url: string) => Promise<void>;
   stopAmbiance: () => void;
   setAmbianceVolume: (volume: number) => void;

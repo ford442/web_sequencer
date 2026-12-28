@@ -14,7 +14,8 @@ import { engineDegradationStore, type DegradationIssue } from '../stores/engineD
 import { getStoredSampleRatePref } from '../utils/audioContextPolicy';
 import { audioBufferToWav, type WavBitDepth } from '../utils/audioExport';
 import { createOfflineBuffer } from '../audio/offline/createOfflineContext';
-import type { StemExportInput, StemExportReport } from '../utils/stemExport';
+import type { StemExportReport } from '../utils/stemExport';
+import { stemInputOf } from '../utils/stemInput';
 import type { ExpressionLedTarget } from '../types/engine';
 import {
     bytesToBase64,
@@ -149,36 +150,6 @@ function waitForCommit(store: Store, quietMs = 200, timeoutMs = 5000): Promise<v
     });
 }
 
-/** The export modal's input, from the state `ExportModalBody` passes it. */
-function stemInput(s: AppState): StemExportInput {
-    const meter = transportMixStore.meterRef.current;
-    return {
-        songStructure: s.songStructure,
-        arrangement: s.arrangement,
-        trackStorage: s.trackStorage,
-        currentPattern: s.pattern,
-        tempo: s.tempo,
-        params: {
-            synthA: s.synthA, synthB: s.synthB, bass2: s.bass2,
-            kick: s.kick, snare: s.snare, closedHat: s.closedHat, openHat: s.openHat,
-            sampler: s.sampler,
-        },
-        engines: {
-            webGpuEngine: s.audioEngine?.webGpuEngine,
-            wasmEngine: s.audioEngine?.wasmEngine,
-            pyodide: s.pyodide,
-        },
-        sampleBuffers: s.sampleBuffers,
-        harmonizerActive: s.isHarmonizeActive,
-        vocal: {
-            alignments: s.sampler.map((_, bank) => s.audioEngine?.getAlignment?.(bank) ?? null),
-            tuning: s.currentScale,
-        },
-        stepCount: meter.stepCount,
-        trackLengths: meter.trackLengths,
-    };
-}
-
 async function fileResult(build: () => Promise<{ success: true; blob: Blob; filename: string; warnings: string[] } | { success: false; error: string; warnings: string[] }>): Promise<AgentExportResult> {
     try {
         const result = await build();
@@ -232,7 +203,7 @@ export function createAgentApi(store: Store): HyphonAgentApi {
             const { renderStemFiles } = await import('../utils/stemExport');
             // The export modal's defaults: song mode, live-patch master, the
             // stored sample-rate policy against the running context.
-            const { entries, report } = await renderStemFiles(stemInput(s), {
+            const { entries, report } = await renderStemFiles(stemInputOf(s), {
                 sampleRatePref: getStoredSampleRatePref(),
                 liveSampleRate: s.audioEngine?.context?.sampleRate ?? null,
                 bitDepth: options.bitDepth ?? 16,
