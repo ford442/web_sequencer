@@ -45,7 +45,8 @@ import {
   type RbsExportResult,
 } from './exporter-types';
 import { lockWarnings, type LockedTb303 } from './lockEvents';
-import { allLanesLost, laneTrakEvents, mixerRestValue, type LaneExportContext } from './laneExport';
+import { allLanesLost, laneTrakEvents, type LaneExportContext } from './laneExport';
+import { buildRbsMix, DRUM_LEVEL_DEFAULT, shadowedKnobWarnings, type RbsMix } from './mixerExport';
 import { unexportedSettings } from './coverage';
 import { TRAK_TRACK_INDEX, type Tb303Step, type DrumPattern } from './types';
 
@@ -80,11 +81,20 @@ function restValues(
   tb303A: Tb303DeviceParams,
   tb303B: Tb303DeviceParams,
   pcf: ReturnType<typeof pcfSettingsToDevlPayload>,
+  mix: RbsMix,
+  drumTrack: number,
 ): LaneExportContext['restValue'] {
   const tb303 = (p: Tb303DeviceParams) =>
     [undefined, undefined, p.tune, p.cutoff, p.resonance, p.envMod, p.decay, p.accent, p.waveform];
   return (trackIndex, controllerId) => {
-    if (trackIndex === 0) return mixerRestValue(controllerId);
+    if (trackIndex === TRAK_TRACK_INDEX.MIXER) {
+      // Controllers 6 + 6·channel + (level, pan, delay send, dist).
+      const channel = mix.channels[Math.floor((controllerId - 6) / 6)];
+      return channel && [channel.level, channel.pan, channel.delaySend, channel.dist][(controllerId - 6) % 6];
+    }
+    if (trackIndex === drumTrack) {
+      return mix.drumParams.find((p) => p.offset === controllerId)?.value ?? DRUM_LEVEL_DEFAULT;
+    }
     if (trackIndex === TRAK_TRACK_INDEX.TB303_1) return tb303(tb303A)[controllerId];
     if (trackIndex === TRAK_TRACK_INDEX.TB303_2) return tb303(tb303B)[controllerId];
     if (trackIndex === TRAK_TRACK_INDEX.PCF) {
@@ -295,13 +305,27 @@ export class RbsExporter {
       knobs,
     });
     const source = song.exportSource;
+    const secondTb303 = include303B ? (opts.tb303BSource === 'bass2' ? 'bass2' : 'synthB') : null;
+    const parts: TrackKey[] = [opts.tb303ASource, ...(include303B ? [opts.tb303BSource] : []), 'kick', 'snare', 'closedHat', 'openHat'];
+    const bank = isSongExport ? arrangement.trackStorage : undefined;
+    const sequences = (part: TrackKey) => (part === 'sampler' ? [] : bank ? bank[part] : [song.pattern[part]]);
+    const sounding = new Set(parts.filter((part) => sequences(part).some(hasNotes)));
+    const mix = source ? buildRbsMix(source.data, { sounding, secondTb303, drumKit }) : undefined;
+    if (mix) warnings.push(...mix.warnings);
+
     let laneEvents: RbsTrakEvent[] | undefined;
-    if (source && isSongExport) {
+    if (source && mix && isSongExport) {
+      const preserved = [...(arrangement.trakEvents ?? []), ...(arrangement.trakParamEvents ?? [])];
+      const drumTrack = drumKit === '909' ? TRAK_TRACK_INDEX.TR909 : TRAK_TRACK_INDEX.TR808;
+      warnings.push(...shadowedKnobWarnings(mix, preserved, drumKit));
       const lanes = laneTrakEvents(source.lanes, {
-        secondTb303: include303B ? (opts.tb303BSource === 'bass2' ? 'bass2' : 'synthB') : null,
+        secondTb303,
         halve: collapse,
-        restValue: restValues(tb303AParams, tb303BParams, pcfPayload),
-        preserved: [...(arrangement.trakEvents ?? []), ...(arrangement.trakParamEvents ?? [])],
+        drumKit,
+        sounding,
+        drumVolumes: mix.drumVolumes,
+        restValue: restValues(tb303AParams, tb303BParams, pcfPayload, mix, drumTrack),
+        preserved,
       });
       laneEvents = lanes.events;
       warnings.push(...lanes.warnings);
@@ -326,21 +350,19 @@ export class RbsExporter {
         },
       })
       : undefined;
-    const { sampler, ...parts } = song.pattern;
+    const { sampler, ...loop } = song.pattern;
     warnings.push(...lockWarnings(
-      { ...(isSongExport ? arrangement.trackStorage : Object.fromEntries(Object.entries(parts).map(([key, seq]) => [key, [seq]]))), sampler },
+      { ...(isSongExport ? arrangement.trackStorage : Object.fromEntries(Object.entries(loop).map(([key, seq]) => [key, [seq]]))), sampler },
       [opts.tb303ASource, ...(include303B ? [opts.tb303BSource] : [])],
       isSongExport,
     ));
 
     if (source) {
-      const parts: TrackKey[] = [opts.tb303ASource, ...(include303B ? [opts.tb303BSource] : []), 'kick', 'snare', 'closedHat', 'openHat'];
-      const storage = isSongExport ? arrangement.trackStorage : undefined;
       warnings.push(...unexportedSettings(source.data, {
         parts,
-        sequences: (part) => (part === 'sampler' ? [] : storage ? storage[part] : [song.pattern[part]]),
+        sequences,
         songMode: isSongExport,
-        drumKit: source.drumKit,
+        drumKit,
         stepCount: stepCount ?? song.pattern.partA.steps.length,
         collapse32: collapse,
       }));
@@ -371,6 +393,8 @@ export class RbsExporter {
         drumKit,
         pcf: pcfPayload,
         mixrPcfId: pcfRoute,
+        mixerChannels: mix?.channels,
+        drumKnobs: mix?.drumParams,
         shufflePatterns: shuffle > 0,
       },
       trakTracks,
@@ -548,7 +572,7 @@ export function hyphonSongFromSavedData(
       snare: data.params.snare,
       closedHat: data.params.closedHat,
       openHat: data.params.openHat,
-      drumKit: data.params.kick ? '808' : undefined,
+      drumKit: extras.drumKit ?? (data.params.kick ? '808' : undefined),
     },
     automation: unifiedLanesToHyphon(data.automationLanes),
     pcfFilter: data.pcfFilter,

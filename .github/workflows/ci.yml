@@ -248,6 +248,11 @@ jobs:
         # openrb338.wasm is bundled by default (GPL-3.0-or-later); `vite build` fails without it.
         run: pnpm run build:wasm:openrb338 && pnpm run vendor:pyodide && pnpm run build:web && node scripts/write-native-manifest.mjs --out dist/native-artifacts.json && node scripts/check-release-dist.mjs
 
+      - name: OpenRB-338 reads the exported .rbs
+        # Upstream's parser on the files the vitest suite keeps equal to the exporter's output (#1815).
+        working-directory: openrb338
+        run: cargo test --locked --test rbs_export
+
       - name: Bundle report (budget headroom, report only)
         # Never fails the job - the gate is check-release-dist.mjs above. This
         # only makes the headroom visible on the run page. For a before/after

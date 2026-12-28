@@ -24,6 +24,9 @@ libm = "=0.2.16"
 [dev-dependencies]
 # The reference: upstream's own engine at the revision the core was extracted from.
 orb-engine = { git = "https://github.com/pingw33n/openrb-338", rev = "88a1770c645a8d29688f4941ed5672e81d1f8cf7" }
+# Upstream's `.rbs` parser, to check what Hyphon exports (tests/rbs_export.rs). A later revision
+# than the engine's: the check needs `rbs::json`, which refuses what the engine would drop.
+rbs_reader = { package = "rbs", git = "https://github.com/pingw33n/openrb-338", rev = "9baaccd573b153d9e9387b0fcbe8a5611703cc96" }
 # Reads openrb338.wasm for the render-path check (examples/render_path.rs).
 wasmparser = { version = "0.240", default-features = false, features = ["std", "simd"] }
 

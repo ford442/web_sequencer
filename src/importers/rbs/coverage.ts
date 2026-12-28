@@ -90,10 +90,7 @@ function mixerWarnings(data: SavedSongData, parts: readonly TrackKey[]): string[
     const strip: MixerStrip = mixer[part];
     const label = PART_LABELS[part];
     const lost: string[] = [];
-    if (strip.gainDb !== 0) lost.push('mixer level');
-    if (strip.pan !== 0) lost.push('mixer pan');
     if (!isFlatEq4(strip.eq)) lost.push('EQ');
-    if (strip.delaySend > 0) lost.push('delay send');
     if (strip.reverbSend > 0) lost.push('reverb send');
     warnings.push(...lost.map((name) => `${label} ${name} is not exported.`));
     if (!isChannelAudible(mixer, part)) warnings.push(`${label} is muted in Hyphon, but ReBirth will play its notes.`);
@@ -110,37 +107,39 @@ function audioTrackWarnings(data: SavedSongData): string[] {
   });
 }
 
+const distortionSwitchOnly = (label: string) =>
+  `${label} distortion is written as ReBirth's on/off switch: its amount and shape are not exported.`;
+
 const SUBTRACTIVE_WAVEFORMS = new Set(['sawtooth', 'square', 'sine', 'triangle']);
 
 function synthWarnings(part: 'partA' | 'partB', params: SynthParams): string[] {
   const label = PART_LABELS[part];
   const is303 = params.waveform === '303-saw' || params.waveform === '303-sqr';
   const lost: string[] = [];
-  if (params.pan) lost.push(`${label} pan is not exported.`);
-  if (params.drive) lost.push(`${label} drive is not exported.`);
-  if (params.distortionSource && params.distortionSource !== 'none') lost.push(`${label} distortion is not exported.`);
+  if (params.drive || (params.distortionSource && params.distortionSource !== 'none')) lost.push(distortionSwitchOnly(label));
   // A 303 voice has its own filter and envelope and no delay of its own.
   if (!is303) {
     if (SUBTRACTIVE_WAVEFORMS.has(params.waveform)) {
       lost.push(`${label} plays Hyphon's ${params.waveform} synth: ReBirth plays it on a TB-303, without its envelope.`);
     }
-    if (params.delayMix > 0) lost.push(`${label} delay is not exported.`);
+    if (params.delayMix > 0) {
+      lost.push(`${label} delay is written as a send to ReBirth's delay: its time and feedback are not exported.`);
+    }
     if (params.filterType && params.filterType !== 'lp') lost.push(`${label} ${params.filterType} filter is not exported.`);
   }
   return lost;
 }
 
+/** Drum knobs the kit sets and ReBirth has no byte mapping for (level and pan are written). */
 function drumParamWarnings(data: SavedSongData, part: DrumPart, drumKit: DrumKitType): string[] {
   const params = data.params[part] as unknown as Record<string, unknown> | undefined;
   if (!params) return [];
   const fresh = DRUM_DEFAULTS[part] as unknown as Record<string, unknown>;
   const preset = getDrumKitDefaults(drumKit)[part] as unknown as Record<string, unknown>;
-  const changed = Object.keys(params).filter(
-    (key) => key !== 'pan' && typeof params[key] === 'number' && params[key] !== fresh[key] && params[key] !== preset[key],
-  );
-  const warnings = changed.map((key) => `${PART_LABELS[part]} ${key} is not exported: ReBirth plays its own kit settings.`);
-  if (params.pan) warnings.push(`${PART_LABELS[part]} pan is not exported.`);
-  return warnings;
+  return Object.keys(params)
+    .filter((key) => key !== 'pan' && key !== 'volume' && typeof params[key] === 'number'
+      && params[key] !== fresh[key] && params[key] !== preset[key])
+    .map((key) => `${PART_LABELS[part]} ${key} is not exported: ReBirth plays its own kit settings.`);
 }
 
 function partWarnings(data: SavedSongData, part: TrackKey, ctx: CoverageContext): string[] {
@@ -160,8 +159,7 @@ function partWarnings(data: SavedSongData, part: TrackKey, ctx: CoverageContext)
   if (part === 'partA') warnings.push(...synthWarnings(part, data.params.synthA));
   else if (part === 'partB') warnings.push(...synthWarnings(part, data.params.synthB));
   else if (part === 'bass2') {
-    if (data.params.bass2?.pan) warnings.push(`${label} pan is not exported.`);
-    if (data.params.bass2?.drive) warnings.push(`${label} drive is not exported.`);
+    if (data.params.bass2?.drive) warnings.push(distortionSwitchOnly(label));
   } else if (isDrum(part)) warnings.push(...drumParamWarnings(data, part, ctx.drumKit));
   return warnings;
 }
@@ -219,7 +217,7 @@ function slotKnobWarnings(data: SavedSongData, ctx: CoverageContext): string[] {
 }
 
 /** The master chain and what else sits outside the parts. */
-function deviceWarnings(data: SavedSongData, ctx: CoverageContext): string[] {
+function deviceWarnings(data: SavedSongData): string[] {
   const warnings = ['The master compressor is not exported: ReBirth\'s compressor is left off.'];
   const graph = data.audioGraph;
   if (graph && (graph.graph || graph.presetId !== 'classic-electribe')) {
@@ -236,9 +234,6 @@ function deviceWarnings(data: SavedSongData, ctx: CoverageContext): string[] {
     }
     if (pcf.pattern.some((v) => v !== 0)) warnings.push('The PCF step pattern is not exported: ReBirth gets its pattern 1.');
   }
-  if (ctx.drumKit === '909' && ctx.parts.some((part) => isDrum(part) && notes(ctx.sequences(part)).length)) {
-    warnings.push('The 909 kit is not exported: the drum patterns are written to the TR-808.');
-  }
   return warnings;
 }
 
@@ -252,6 +247,6 @@ export function unexportedSettings(data: SavedSongData, ctx: CoverageContext): s
     ...noteFxWarnings(data, ctx),
     ...slotKnobWarnings(data, ctx),
     ...audioTrackWarnings(data),
-    ...deviceWarnings(data, ctx),
+    ...deviceWarnings(data),
   ];
 }

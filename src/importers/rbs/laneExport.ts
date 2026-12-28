@@ -8,15 +8,26 @@
  * reason, for the export's warnings.
  */
 
-import { resolveLaneTimeline, isParkedPcfCutoffLane } from '../../audio/automation/laneResolver';
+import { resolveLaneTimeline, isParkedPcfCutoffLane, open303ParamForLane } from '../../audio/automation/laneResolver';
+import { isMixLaneParam, mixLaneValue } from '../../audio/mixer/mixParams';
 import { isNoteFxParameter } from '../../sequencer/noteFx/params';
-import type { UnifiedAutomationLane } from '../../types';
+import type { DrumKitType, UnifiedAutomationLane } from '../../types';
+import type { TrackKey } from '../../constants/appDefaults';
 import type { Arrangement } from '../../types/song';
-import { MIXER_DEFAULTS } from './rebirthFormat';
-import { MIXER_TRAK_CONTROLLER, resolveHyphonLaneToTrak, resolveTrakEventKind, TB303_TRAK_CONTROLLER } from './trakControllers';
+import { MIXER_TRAK_CONTROLLER, PCF_TRAK_CONTROLLER, resolveTrakEventKind, TB303_TRAK_CONTROLLER } from './trakControllers';
 import type { RbsTrakEvent } from './types';
-import { TICKS_PER_BAR, TICKS_PER_STEP } from './types';
-import { laneTargetLabel } from './exportLabels';
+import { TICKS_PER_BAR, TICKS_PER_STEP, TRAK_TRACK_INDEX } from './types';
+import { laneTargetLabel, PART_LABELS } from './exportLabels';
+import {
+  DRUM_PARTS,
+  drumLevelByte,
+  drumLevelController,
+  isDrumPart,
+  levelByte,
+  panByte,
+  sendByte,
+  type DrumPart,
+} from './mixerExport';
 
 /** What the lanes are read against: the song as it plays. */
 export interface LaneExportSource {
@@ -34,6 +45,12 @@ export interface LaneExportContext {
   secondTb303: 'synthB' | 'bass2' | null;
   /** 32-step patterns are written at half length. */
   halve: boolean;
+  /** The drum machine the drum parts are written to. */
+  drumKit: DrumKitType;
+  /** Parts with notes in the file. */
+  sounding: ReadonlySet<TrackKey>;
+  /** Each drum's VOLUME relative to its kit (`RbsMix.drumVolumes`). */
+  drumVolumes: Readonly<Record<DrumPart, number>>;
   /** The value the file's device chunks hold for a controller: where a knob goes when its lane ends. */
   restValue: (trackIndex: number, controllerId: number) => number | undefined;
   /**
@@ -65,22 +82,139 @@ function isImportedStepFlagLane(lane: UnifiedAutomationLane): boolean {
   );
 }
 
+/** A knob of the file, and the byte a lane value (0–1) becomes on it. */
+export interface LaneDestination {
+  trackIndex: number;
+  controllerId: number;
+  byte: (value: number) => number;
+}
+
+const knob = (value: number) => Math.max(0, Math.min(127, Math.round(value * 127)));
+
+const NO_KNOB = { reason: 'ReBirth has no such knob' };
+
+/** The mixer TRAK controller of a setting on channel 0..3 (303 #1, 303 #2, 808, 909). */
+const mixerController = (channel: number, field: 'level' | 'pan' | 'delaySend' | 'dist') =>
+  MIXER_TRAK_CONTROLLER.TB303A_MIX_LEVEL + 6 * channel + { level: 0, pan: 1, delaySend: 2, dist: 3 }[field];
+
+/** A strip lane (`mixGain`, `mixPan`, `mixDelaySend`) on mixer channel `channel`. */
+function stripDestination(parameter: string, channel: number): LaneDestination | { reason: string } {
+  const to = (field: 'level' | 'pan' | 'delaySend', byte: (unit: number) => number): LaneDestination => ({
+    trackIndex: TRAK_TRACK_INDEX.MIXER,
+    controllerId: mixerController(channel, field),
+    byte: (value) => byte(mixLaneValue(parameter, value)),
+  });
+  if (parameter === 'mixGain') return to('level', levelByte);
+  if (parameter === 'mixPan') return to('pan', panByte);
+  if (parameter === 'mixDelaySend') return to('delaySend', sendByte);
+  return NO_KNOB;
+}
+
+function drumDestination(
+  part: DrumPart,
+  parameter: string,
+  ctx: LaneExportContext,
+): LaneDestination | { reason: string } {
+  if (!isMixLaneParam(parameter)) return NO_KNOB;
+  if (!ctx.sounding.has(part)) return { reason: 'that drum has no notes' };
+  if (parameter === 'mixGain') {
+    return {
+      trackIndex: ctx.drumKit === '909' ? TRAK_TRACK_INDEX.TR909 : TRAK_TRACK_INDEX.TR808,
+      controllerId: drumLevelController(part, ctx.drumKit),
+      byte: (value) => drumLevelByte(ctx.drumVolumes[part], mixLaneValue(parameter, value)),
+    };
+  }
+  return stripDestination(parameter, ctx.drumKit === '909' ? 3 : 2);
+}
+
+function tb303Destination(
+  target: 'synthA' | 'synthB' | 'bass2',
+  parameter: string,
+  ctx: LaneExportContext,
+): LaneDestination | { reason: string } {
+  if (target !== 'synthA' && target !== ctx.secondTb303) {
+    return { reason: 'ReBirth has two TB-303s and this part is not on one of them' };
+  }
+  const channel = target === 'synthA' ? 0 : 1;
+  if (isMixLaneParam(parameter)) return stripDestination(parameter, channel);
+  const trackIndex = channel === 0 ? TRAK_TRACK_INDEX.TB303_1 : TRAK_TRACK_INDEX.TB303_2;
+  const onTrack = (controllerId: number): LaneDestination => ({ trackIndex, controllerId, byte: knob });
+  switch (open303ParamForLane(parameter)) {
+    case 'cutoff': return onTrack(TB303_TRAK_CONTROLLER.CUTOFF);
+    case 'resonance': return onTrack(TB303_TRAK_CONTROLLER.RESONANCE);
+    case 'envMod': return onTrack(TB303_TRAK_CONTROLLER.ENVMOD);
+    case 'decay': return onTrack(TB303_TRAK_CONTROLLER.DECAY);
+    case 'accent': return onTrack(TB303_TRAK_CONTROLLER.ACCENT);
+    case 'volume':
+      return { trackIndex: TRAK_TRACK_INDEX.MIXER, controllerId: mixerController(channel, 'level'), byte: knob };
+    case 'drive':
+      return {
+        trackIndex: TRAK_TRACK_INDEX.MIXER,
+        controllerId: mixerController(channel, 'dist'),
+        byte: (value) => (value > 0 ? 1 : 0),
+      };
+    case 'tuning': return { reason: "TB-303 TUNE is already used to fit the notes into ReBirth's range" };
+    default: return NO_KNOB;
+  }
+}
+
 /** Where a lane goes in the file, or why it goes nowhere. */
 export function laneDestination(
   lane: Pick<UnifiedAutomationLane, 'target' | 'parameter'>,
-  secondTb303: LaneExportContext['secondTb303'],
-): { trackIndex: number; controllerId: number } | { reason: string } {
+  ctx: LaneExportContext,
+): LaneDestination | { reason: string } {
   const { target, parameter } = lane;
   if (isNoteFxParameter(parameter)) return { reason: 'ReBirth has no note effects' };
-  if ((target === 'synthB' || target === 'bass2') && target !== secondTb303) {
-    return { reason: 'ReBirth has two TB-303s and this part is not on one of them' };
+  if (target === 'synthA' || target === 'synthB' || target === 'bass2') return tb303Destination(target, parameter, ctx);
+  if (isDrumPart(target)) return drumDestination(target, parameter, ctx);
+  if (target === 'master') {
+    const controllerId = {
+      pcfCutoff: PCF_TRAK_CONTROLLER.FREQUENCY,
+      pcfResonance: PCF_TRAK_CONTROLLER.RESONANCE,
+      pcfEnvAmount: PCF_TRAK_CONTROLLER.AMOUNT,
+    }[parameter];
+    if (controllerId !== undefined) return { trackIndex: TRAK_TRACK_INDEX.PCF, controllerId, byte: knob };
   }
-  const mapping = resolveHyphonLaneToTrak(target, parameter);
-  if (!mapping) return { reason: 'ReBirth has no such knob' };
-  if (mapping.trackIndex !== 0 && mapping.controllerId === TB303_TRAK_CONTROLLER.TUNE && mapping.trackIndex <= 2) {
-    return { reason: "TB-303 TUNE is already used to fit the notes into ReBirth's range" };
-  }
-  return mapping;
+  return NO_KNOB;
+}
+
+/** Everything about a part's lanes of one parameter that shapes what they play. */
+function laneShape(source: LaneExportSource, target: string, parameter: string): string {
+  const shape = (lane: UnifiedAutomationLane, span: readonly number[]) =>
+    lane.enabled && lane.target === target && lane.parameter === parameter && lane.points.length > 0
+      ? [JSON.stringify([span, lane.points, lane.scope, lane.patternIndex, lane.interpolation, lane.timeline])]
+      : [];
+  return [
+    ...source.lanes.flatMap((lane) => shape(lane, [])),
+    ...(source.arrangement?.clips ?? []).flatMap((clip) =>
+      ('lanes' in clip ? clip.lanes ?? [] : []).flatMap((lane) => shape(lane, [clip.startStep, clip.lengthSteps]))),
+  ].sort().join();
+}
+
+/**
+ * Why a drum lane on a knob several drums share is left out: ReBirth moves all
+ * of them, so every sounding drum on that knob has to play the same lane.
+ */
+function sharedKnobReason(
+  lane: UnifiedAutomationLane,
+  destination: LaneDestination,
+  source: LaneExportSource,
+  ctx: LaneExportContext,
+): string | null {
+  const { target, parameter } = lane;
+  if (!isDrumPart(target)) return null;
+  const others = DRUM_PARTS.filter((part) => {
+    if (part === target || !ctx.sounding.has(part)) return false;
+    const other = drumDestination(part, parameter, ctx);
+    return 'controllerId' in other && other.trackIndex === destination.trackIndex
+      && other.controllerId === destination.controllerId;
+  });
+  const mine = laneShape(source, target, parameter);
+  const differs = others.filter((part) => laneShape(source, part, parameter) !== mine
+    || (parameter === 'mixGain' && ctx.drumVolumes[part] !== ctx.drumVolumes[target]));
+  return differs.length
+    ? `ReBirth has one such knob for ${[target, ...others].map((part) => PART_LABELS[part]).join(', ')}, which do not move together`
+    : null;
 }
 
 /** The lanes written over one controller. */
@@ -93,15 +227,25 @@ function allLanes(source: LaneExportSource): UnifiedAutomationLane[] {
 }
 
 /** Warnings for a lane that has points but will not be written, or null when it can be. */
-function lostReason(lane: UnifiedAutomationLane, ctx: LaneExportContext, kept: ReadonlySet<string>): string | null {
+function lostReason(
+  lane: UnifiedAutomationLane,
+  source: LaneExportSource,
+  ctx: LaneExportContext,
+  kept: ReadonlySet<string>,
+): string | null {
   if (!lane.enabled) return 'the lane is switched off';
   if (isParkedPcfCutoffLane(lane)) return 'a master cutoff lane parked at 0 plays as no lane';
-  const destination = laneDestination(lane, ctx.secondTb303);
+  const destination = laneDestination(lane, ctx);
   if ('reason' in destination) return destination.reason;
   if (lane.source === 'rbs' && kept.has(keyOf(destination.trackIndex, destination.controllerId))) {
     return "the imported file's own knob moves are written instead";
   }
-  return null;
+  // `mixGain` and a 303's `volume` both move the channel's level knob.
+  if (open303ParamForLane(lane.parameter) === 'volume'
+    && allLanes(source).some((other) => other.enabled && other.target === lane.target && other.parameter === 'mixGain' && other.points.length > 0)) {
+    return 'the mixGain lane already moves that knob';
+  }
+  return sharedKnobReason(lane, destination, source, ctx);
 }
 
 const notExported = (lane: UnifiedAutomationLane, why: string) =>
@@ -123,9 +267,14 @@ export function laneTrakEvents(source: LaneExportSource, ctx: LaneExportContext)
   const kept = new Set((ctx.preserved ?? []).map((ev) => keyOf(ev.trackIndex, ev.controllerId)));
   for (const lane of allLanes(source)) {
     if (lane.points.length === 0 || isImportedStepFlagLane(lane)) continue;
-    const why = lostReason(lane, ctx, kept);
+    const why = lostReason(lane, source, ctx, kept);
     if (why) warnings.add(notExported(lane, why));
-    else written.push(lane);
+    else {
+      written.push(lane);
+      if (open303ParamForLane(lane.parameter) === 'drive') {
+        warnings.add(`Automation: ${laneName(lane)} is written as ReBirth's distortion switch, on or off.`);
+      }
+    }
   }
 
   const stepCount = Math.max(1, source.stepCount);
@@ -137,7 +286,7 @@ export function laneTrakEvents(source: LaneExportSource, ctx: LaneExportContext)
 
   // Only the lanes that have somewhere to go: the resolver's first-lane-wins
   // order is per parameter, so leaving the others out changes nothing.
-  const playable = (lane: UnifiedAutomationLane) => !lostReason(lane, ctx, kept) && !isImportedStepFlagLane(lane);
+  const playable = (lane: UnifiedAutomationLane) => !lostReason(lane, source, ctx, kept) && !isImportedStepFlagLane(lane);
   const arrangement = source.arrangement
     ? {
       ...source.arrangement,
@@ -174,13 +323,11 @@ export function laneTrakEvents(source: LaneExportSource, ctx: LaneExportContext)
       const tick = bar * TICKS_PER_BAR + pos * stepTicks;
       const values = new Map<string, { trackIndex: number; controllerId: number; value: number }>();
       for (const { lane, value } of resolved[g] ?? []) {
-        const destination = laneDestination(lane, ctx.secondTb303);
+        const destination = laneDestination(lane, ctx);
         if ('reason' in destination) continue;
         heard.add(laneName(lane));
-        values.set(keyOf(destination.trackIndex, destination.controllerId), {
-          ...destination,
-          value: Math.max(0, Math.min(127, Math.round(value * 127))),
-        });
+        const { trackIndex, controllerId, byte } = destination;
+        values.set(keyOf(trackIndex, controllerId), { trackIndex, controllerId, value: byte(value) });
       }
       for (const [key, next] of values) {
         if (current.get(key)?.value !== next.value) emit(tick, next.trackIndex, next.controllerId, next.value);
@@ -209,11 +356,4 @@ export function overlayLaneEvents(events: RbsTrakEvent[], laneEvents: readonly R
   if (laneEvents.length === 0) return events;
   const driven = new Set(laneEvents.map((ev) => keyOf(ev.trackIndex, ev.controllerId)));
   return [...events.filter((ev) => !driven.has(keyOf(ev.trackIndex, ev.controllerId))), ...laneEvents];
-}
-
-/** The mixer track's value for a controller the MIXR chunk holds. */
-export function mixerRestValue(controllerId: number): number | undefined {
-  const first = MIXER_TRAK_CONTROLLER.TB303A_MIX_LEVEL;
-  if (controllerId < first) return undefined;
-  return [MIXER_DEFAULTS.level, MIXER_DEFAULTS.pan, 0, 0][(controllerId - first) % 6];
 }
