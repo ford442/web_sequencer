@@ -279,6 +279,16 @@ export class PcfEffect {
         this.sendMessage('set-transport', data);
     }
 
+    /** Whether the pattern takes its steps from `setPatternStep` instead of counting them (#1828). */
+    setExternalSteps(external: boolean): void {
+        this.sendMessage('set-transport', { external });
+    }
+
+    /** Move the pattern to `step` (steps since PLAY) at `audioTime`, with external steps on. */
+    setPatternStep(step: number, audioTime: number): void {
+        this.automationParam(PcfParam.PatternStep, step, audioTime);
+    }
+
     /**
      * Set automation-driven cutoff (overrides pattern modulation).
      * Pass -1 or undefined to return to pattern-driven mode.

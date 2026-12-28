@@ -31,7 +31,7 @@ import type { Arrangement, AudioTrackKey } from '@/types/song';
 import { playedClips, type PlayedClip } from '@/arrangement/takes';
 import type { SongWrap } from '@/arrangement/songPosition';
 import { SabClipRing, type ClipVoiceSpec } from '@/shared/rt/audioClipVoice';
-import { clipVoiceSpec, voiceEnds, type StepClock } from './clipTiming';
+import { clipVoiceSpec, stepSpanSeconds, voiceEnds, type StepClock } from './clipTiming';
 
 /** How far ahead a clip's voice is prepared. */
 export const PREFETCH_SECONDS = 1;
@@ -369,7 +369,7 @@ export class AudioClipPlayer {
         }
 
         // Clips that start within the prefetch window; a voice prepared for something else is given back.
-        const stepSeconds = 60 / (Math.max(1, clock.tempo) * 4);
+        const stepSeconds = clock.map ? stepSpanSeconds(pos, pos + 1, 0, clock) : 60 / (Math.max(1, clock.tempo) * 4);
         const horizon = Math.max(1, Math.ceil(PREFETCH_SECONDS / stepSeconds));
         const ahead = entriesAhead(clips, pos, wrap, horizon).filter((e) => this.trackIndex(e.clip.track) >= 0);
         const wanted = new Set(ahead.map(preparedFor));

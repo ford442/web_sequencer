@@ -8,6 +8,7 @@
 
 import type { Arrangement } from '@/types/song';
 import type { CompiledAudioGraph } from '@/audio/graph/types';
+import type { TempoMap } from '@/arrangement/tempoMap';
 import type { SongWrap } from '@/arrangement/songPosition';
 import { arrangementStore } from '@/stores/songRecordStore';
 
@@ -62,8 +63,8 @@ export const audioClips = {
     },
 
     /** The linear player reached song step `pos`, sounding at context time `time`. */
-    onSongStep(arrangement: Arrangement, pos: number, time: number, absStep: number, tempo: number, wrap: SongWrap): void {
-        if (host) host.onSongStep(arrangement, pos, time, absStep, tempo, wrap);
+    onSongStep(arrangement: Arrangement, pos: number, time: number, absStep: number, tempo: number, wrap: SongWrap, map: TempoMap | null = null): void {
+        if (host) host.onSongStep(arrangement, pos, time, absStep, tempo, wrap, map);
         else if (hasAudio(arrangement)) load();
     },
 

@@ -22,6 +22,8 @@ export const PcfParam = {
   ResonanceMidi: 1,
   /** Envelope amount 0–1, overriding the env-amount knob. */
   EnvAmountNorm: 2,
+  /** The pattern moves to this step, counted from PLAY, on the record's frame (`set-transport` with `external`, #1828). */
+  PatternStep: 3,
 } as const;
 
 export type PcfParamId = (typeof PcfParam)[keyof typeof PcfParam];

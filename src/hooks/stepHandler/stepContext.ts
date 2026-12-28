@@ -9,6 +9,7 @@ import type {
     SamplerParams, SnareParams, SynthParams, UnifiedAutomationLane,
 } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
+import type { StepTiming } from '../../arrangement/stepTiming';
 import type { ScaleDefinition } from '../../utils/musicTheory';
 import type { SongMeter } from '../../utils/songMeter';
 import type { FxNoteEvent, NoteFxTrack } from '../../sequencer/noteFx/types';
@@ -30,6 +31,8 @@ export interface StepContext {
     time: number;
     /** Seconds per step. */
     stepTime: number;
+    /** Time from this step on, in a song whose tempo changes (#1828). */
+    songTiming?: StepTiming;
     meter: SongMeter;
     pattern: Pattern;
     /** Step `key` reads in its own loop or clip; -1 is a rest. */
@@ -104,7 +107,12 @@ export function fxBucket(ctx: StepContext, track: NoteFxTrack, cacheKey: string,
 }
 
 export function fxTime(ctx: StepContext, e: FxNoteEvent, tStep: number): number {
-    return ctx.time + (e.start - tStep) * ctx.stepTime;
+    return ctx.time + (ctx.songTiming ? ctx.songTiming.at(e.start - tStep) : (e.start - tStep) * ctx.stepTime);
+}
+
+/** The step length a note of `lengthSteps` is played with: its own average when the tempo moves under it. */
+export function noteStepTime(ctx: StepContext, lengthSteps = 1): number {
+    return ctx.songTiming && lengthSteps > 0 ? ctx.songTiming.span(0, lengthSteps) / lengthSteps : ctx.stepTime;
 }
 
 const _chordScratch: string[] = [];

@@ -263,7 +263,7 @@ describe('live registry', () => {
         const context = fakeContext();
         const early = provider(context, { nodeId: 'a', config: {} })!.pcf!;
         const earlyTransport = vi.spyOn(early, 'setTransport');
-        const master = { setTransport: vi.fn() };
+        const master = { setTransport: vi.fn(), setExternalSteps: vi.fn() };
         broadcastPcfTransport(master, true, 128, 0);
         expect(master.setTransport).toHaveBeenCalledWith(true, 128, 0);
         expect(earlyTransport).toHaveBeenCalledWith(true, 128, 0);

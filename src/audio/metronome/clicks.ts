@@ -28,18 +28,26 @@ export interface ClickStep {
     first: boolean;
 }
 
+/** The bars of a song whose meter or tempo changes (#1828). */
+export interface ClickSong {
+    gridAt(step: number): { startStep: number; stepsPerBar: number; stepsPerBeat: number };
+    /** Seconds of this step, straight, when the tempo moves. */
+    stepSeconds?: number;
+}
+
 /**
  * The clicks to schedule when the clock posts a step. A beat on an odd step (a
  * meter in 16ths, a bar of odd length) is swung by the clock, so the even step
  * before it schedules it, a straight step after itself.
  */
-export function clicksForStep(info: ClickStep, grid: TransportGrid, tempo: number): Click[] {
+export function clicksForStep(info: ClickStep, grid: TransportGrid, tempo: number, song?: ClickSong): Click[] {
     const beatAt = (step: number, at: number): Click[] => {
-        const inBar = step % grid.stepsPerBar;
-        return inBar % grid.stepsPerBeat === 0 ? [{ at, accent: inBar === 0 }] : [];
+        const bar = song ? song.gridAt(step) : { ...grid, startStep: 0 };
+        const inBar = (step - bar.startStep) % bar.stepsPerBar;
+        return inBar % bar.stepsPerBeat === 0 ? [{ at, accent: inBar === 0 }] : [];
     };
     if (info.absStep % 2 !== 0) return info.first ? beatAt(info.step, info.time) : [];
-    return [...beatAt(info.step, info.time), ...beatAt(info.step + 1, info.time + straightStepSeconds(tempo))];
+    return [...beatAt(info.step, info.time), ...beatAt(info.step + 1, info.time + (song?.stepSeconds ?? straightStepSeconds(tempo)))];
 }
 
 /** Seconds a count-in of `bars` bars takes. */

@@ -24,6 +24,12 @@ import {
 } from '../audio/playback/PlaybackHealthMonitor';
 import { Open303Manager } from '../engines/Open303Manager';
 import { applyTrackParamSlotToEngine } from '../importers/rbs/applyImportedEngineState';
+import type { TempoMap } from '../arrangement/tempoMap';
+import { tempoMapTiming } from '../arrangement/stepTiming';
+import { songClock } from '../midi/clock/songClock';
+import { playingTempo } from '../sequencer/playingTempo';
+import { songTempoMap } from '../stores/tempoMapStore';
+import { followSongTempo } from './stepHandler/followSongTempo';
 import { arrangementEnd } from '../arrangement/model';
 import { nextSongStep, songStepOfRun, songWrapAt } from '../arrangement/songPosition';
 import { isTimelineRecording, timelineTap } from '../stores/timelineRecordStore';
@@ -181,14 +187,14 @@ export const useStepHandler = ({
         let sessionSlots: Partial<Record<TrackKey, number | null>> | null = null;
 
         if (sessionClockRef) {
-            sessionClockRef.current = { step, audioTime: time, tempo };
+            sessionClockRef.current = { step, audioTime: time, tempo: playingTempo.get() };
         }
         const sessionEngine = sessionEngineRef?.current;
         if (sessionEngine) {
             const tick = sessionEngine.tick({
                 step,
                 audioTime: time,
-                tempo,
+                tempo: playingTempo.get(),
                 ...transportGrid(meter),
                 swing: swingPercentToClock(meter.swing),
                 isPlaying: true,
@@ -221,6 +227,8 @@ export const useStepHandler = ({
         // The linear player hands each track its clip-local step (loops
         // re-anchor at each clip); pattern and session playback run free from PLAY.
         let arrangementSteps: ArrangementFrame | null = null;
+        // The song's tempo map while it times the steps (#1828); null: every step lasts the same.
+        let songMap: TempoMap | null = null;
 
         // Session clip playback overlays the live pattern (stopped tracks are silent).
         if (sessionEngine?.hasPlaying()) {
@@ -269,8 +277,9 @@ export const useStepHandler = ({
             }
             songPosRef.current = pos;
             songPosAbsRef.current = absStep;
+            songMap = songClock.onSongStep(arrangement, pos, absStep);
             atStepTime(() => arrangementPlayhead.publish(pos));
-            audioClips.onSongStep(arrangement, pos, time, absStep, tempo, songWrapAt(arrangement, pos, recording)); // audio clips (#1629)
+            audioClips.onSongStep(arrangement, pos, time, absStep, tempo, songWrapAt(arrangement, pos, recording), songMap); // audio clips (#1629)
             timelineTap.onStep?.(pos, time);
 
             const measure = Math.floor(pos / spm);
@@ -288,7 +297,8 @@ export const useStepHandler = ({
                     const fromTick = measure * TICKS_PER_BAR;
                     automationSchedulerRef.current.scheduleFromTrakEvents(
                         trakEventsRef.current,
-                        tempo,
+                        // Over a bar whose tempo moves, the one tempo that ends it on time.
+                        songMap ? (spm * 15) / tempoMapTiming(songMap, pos).at(spm) : tempo,
                         time,
                         fromTick,
                         fromTick + TICKS_PER_BAR,
@@ -350,7 +360,11 @@ export const useStepHandler = ({
         // Off the linear player (pattern / session): the timeline playhead hides, audio clips stop.
         if (!arrangementSteps && arrangementPlayhead.get() >= 0) atStepTime(() => arrangementPlayhead.publish(-1));
         if (!arrangementSteps) audioClips.offSong(time);
-        metronome.onStep(arrangementSteps ? songPosRef.current : absStep, absStep, time);
+        const songTiming = songMap ? tempoMapTiming(songMap, songPosRef.current) : undefined;
+        followSongTempo(audioEngine.pcfEffect ?? null, songTiming, absStep, time, tempo);
+        const bars = arrangementSteps ? songTempoMap() : null;
+        metronome.onStep(arrangementSteps ? songPosRef.current : absStep, absStep, time,
+            bars && (songMap || bars.hasMeterEvents) ? { gridAt: bars.gridAt, stepSeconds: songTiming?.at(1) } : undefined);
 
         // Song position song-timeline lanes are read at (linear player only).
         const laneSongStep = arrangementSteps ? songPosRef.current : undefined;
@@ -360,7 +374,7 @@ export const useStepHandler = ({
         const layeredLanes = arrangementSteps ? layerClipLanes(songLanes, arrangementRef.current, laneSongStep) : songLanes;
         const clipLayer = layeredLanes !== songLanes ? layeredLanes : null;
 
-        const stepTime = 60 / tempo / 4;
+        const stepTime = songTiming ? songTiming.at(1) : 60 / tempo / 4;
         // Step each track reads: its own loop when it has a length override.
         // -1 (no clip / past a one-shot clip) reads as a rest.
         const trackStep = (key: TrackKey): number =>
@@ -388,7 +402,7 @@ export const useStepHandler = ({
         }
 
         const ctx: StepContext = {
-            audioEngine, step, absStep, time, stepTime, meter, e2e,
+            audioEngine, step, absStep, time, stepTime, songTiming, meter, e2e,
             pattern: activePattern, trackStep, currentScale: currentScaleRef.current,
             lanePatternIndex: lanePatternIndex(), laneSongStep, clipLayer,
             locks, lockEdges: lockEdges.edges,

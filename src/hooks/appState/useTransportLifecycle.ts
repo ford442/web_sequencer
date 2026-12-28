@@ -9,6 +9,7 @@ import type { MainSequencerHandle } from '../../components/MainSequencer'
 import type { SessionLaunchEngine } from '../../session/SessionLaunchEngine'
 import { scheduleAtAudioTime } from '../../midi/clock/scheduleAtAudioTime'
 import { transportClockController } from '../../midi/clock/TransportClockController'
+import { songClock } from '../../midi/clock/songClock'
 import { audioClips } from '../../audio/audioTracks/audioClips'
 
 /**
@@ -74,5 +75,6 @@ export function useTransportLifecycle(deps: {
         automationStore.clearLiveValues();
         automationSchedulerRef.current?.cancelAll();
         audioClips.stopAll();
+        songClock.stop();
     }, [schedPlaying, songMeasureRef, setCurrentSongMeasure, isFirstStepRef, sessionEngineRef, sequencerRef, currentStepRef, automationSchedulerRef]);
 }

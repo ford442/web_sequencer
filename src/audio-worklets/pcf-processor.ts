@@ -94,6 +94,8 @@ class PcfProcessor extends AudioWorkletProcessor {
 
     // Transport state
     private playing = false;
+    /** Steps arrive as records instead of being counted (`PcfParam.PatternStep`). */
+    private external = false;
     private bpm = 120;
     private currentStep = 0;
 
@@ -205,6 +207,7 @@ class PcfProcessor extends AudioWorkletProcessor {
             case 'set-transport': {
                 const data = msg.data;
                 if (data.playing !== undefined) this.playing = data.playing;
+                if (data.external !== undefined) this.external = data.external;
                 if (data.bpm !== undefined) {
                     this.bpm = Math.max(20, Math.min(300, data.bpm));
                     this.updateSamplesPerStep();
@@ -278,6 +281,11 @@ class PcfProcessor extends AudioWorkletProcessor {
                 break;
             case PcfParam.ResonanceMidi:
                 this.automationResonanceMidi = clear ? -1 : clampMidi(value);
+                break;
+            case PcfParam.PatternStep:
+                if (!this.playing || clear) break;
+                this.currentStep = value % this.patternLength;
+                this.triggerStep();
                 break;
             case PcfParam.EnvAmountNorm:
                 this.automationEnvAmountNorm = clear ? -1 : clamp01(value);
@@ -472,7 +480,7 @@ class PcfProcessor extends AudioWorkletProcessor {
         // (recompute coefficients once per segment to reduce CPU)
         if (this.playing && this.stepFrameIndex < this.stepFrames.length) {
             this.advanceMappedSteps(this.blockStartFrame + to);
-        } else if (this.playing) {
+        } else if (this.playing && !this.external) {
             this.sampleCounter += frames;
             while (this.sampleCounter >= this.samplesPerStep) {
                 this.sampleCounter -= this.samplesPerStep;
