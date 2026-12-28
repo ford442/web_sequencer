@@ -328,7 +328,9 @@ exactly alike (20 parts per million is 12 ms in ten minutes), and an output that
 from then on. When five steps in a row agree on an error of more than 3 ms, the steps still to come move
 by at most 15 ms at a time; more than 100 ms off, the browser comes in again on the next bar. On a
 machine so busy that the audio itself drops out, browsers are tens of milliseconds apart or more until
-it recovers. Tempo changes reach everybody through the song. When the person whose clock the run is on leaves, somebody who is playing
+it recovers. Tempo changes reach everybody through the song. In a song with a
+[tempo map](arrangement.md#tempo-and-meter) the run says which song step it began on, and each browser works out the later
+steps from its own copy of the map. When the person whose clock the run is on leaves, somebody who is playing
 writes it again on theirs. A browser that follows an external MIDI clock does not follow the room.
 Song Mode on or off is each person's own.
 

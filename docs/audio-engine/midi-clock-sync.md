@@ -66,6 +66,14 @@ Under simulated test fixtures:
 
 Telemetry: Engine HUD (`Ctrl+Shift+E` or `?hud=1`) → **Transport sync** section (mode, state, measured BPM, phase error, jitter, dropouts, Resync).
 
+## Master in a song whose tempo changes (#1828)
+
+- Clock out follows the song's [tempo map](../arrangement.md#tempo-and-meter): 24 pulses
+  on every quarter note at every tempo, also through a ramp. Pulses are placed between the
+  step times the internal clock plays, so they do not drift from the notes.
+- MIDI clock carries no time signature. A meter change moves the bar line, not the pulses.
+- A tempo change while the clock runs keeps the pulses already due where they were.
+
 ## Slave mode UX
 
 - Play toggles **ARM** / **UNARM** (listening for external transport).

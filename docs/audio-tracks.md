@@ -220,7 +220,7 @@ ARR (`ArrangementView` + `src/components/arrangement/`):
 - **Import.** Drop audio files on an audio lane (the clip lands at the snapped
   step under the pointer), on any other lane or on the drop row (each file gets
   a new track), or use **IMPORT** / **+ AUDIO**. A clip is as long as its file
-  at the current tempo.
+  at the current tempo, or on the tempo map where it lands.
 - **Freeze.** ❄ on a pattern lane ([above](#freeze)).
 - **Waveforms** (P2, `AudioWaveformCanvas.tsx`, `waveformScene.ts`). One
   canvas sits behind the clip blocks, as tall as the audio lanes and as wide as
