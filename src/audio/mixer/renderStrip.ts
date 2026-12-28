@@ -14,6 +14,7 @@
 
 import type { ReverbType, UnifiedAutomationLane } from '@/types';
 import type { MixerStrip, MixTrackKey, SongMixer } from '@/types/song';
+import type { StepTiming } from '@/arrangement/stepTiming';
 import { resolveLaneTimeline, type LaneTimeline } from '../automation/laneResolver';
 import type { GraphNodeId } from '../graph/types';
 import { createOfflineBuffer, createOfflineContext } from '../offline/createOfflineContext';
@@ -43,7 +44,7 @@ export interface OfflineMixerInput {
     mixer: SongMixer;
     lanes: readonly UnifiedAutomationLane[];
     timeline: LaneTimeline;
-    stepSeconds: number;
+    timing: Pick<StepTiming, 'at'>;
     sampleRate: number;
     reverbType: ReverbType;
     /** Whether the render bounces through the master chain, where the sends return. */
@@ -64,7 +65,7 @@ function stripEvents(input: OfflineMixerInput): { events: Map<MixTrackKey, Strip
             if (last.get(key) === value) continue;
             last.set(key, value);
             const list = events.get(target.track) ?? [];
-            list.push({ time: step * input.stepSeconds, param: target.param, value: mixLaneValue(lane.parameter, value) });
+            list.push({ time: input.timing.at(step), param: target.param, value: mixLaneValue(lane.parameter, value) });
             events.set(target.track, list);
         }
     });

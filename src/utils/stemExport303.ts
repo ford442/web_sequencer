@@ -25,13 +25,14 @@
  * engine (`open303StripDrive.ts`). What still differs from live is listed in
  * docs/audio-engine/303-render-vs-live.md.
  */
+import type { MapTimingSource } from '@/arrangement/stepTiming';
 import type { Bass2Params, PartSequence, SynthParams } from '@/types';
 import {
     render303FreezeOffline,
     type Offline303PatternData,
     type Offline303Step,
 } from '@/audio/OfflineRenderer';
-import { bufferHasNonFinite, stepStartFrame, type Offline303Params } from '@/audio/offline/OfflineOpen303Engine';
+import { bufferHasNonFinite, patternStepFrames, type Offline303Params } from '@/audio/offline/OfflineOpen303Engine';
 import { applyOpen303StripDrive } from '@/audio/offline/open303StripDrive';
 import { loadOfflineOpenrb338 } from '@/audio/offline/OfflineOpenrb338Engine';
 import {
@@ -84,6 +85,8 @@ export type Part303Params = SynthParams | Bass2Params;
 
 export interface Stem303Options {
     tempo: number;
+    /** The song's tempo map, when its tempo changes (#1828). */
+    mapTiming?: MapTimingSource;
     sampleRate: number;
     signal?: AbortSignal;
     /** The song's lanes and their timeline — the ones the stem renderer resolves. */
@@ -438,12 +441,12 @@ export function createStem303Renderer(options: Stem303Options): Stem303Renderer 
         );
         const knobs = part303OfflineParams(track, params);
         const paramSteps = knobsOnNoteSteps(plan.steps, lanes303.paramSteps, knobs, knobFieldsFor(track));
-        const stepDurationSec = stepDurationSeconds(tempo);
         const pattern: Offline303PatternData = {
             steps: plan.steps,
             tempo,
-            stepDurationSec,
+            stepDurationSec: stepDurationSeconds(tempo),
             exactStepTiming: true,
+            ...(options.mapTiming ? { mapTiming: options.mapTiming } : {}),
             params: knobs,
             ...(paramSteps ? { paramSteps } : {}),
         };
@@ -451,8 +454,9 @@ export function createStem303Renderer(options: Stem303Options): Stem303Renderer 
         try {
             const rendered = await render303FreezeOffline(voiceFields, pattern, { sampleRate });
             throwIfAborted(signal);
+            const frameOf = patternStepFrames(pattern, sampleRate);
             const drive = stripDriveChanges(plan.steps, sequence, params, lanes303.driveSteps)
-                .map(({ step, amount }) => ({ frame: stepStartFrame(step, stepDurationSec, sampleRate, true), amount }));
+                .map(({ step, amount }) => ({ frame: frameOf(step), amount }));
             applyOpen303StripDrive(rendered.buffer, drive);
             if (bufferHasNonFinite(rendered.buffer)) throw new Error('non-finite samples in the render');
             automation.set(target, lanes303.report);

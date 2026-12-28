@@ -23,7 +23,7 @@ import { OPEN303_PARAM_IDS } from '../../audio-worklets/open303/shared';
 import { loadOpenrb338VoiceModule } from '../../engines/Openrb338ModuleLink';
 import { renderOpenrb338 } from './compare303/openrb338Voice';
 import { sortEvents, type Voice303Event, type Voice303Script } from './compare303/script';
-import { stepStartFrame, type Offline303Params, type Offline303PatternData } from './OfflineOpen303Engine';
+import { patternStepFrames, type Offline303Params, type Offline303PatternData } from './OfflineOpen303Engine';
 
 /** Offline303Params keys the ReBirth model has a control for → shared 303 param ids. */
 const PARAM_IDS: Partial<Record<keyof Offline303Params, number>> = {
@@ -102,9 +102,7 @@ function paramEvents(frame: number, params: Partial<Offline303Params> | null | u
  *   `openrb303_rest_slide`, so the next note arrives legato.
  */
 export function openrb338PatternScript(pattern: Offline303PatternData, sampleRate: number): Voice303Script {
-  const tempo = pattern.tempo ?? 120;
-  const stepDur = pattern.stepDurationSec ?? (60 / tempo) / 4;
-  const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
+  const startOf = patternStepFrames(pattern, sampleRate);
   const totalFrames = startOf(pattern.steps.length);
   const events: Voice303Event[] = [];
   /** The step that scheduled each gate close (live: the note's own step) and each rest. */

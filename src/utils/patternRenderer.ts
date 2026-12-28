@@ -12,6 +12,7 @@ import { renderSynthToBuffer, renderDrumToBuffer, type RenderSynthEngines, type 
 import type { PatternAutomation } from '../audio/offline/offlineLaneAutomation';
 import { getTunedFrequency, midiToNote } from './musicTheory';
 import { stepDurationSeconds } from './songTimeline';
+import { uniformStepTiming, type StepTiming } from '../arrangement/stepTiming';
 import { createOfflineBuffer, createOfflineContext } from '../audio/offline/createOfflineContext';
 import { renderNoteFxTimeline } from '../sequencer/noteFx/chain';
 import { chainIsActive, type NoteFxChain } from '../sequencer/noteFx/types';
@@ -43,6 +44,8 @@ export interface PatternNoteFx {
 export interface PatternRenderOptions {
     sequence: PartSequence;
     tempo: number;
+    /** The song's tempo map on this sequence (#1828). Absent: `tempo` throughout. */
+    timing?: StepTiming;
     sampleRate: number;
     signal?: AbortSignal;
     engines?: PatternRenderEngines;
@@ -69,10 +72,13 @@ function noteFxHits(sequence: PartSequence, fx: PatternNoteFx | undefined): Hit[
     }).map((e) => ({ start: e.start, length: e.length, note: midiToNote(e.pitch), velocity: e.velocity }));
 }
 
+const timingOf = (tempo: number, timing: StepTiming | undefined): StepTiming =>
+    timing ?? uniformStepTiming(stepDurationSeconds(tempo), tempo);
+
 /** Bounce `hits` with `renderHit` per distinct (note, length), velocity as gain. */
 async function renderHits(
     totalSteps: number,
-    tempo: number,
+    timing: StepTiming,
     sampleRate: number,
     hits: readonly Hit[],
     renderHit: (note: string, lengthSteps: number, start: number) => Promise<AudioBuffer | null>,
@@ -81,8 +87,7 @@ async function renderHits(
     hitKey?: (hit: Hit) => string,
 ): Promise<AudioBuffer> {
     throwIfAborted(signal);
-    const stepDur = stepDurationSeconds(tempo);
-    const offlineCtx = createOfflineContext({ channels: 2, durationSeconds: totalSteps * stepDur, sampleRate });
+    const offlineCtx = createOfflineContext({ channels: 2, durationSeconds: timing.at(totalSteps), sampleRate });
     const rendered = new Map<string, AudioBuffer | null>();
     for (const hit of hits) {
         throwIfAborted(signal);
@@ -90,7 +95,7 @@ async function renderHits(
         if (!rendered.has(key)) rendered.set(key, await renderHit(hit.note, hit.length, hit.start));
         const buffer = rendered.get(key);
         if (!buffer) continue;
-        const time = hit.start * stepDur;
+        const time = timing.at(hit.start);
         const source = offlineCtx.createBufferSource();
         source.buffer = buffer;
         const gain = offlineCtx.createGain();
@@ -154,7 +159,7 @@ function automatedHit(
     automation: PatternAutomation | undefined,
     start: number,
     lengthSteps: number,
-    stepDur: number,
+    timing: StepTiming,
 ): { params: SynthParams; curve?: SynthFilterCurve } {
     if (!automation) return { params };
     const first = Math.floor(start);
@@ -178,7 +183,7 @@ function automatedHit(
         const r = at(automation.filterResonance, step);
         if (c === null && r === null) continue;
         curve.push({
-            time: (step - start) * stepDur,
+            time: timing.span(start, step - start),
             ...(c !== null ? { filterCutoff: c } : {}),
             ...(r !== null ? { filterResonance: r } : {}),
         });
@@ -188,22 +193,20 @@ function automatedHit(
 
 async function renderWithOfflineSteps(
     sequence: PartSequence,
-    tempo: number,
+    timing: StepTiming,
     sampleRate: number,
     renderHit: (stepIndex: number, time: number) => Promise<AudioBuffer | null>,
     signal?: AbortSignal,
 ): Promise<AudioBuffer> {
     throwIfAborted(signal);
-    const stepDur = stepDurationSeconds(tempo);
-    const totalDuration = sequence.steps.length * stepDur;
-    const offlineCtx = createOfflineContext({ channels: 2, durationSeconds: totalDuration, sampleRate });
+    const offlineCtx = createOfflineContext({ channels: 2, durationSeconds: timing.at(sequence.steps.length), sampleRate });
 
     for (let step = 0; step < sequence.steps.length; step++) {
         throwIfAborted(signal);
         const note = sequence.steps[step];
         if (!note) continue;
 
-        const time = step * stepDur;
+        const time = timing.at(step);
         const hitBuffer = await renderHit(step, time);
         if (!hitBuffer) continue;
 
@@ -234,24 +237,24 @@ function monoToStereo(buffer: AudioBuffer, sampleRate: number): AudioBuffer {
  * chord notes (the part is polyphonic), with slide, velocity and the step's
  * timbre — or the note FX chain's events when one is active.
  */
-function macroNotes(sequence: PartSequence, stepDur: number, fxHits: Hit[] | null): OfflineMacroNote[] {
+function macroNotes(sequence: PartSequence, timing: StepTiming, fxHits: Hit[] | null): OfflineMacroNote[] {
     const notes: OfflineMacroNote[] = [];
     if (fxHits) {
         for (const hit of fxHits) {
             const midi = noteToMidi(hit.note);
             if (midi === null) continue;
-            notes.push({ midi, velocity: hit.velocity, startSeconds: hit.start * stepDur, durationSeconds: hit.length * stepDur });
+            notes.push({ midi, velocity: hit.velocity, startSeconds: timing.at(hit.start), durationSeconds: timing.span(hit.start, hit.length) });
         }
         return notes;
     }
     sequence.steps.forEach((step, i) => {
         if (!step) return;
-        const durationSeconds = (step.length ?? 1) * stepDur;
+        const durationSeconds = timing.span(i, step.length ?? 1);
         const timbre = step.timbre !== undefined ? step.timbre - 0.5 : undefined;
         for (const name of [step.note, ...(step.chord ?? [])]) {
             const midi = noteToMidi(name);
             if (midi === null) continue; // not a note name: never sounds
-            notes.push({ midi, velocity: step.velocity ?? 0.8, startSeconds: i * stepDur, durationSeconds, slide: !!step.slide, timbre });
+            notes.push({ midi, velocity: step.velocity ?? 0.8, startSeconds: timing.at(i), durationSeconds, slide: !!step.slide, timbre });
         }
     });
     return notes;
@@ -263,7 +266,7 @@ function macroNotes(sequence: PartSequence, stepDur: number, fxHits: Hit[] | nul
  * knobs go to that step's locks or back to the patch (the scheduler), while
  * VOLUME and TUNE wait for the next note.
  */
-function macroPatches(params: SynthParams, sequence: PartSequence, stepDur: number, fxHits: Hit[] | null): OfflineMacroPatchChange[] | undefined {
+function macroPatches(params: SynthParams, sequence: PartSequence, timing: StepTiming, fxHits: Hit[] | null): OfflineMacroPatchChange[] | undefined {
     if (!hasLocks(sequence)) return undefined;
     const onsets = new Set(fxHits?.map((hit) => Math.floor(hit.start)));
     const out: OfflineMacroPatchChange[] = [];
@@ -275,7 +278,7 @@ function macroPatches(params: SynthParams, sequence: PartSequence, stepDur: numb
             : { ...current, macro: locked.macro };
         const same = next.volume === current.volume && next.pitch === current.pitch
             && JSON.stringify(next.macro) === JSON.stringify(current.macro);
-        if (!same) out.push({ startSeconds: step * stepDur, params: next });
+        if (!same) out.push({ startSeconds: timing.at(step), params: next });
         current = next;
     });
     return out;
@@ -288,13 +291,13 @@ export async function renderSynthPattern(
     const { sequence, tempo, sampleRate, signal, engines } = options;
     throwIfAborted(signal);
     const automation = hasAutomation(options.automation) ? options.automation : undefined;
-    const stepSeconds = stepDurationSeconds(tempo);
+    const timing = timingOf(tempo, options.timing);
     // A step's locks are on the patch its note renders with (BASS 2 arrives as SynthParams, under the same names).
     const locked = hasLocks(sequence);
     const renderAutomatedHit = (note: string, start: number, lengthSteps: number) => {
         const patch = locked ? lockedPatch('synthA', params, locksAt(sequence, Math.floor(start))) : params;
-        const hit = automatedHit(patch, automation, start, lengthSteps, stepSeconds);
-        return renderSynthToBuffer(hit.params, note, stepSeconds * lengthSteps, engines, sampleRate, hit.curve);
+        const hit = automatedHit(patch, automation, start, lengthSteps, timing);
+        return renderSynthToBuffer(hit.params, note, timing.span(start, lengthSteps), engines, sampleRate, hit.curve);
     };
 
     // Note FX: the chain's events, not the steps (the Pyodide freezer only
@@ -306,13 +309,12 @@ export async function renderSynthPattern(
     // (reported once by renderMacroBuffer).
     const macroEngine = macroEngineForWaveform(params.waveform);
     if (macroEngine) {
-        const stepDur = stepDurationSeconds(tempo);
         const rendered = await renderMacroBuffer({
             params,
             engine: macroEngine,
-            notes: macroNotes(sequence, stepDur, fxHits),
-            patches: macroPatches(params, sequence, stepDur, fxHits),
-            durationSeconds: sequence.steps.length * stepDur,
+            notes: macroNotes(sequence, timing, fxHits),
+            patches: macroPatches(params, sequence, timing, fxHits),
+            durationSeconds: timing.at(sequence.steps.length),
             sampleRate,
         });
         throwIfAborted(signal);
@@ -322,18 +324,22 @@ export async function renderSynthPattern(
     if (fxHits) {
         return renderHits(
             sequence.steps.length,
-            tempo,
+            timing,
             sampleRate,
             fxHits,
             (note, lengthSteps, start) => renderAutomatedHit(note, start, lengthSteps),
             signal,
-            automation || locked ? (hit) => String(hit.start) : undefined,
+            automation || locked
+                ? (hit) => String(hit.start)
+                // Under a tempo map two equal notes can last differently.
+                : options.timing && ((hit) => timing.span(hit.start, hit.length).toFixed(7)),
         );
     }
 
     // The Pyodide freezer takes one set of params for the whole track, so an
-    // automated or locked track renders per hit below.
-    if (engines?.pyodide && !automation && !locked) {
+    // automated or locked track renders per hit below; so does one under a
+    // tempo map, as it also takes one tempo.
+    if (engines?.pyodide && !automation && !locked && !options.timing) {
         const freezeParams = {
             ...params,
             waveform: mapWaveformForFreeze(params.waveform),
@@ -349,7 +355,7 @@ export async function renderSynthPattern(
 
     return renderWithOfflineSteps(
         sequence,
-        tempo,
+        timing,
         sampleRate,
         async (_step, _time) => {
             const note = sequence.steps[_step];
@@ -369,12 +375,13 @@ export async function renderDrumPattern(
 ): Promise<AudioBuffer> {
     const { sequence, tempo, sampleRate, signal } = options;
     throwIfAborted(signal);
+    const timing = timingOf(tempo, options.timing);
 
     // Every hit is the live kit (see renderDrumToBuffer). The Python drum
     // freezer is a different kit and is not on the default path.
     return renderWithOfflineSteps(
         sequence,
-        tempo,
+        timing,
         sampleRate,
         async (step) => {
             if (!sequence.steps[step]) return null;
@@ -392,11 +399,11 @@ export async function renderSamplerBankPattern(
     sampleRate: number,
     signal?: AbortSignal,
     noteFx?: PatternNoteFx,
+    songTiming?: StepTiming,
 ): Promise<AudioBuffer> {
     throwIfAborted(signal);
-    const stepDur = stepDurationSeconds(tempo);
-    const totalDuration = sequence.steps.length * stepDur;
-    const offlineCtx = createOfflineContext({ channels: 2, durationSeconds: totalDuration, sampleRate });
+    const timing = timingOf(tempo, songTiming);
+    const offlineCtx = createOfflineContext({ channels: 2, durationSeconds: timing.at(sequence.steps.length), sampleRate });
 
     if (!sampleBuffer) {
         return offlineCtx.startRendering();
@@ -408,7 +415,7 @@ export async function renderSamplerBankPattern(
     const rootFreq = getTunedFrequency('C4', '12-TET', 'C') as number;
     for (const hit of hits) {
         throwIfAborted(signal);
-        const time = hit.start * stepDur;
+        const time = timing.at(hit.start);
         const noteFreq = getTunedFrequency(hit.note, '12-TET', 'C');
         if (noteFreq === null) continue; // not a note name: never sounds
         const patch = lockedPatch('sampler', bankParams, locksAt(sequence, Math.floor(hit.start)));
@@ -424,7 +431,7 @@ export async function renderSamplerBankPattern(
 
         source.connect(gain);
         gain.connect(offlineCtx.destination);
-        source.start(time, 0, stepDur * hit.length);
+        source.start(time, 0, timing.span(hit.start, hit.length));
     }
 
     throwIfAborted(signal);

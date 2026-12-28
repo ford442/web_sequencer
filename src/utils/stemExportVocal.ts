@@ -4,6 +4,7 @@
  */
 
 import type { PartSequence, SamplerBankParams } from '../types';
+import type { StepTiming } from '../arrangement/stepTiming';
 import type { AlignmentResult } from '../engines/rubberband/alignment/types';
 import type { VowelLibrary } from '../engines/rubberband/ConcatenativeHybrid';
 import type { ScaleDefinition } from './musicTheory';
@@ -45,17 +46,18 @@ export async function renderSamplerBankStem(args: {
     sampleBuffer: AudioBuffer | null;
     params: SamplerBankParams;
     tempo: number;
+    timing?: StepTiming;
     sampleRate: number;
     signal?: AbortSignal;
     noteFx?: PatternNoteFx;
     vocal?: StemVocalInput;
 }): Promise<SamplerBankStem> {
-    const { bankIndex, sequence, sampleBuffer, params, tempo, sampleRate, signal, noteFx, vocal } = args;
+    const { bankIndex, sequence, sampleBuffer, params, tempo, timing, sampleRate, signal, noteFx, vocal } = args;
     const plays = sequence.steps.some((step) => !!step);
     if (!usesOfflineVocalHost(params) || !sampleBuffer || !plays) {
         return {
             kind: 'rendered',
-            buffer: await renderSamplerBankPattern(sequence, sampleBuffer, params, tempo, sampleRate, signal, noteFx),
+            buffer: await renderSamplerBankPattern(sequence, sampleBuffer, params, tempo, sampleRate, signal, noteFx, timing),
         };
     }
     const render = vocal?.render ?? renderVocalBankOffline;
@@ -66,6 +68,7 @@ export async function renderSamplerBankStem(args: {
             params,
             alignment: vocal?.alignments?.[bankIndex] ?? null,
             tempo,
+            timing,
             sampleRate,
             tuning: vocal?.tuning ?? null,
             vowelLibrary: vocal?.vowelLibrary !== undefined ? vocal.vowelLibrary : await liveVowelLibrary(),

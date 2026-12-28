@@ -65,7 +65,7 @@ describe('playSamplerVoice → worklet phoneme data', () => {
       { id: 'a', symbol: 'HH', start: 0, end: 0.2, pitchBend: 0 },
       { id: 'b', symbol: 'AY', start: 0.2, end: 1, pitchBend: 25, elasticity: 1.4 },
     ];
-    const play = createPlaySamplerVoice(mockContext(), 120, refs);
+    const play = createPlaySamplerVoice(mockContext(), () => 120, refs);
     play({ sampleName: 'bank_0', mode: 'stretch', volume: 1 } as unknown as SamplerBankParams, 'C4', 0, 2, 0.25, { phonemes });
 
     expect(voice.setAlignment).toHaveBeenCalledWith(alignment);

@@ -50,7 +50,7 @@ function setup() {
     nextSamplerNoteId: ref(0),
     activeSamplerNotes: ref(new Map()),
   };
-  return createPlaySamplerVoice({} as AudioContext, 120, refs as never);
+  return createPlaySamplerVoice({} as AudioContext, () => 120, refs as never);
 }
 
 describe('stretch-mode bank volume', () => {

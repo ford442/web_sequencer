@@ -30,6 +30,7 @@ import {
 import type { AudioContextCreation } from './audioEngine/audioContextFactory';
 import { setAudioEngineReinitHandler } from './audioEngine/audioEngineReinit';
 import { buildAudioEngine } from './audioEngine/engineApiBuilder';
+import { playingTempo } from '../sequencer/playingTempo';
 import { createPlaySamplerVoice } from './audioEngine/samplerPlayback/playSamplerVoice';
 import { getLiveVowelHybrid } from '../services/vowelLibraryService';
 import {
@@ -64,7 +65,7 @@ const wamFilterWasmUrl = new URL('../wasm/wamFilter.wasm', import.meta.url).href
 import { attachPyodideOscillator } from '../engines/backends/BackendRegistry';
 import type { PyodideLike } from '../utils/pyodideBuffers';
 
-export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
+export const useAudioEngine = (pyodide: unknown) => {
     const [isReady, setIsReady] = useState(false);
     const [audioEngine, setAudioEngine] = useState<AudioEngine | null>(null);
     const isInitializing = useRef(false);
@@ -327,7 +328,7 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
                 nextSamplerNoteId,
                 activeSamplerNotes,
             };
-            const playSamplerVoice = createPlaySamplerVoice(context, tempo, samplerPlaybackRefs, getLiveVowelHybrid);
+            const playSamplerVoice = createPlaySamplerVoice(context, playingTempo.get, samplerPlaybackRefs, getLiveVowelHybrid);
             const playSampler = createPlaySampler(playSamplerVoice, samplerPlaybackRefs);
             const noteOnSampler = createNoteOnSampler(context, samplerPlaybackRefs);
             const noteOffSampler = createNoteOffSampler(context, samplerPlaybackRefs);
@@ -370,7 +371,7 @@ export const useAudioEngine = (pyodide: unknown, tempo: number = 120) => {
             isInitializing.current = false;
             throw e;
         }
-    }, [playbackRefs, tempo]);
+    }, [playbackRefs]);
 
     const initializeAudio = useCallback(async () => {
         if (audioEngine || isInitializing.current) return;

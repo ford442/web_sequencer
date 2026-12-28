@@ -3,6 +3,7 @@
  * renders read lanes through it, so the value a bounce plays on a step is the
  * value the scheduler sends the worklet on that step.
  */
+import { uniformStepTiming } from '../arrangement/stepTiming';
 import { describe, expect, it, vi } from 'vitest';
 import fullSong from '../../test-fixtures/ai-song/full.json';
 import { convertAISong, type AISongData } from '../importers/ai-song';
@@ -219,7 +220,7 @@ describe('master PCF on the offline clock', () => {
         lane({ id: 'r', target: 'master', parameter: 'pcfResonance', points: [{ step: 0, value: 0.5 }, { step: 15, value: 0.5 }] }),
       ],
       { totalSteps: 16, stepCount: 16, songMode: false },
-      0.125,
+      uniformStepTiming(0.125, 120),
       1,
     );
     expect(events).toHaveLength(16);
@@ -229,14 +230,14 @@ describe('master PCF on the offline clock', () => {
   });
 
   it('is empty for a song without master PCF lanes', () => {
-    expect(resolveMasterPcfTimeline([lane({})], { totalSteps: 16, stepCount: 16, songMode: false }, 0.125)).toEqual([]);
+    expect(resolveMasterPcfTimeline([lane({})], { totalSteps: 16, stepCount: 16, songMode: false }, uniformStepTiming(0.125, 120))).toEqual([]);
   });
 
   it('plays a cutoff lane parked at 0 as no lane, on the offline clock too', () => {
     const timeline = { totalSteps: 16, stepCount: 16, songMode: false };
     const parked = lane({ target: 'master', parameter: 'pcfCutoff', points: [{ step: 0, value: 0 }, { step: 15, value: 0 }] });
     expect(isParkedPcfCutoffLane(parked)).toBe(true);
-    expect(resolveMasterPcfTimeline([parked], timeline, 0.125)).toEqual([]);
+    expect(resolveMasterPcfTimeline([parked], timeline, uniformStepTiming(0.125, 120))).toEqual([]);
     expect(resolveLaneValuesAtStep([parked], 3)).toEqual([]);
     // It does not shadow a later lane on the same parameter.
     const live = lane({ id: 'b', target: 'master', parameter: 'pcfCutoff', points: [{ step: 0, value: 0.5 }] });

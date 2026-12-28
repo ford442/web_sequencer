@@ -27,6 +27,18 @@ export interface PcfTransportData {
   stepIndex?: number;
 }
 
+/** Transport an offline render starts with, from the first block. */
+export interface PcfInitTransport {
+  playing: boolean;
+  bpm: number;
+  /**
+   * Context seconds of each pattern step, ascending from step 0, for a song
+   * whose tempo changes (#1828). The pattern moves on these and `bpm` is not
+   * read; past the last one it keeps the last step's length.
+   */
+  stepTimes?: readonly number[];
+}
+
 /**
  * Payload for the `set-automation` message.
  *

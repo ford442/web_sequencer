@@ -8,6 +8,8 @@
  * would export.
  */
 
+import { STEPS_PER_BEAT } from '../arrangement/tempoMap';
+import { songTempoMap } from '../stores/tempoMapStore';
 import type { AppState } from '../contexts/AppStateContext';
 import { transportMixStore } from '../stores/transportMixStore';
 import { engineDegradationStore, type DegradationIssue } from '../stores/engineDegradationStore';
@@ -263,7 +265,12 @@ export function createAgentApi(store: Store): HyphonAgentApi {
 
             const meter = transportMixStore.meterRef.current;
             const measures = Math.max(1, s.isSongModeActive ? s.songStructure.length : 1);
-            const seconds = options.seconds ?? (measures * meter.stepCount * 15) / s.tempo + 0.5;
+            const steps = measures * meter.stepCount;
+            const map = songTempoMap();
+            const length = s.isSongModeActive && map.hasTempoEvents
+                ? map.beatToSeconds(steps / STEPS_PER_BEAT)
+                : (steps * 15) / s.tempo;
+            const seconds = options.seconds ?? length + 0.5;
 
             if (s.isPlaying) await s.handlePlayToggle();
             await waitForCommit(store, 100);

@@ -42,7 +42,7 @@ function setup() {
     nextSamplerNoteId: ref(0),
     activeSamplerNotes: ref(new Map()),
   };
-  const play = createPlaySamplerVoice({} as AudioContext, 120, refs as never);
+  const play = createPlaySamplerVoice({} as AudioContext, () => 120, refs as never);
   const setFormantShift = voice.setFormantShift as ReturnType<typeof vi.fn>;
   const run = (
     overrides: Partial<SamplerBankParams>,

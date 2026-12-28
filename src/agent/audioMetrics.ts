@@ -270,6 +270,8 @@ export interface BarGrid {
     stepsPerBar: number;
     /** Where bar 1 starts in the file (a live capture's onset). Default 0. */
     offsetSeconds?: number;
+    /** Start of 0-based bar `n`, for a render whose tempo or meter changes; the uniform grid is not read then. */
+    barSeconds?: (bar: number) => number;
 }
 
 /** Peak, loudness, and RMS + centroid per bar of a decoded render. */
@@ -283,10 +285,12 @@ export function analyzeAudio(channels: readonly Float32Array[], sampleRate: numb
     const barSamples = grid.stepSeconds * grid.stepsPerBar * sampleRate;
     const offset = Math.round((grid.offsetSeconds ?? 0) * sampleRate);
     const bars: BarMetrics[] = [];
+    const { barSeconds } = grid;
+    const barFrame = (bar: number) => offset + Math.round(barSeconds ? barSeconds(bar) * sampleRate : bar * barSamples);
     if (barSamples > 0) {
-        for (let bar = 0; offset + Math.round(bar * barSamples) < frames; bar++) {
-            const start = offset + Math.round(bar * barSamples);
-            const end = Math.min(frames, offset + Math.round((bar + 1) * barSamples));
+        for (let bar = 0; barFrame(bar) < frames; bar++) {
+            const start = barFrame(bar);
+            const end = Math.min(frames, barFrame(bar + 1));
             const centroid = spectralCentroid(mono, sampleRate, start, end);
             bars.push({
                 bar: bar + 1,

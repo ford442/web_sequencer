@@ -28,7 +28,7 @@ import { loadWorkletModule } from '../audio/runtime/workletRegistry';
 import { VoiceEventRoute } from '../audio/controlPlane/VoiceEventRoute';
 import { EventField } from '@/shared/rt/eventLayout';
 import { PCF_CANCEL_SCHEDULED, PCF_PARAM_CLEAR, PcfParam } from '@/shared/rt/pcfEvents';
-import type { PcfControlData, PcfControlMessageOf, PcfInMessage, PcfTransportData } from '@/shared/rt/pcfProtocol';
+import type { PcfControlData, PcfControlMessageOf, PcfInitTransport, PcfInMessage, PcfTransportData } from '@/shared/rt/pcfProtocol';
 import { typedPort } from '@/shared/rt/workletPort';
 import { detectHyphonNativeEnvironment, selectHyphonNativeThreading } from './hyphonNativeVariant';
 
@@ -52,7 +52,7 @@ export interface PcfTimelineEvent {
 
 export interface PcfInitOptions {
     timeline?: readonly PcfTimelineEvent[];
-    transport?: { playing: boolean; bpm: number };
+    transport?: PcfInitTransport;
 }
 
 /** PCF parameters exposed for UI/automation */

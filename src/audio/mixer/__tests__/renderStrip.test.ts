@@ -13,7 +13,7 @@ const lane = (parameter: string, extra: Partial<UnifiedAutomationLane> = {}): Un
 
 const mixer = (input: Partial<OfflineMixerInput> = {}) => new OfflineMixer({
     mixer: NEUTRAL_MIXER, lanes: [], timeline: { totalSteps: 16, stepCount: 16, songMode: false },
-    stepSeconds: 0.125, sampleRate: 48000, reverbType: 'plate', sends: true, ...input,
+    timing: { at: (step) => step * 0.125 }, sampleRate: 48000, reverbType: 'plate', sends: true, ...input,
 });
 
 describe('OfflineMixer', () => {

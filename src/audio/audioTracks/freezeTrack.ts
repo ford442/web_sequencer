@@ -66,10 +66,16 @@ export interface FrozenClip {
 
 const labelOf = (track: TrackKey) => SONG_MODE_TRACKS.find((t) => t.key === track)?.label ?? track;
 
+/** The song step a frozen pattern goes on: where the arrangement first plays it from its first step, else 0. */
+function placedStep({ input, track, slot }: Pick<FreezeTrackRequest, 'input' | 'track' | 'slot'>): number {
+    return input.arrangement?.clips
+        .find((c) => isPatternClip(c) && c.track === track && c.patternSlot === slot && !c.offsetSteps)?.startStep ?? 0;
+}
+
 /**
  * The timeline steps to keep, and where they go in the song. Song mode: the
  * loop / punch range when it is on, else the whole song. Pattern mode: the
- * pattern, where the arrangement first plays it from its first step, else step 0.
+ * pattern, on `placedStep`.
  */
 function freezeSpan({ input, track, songMode, slot }: FreezeTrackRequest, totalSteps: number): { from: number; to: number; startStep: number } {
     const { clips = [], range } = input.arrangement ?? {};
@@ -77,8 +83,7 @@ function freezeSpan({ input, track, songMode, slot }: FreezeTrackRequest, totalS
         const { startStep, endStep } = range && range.mode !== 'off' ? range : { startStep: 0, endStep: totalSteps };
         return { from: startStep, to: Math.min(endStep, totalSteps), startStep };
     }
-    const placed = clips.find((c) => isPatternClip(c) && c.track === track && c.patternSlot === slot && !c.offsetSteps);
-    return { from: 0, to: totalSteps, startStep: placed?.startStep ?? 0 };
+    return { from: 0, to: totalSteps, startStep: placedStep({ input, track, slot }) };
 }
 
 function play({ context, input }: { context: BaseAudioContext; input: AudioNode }, buffer: AudioBuffer): void {
@@ -98,11 +103,11 @@ interface DryRender {
 async function renderSynth(track: Stem303Track, parts: SongParts, tempo: number, sampleRate: number): Promise<DryRender> {
     const { generic, ...request } = parts.synthRequest(track);
     const { buffer, voices303, automation303 } = await freezeThroughPatch({
-        durationSeconds: parts.stepSeconds * parts.timeline.totalSteps,
+        durationSeconds: parts.timing.at(parts.timeline.totalSteps),
         sampleRate,
         masterChain: 'dry',
         schedule: async (compiled) => play(compiled, await generic()),
-        part303: { ...request, tempo, lanes: parts.automationLanes, laneTimeline: parts.laneTimeline },
+        part303: { ...request, tempo, mapTiming: parts.mapSource, lanes: parts.automationLanes, laneTimeline: parts.laneTimeline },
     });
     return { buffer, voices303, automation: mergeRoutedAutomation(parts.automation.report, automation303), vocal: null };
 }
@@ -155,7 +160,9 @@ export async function renderFrozenTrack(request: FreezeTrackRequest): Promise<Fr
     const input: StemExportInput = { ...request.input, engines: { ...request.input.engines, pyodide: undefined } };
     const label = labelOf(track);
     const sampleRate = resolveExportSampleRate();
-    const parts = createSongParts(input, { sampleRate, useSongMode: songMode, liveMaster: false });
+    const parts = createSongParts(input, {
+        sampleRate, useSongMode: songMode, liveMaster: false, placedAtStep: placedStep(request),
+    });
     const { totalSteps, sequences } = parts.timeline;
     const { from, to, startStep } = freezeSpan({ ...request, input }, totalSteps);
     const played = track === 'sampler' ? sequences.sampler : [sequences[track]];
@@ -172,7 +179,10 @@ export async function renderFrozenTrack(request: FreezeTrackRequest): Promise<Fr
 
     // The frames the clip player puts these steps on, so the clip lines up with its stem to the sample.
     const clock = { tempo: input.tempo, swing: 0 };
-    const [first, last] = [from, to].map((step) => Math.min(buffer.length, songStepFrame(step, clock, sampleRate)));
+    const frameOf = parts.mapSource
+        ? (step: number) => Math.ceil(parts.timing.at(step) * sampleRate - 1e-6)
+        : (step: number) => songStepFrame(step, clock, sampleRate);
+    const [first, last] = [from, to].map((step) => Math.min(buffer.length, frameOf(step)));
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, ch) => buffer.getChannelData(ch).subarray(first, last));
 
     const notes = voiceNotes(label, dry.voices303);

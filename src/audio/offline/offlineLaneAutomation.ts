@@ -38,6 +38,7 @@ import {
   type ResolvedLaneValue,
 } from '../automation/laneResolver';
 import type { Offline303Params } from './OfflineOpen303Engine';
+import type { StepTiming } from '../../arrangement/stepTiming';
 import type { PcfTimelineEvent } from '../../engines/PcfEffect';
 import { isMacroAutomationParam, macroEngineForWaveform } from '../../engines/MacroParams';
 
@@ -117,13 +118,13 @@ export const PCF_UNAVAILABLE_SKIP_REASON =
 
 /**
  * Master PCF lanes as timed overrides for the offline PCF: one event per step
- * where a lane plays, at `startTime + g × stepSeconds` — the same step values,
+ * where a lane plays, at `startTime + timing.at(g)` — the same step values,
  * and the same unit conversion, the live scheduler sends `PcfEffect`.
  */
 export function resolveMasterPcfTimeline(
   lanes: readonly UnifiedAutomationLane[],
   timeline: LaneTimeline,
-  stepSeconds: number,
+  timing: Pick<StepTiming, 'at'>,
   startTime = 0,
 ): PcfTimelineEvent[] {
   if (!lanes.some((l) => l.target === 'master' && PCF_PARAMETERS.has(l.parameter))
@@ -142,7 +143,7 @@ export function resolveMasterPcfTimeline(
       for (const [key, v] of Object.entries(override) as Array<[keyof typeof override, number]>) {
         if (last[key] === v) continue;
         last[key] = v;
-        event ??= { time: startTime + g * stepSeconds };
+        event ??= { time: startTime + timing.at(g) };
         event[key] = v;
       }
     }

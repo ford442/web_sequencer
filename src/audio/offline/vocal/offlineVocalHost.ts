@@ -32,6 +32,7 @@ import { ConcatenativeHybrid, type VowelLibrary } from '../../../engines/rubberb
 import { SingingVoiceManager } from '../../../engines/SingingVoiceManager';
 import type { SingingVoice } from '../../../engines/SingingVoice';
 import type { ScaleDefinition } from '../../../utils/musicTheory';
+import { uniformStepTiming, type StepTiming } from '../../../arrangement/stepTiming';
 import { createPlaySamplerVoice } from '../../../hooks/audioEngine/samplerPlayback/playSamplerVoice';
 import type { ActiveSamplerNote, SamplerPlaybackRefs } from '../../../hooks/audioEngine/samplerPlayback/types';
 import { applyVoiceParamUpdate } from '../../../hooks/audioEngine/sampleManagement';
@@ -64,6 +65,8 @@ export interface OfflineVocalRenderInput {
     params: SamplerBankParams;
     alignment?: AlignmentResult | null;
     tempo: number;
+    /** The song's tempo map on this sequence (#1828). Absent: `tempo` throughout. */
+    timing?: StepTiming;
     /** Export rate; defaults to the user's sample-rate policy. */
     sampleRate?: number;
     sampleRatePref?: SampleRatePref;
@@ -151,8 +154,8 @@ export async function renderVocalBankOffline(
         throw new OfflineVocalUnsupportedError('rubberband AudioWorklet aborts WebKit / Safari');
     }
     const sampleRate = input.sampleRate ?? resolveExportSampleRate(input.sampleRatePref, input.liveSampleRate ?? null);
-    const stepDur = stepDurationSeconds(input.tempo);
-    const ctx = createOfflineContext({ channels: 2, durationSeconds: input.sequence.steps.length * stepDur, sampleRate });
+    const timing = input.timing ?? uniformStepTiming(stepDurationSeconds(input.tempo), input.tempo);
+    const ctx = createOfflineContext({ channels: 2, durationSeconds: timing.at(input.sequence.steps.length), sampleRate });
 
     let wasmBinary: ArrayBuffer;
     try {
@@ -217,23 +220,28 @@ export async function renderVocalBankOffline(
         nextSamplerNoteId: ref(0),
         activeSamplerNotes: ref(new Map<number, ActiveSamplerNote>()),
     };
-    const play = createPlaySamplerVoice(ctx, input.tempo, refs, () => hybrid);
+    let bpm = input.tempo;
+    const play = createPlaySamplerVoice(ctx, () => bpm, refs, () => hybrid);
 
     // Hits grouped by the render quantum they start in.
-    const byFrame = new Map<number, { step: Note; time: number }[]>();
+    const byFrame = new Map<number, { step: Note; index: number; time: number }[]>();
     input.sequence.steps.forEach((step, index) => {
         if (!step) return;
-        const time = index * stepDur;
+        const time = timing.at(index);
         const frame = Math.floor((time * sampleRate) / RENDER_QUANTUM) * RENDER_QUANTUM;
         const group = byFrame.get(frame) ?? [];
-        group.push({ step, time });
+        group.push({ step, index, time });
         byFrame.set(frame, group);
     });
 
     let syncId = 0;
-    const trigger = async (hits: { step: Note; time: number }[]) => {
-        for (const { step, time } of hits) {
-            play(input.params, notesOf(step), time, step.length ?? 1, stepDur, step, 0, input.tuning ?? null);
+    const trigger = async (hits: { step: Note; index: number; time: number }[]) => {
+        for (const { step, index, time } of hits) {
+            const length = step.length ?? 1;
+            // The step length its notes, gates and microtiming use: the note's own average.
+            const stepTime = input.timing ? timing.span(index, length) / length : timing.span(index, 1);
+            bpm = timing.bpmAt(index);
+            play(input.params, notesOf(step), time, length, stepTime, step, 0, input.tuning ?? null);
         }
         const id = ++syncId;
         await Promise.all(manager.getAllVoices().map((voice) => syncVoice(voice, id)));

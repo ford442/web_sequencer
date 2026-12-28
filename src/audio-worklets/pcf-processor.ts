@@ -12,8 +12,8 @@ import type {
     PcfControlMessage,
     PcfInMessage,
     PcfParamsData,
+    PcfInitTransport,
     PcfTimelineEvent,
-    PcfTransportData,
 } from '../shared/rt/pcfProtocol';
 
 /** Clamp a value to the [0, 1] range. */
@@ -38,7 +38,7 @@ interface PcfProcessorOptions {
   /** Automation changes applied at block start once `currentTime` reaches them. */
   timeline?: PcfTimelineEvent[];
   /** Pattern transport from the first block (offline renders start playing at t=0). */
-  transport?: Pick<PcfTransportData, 'playing' | 'bpm'>;
+  transport?: PcfInitTransport;
 }
 
 /**
@@ -111,6 +111,10 @@ class PcfProcessor extends AudioWorkletProcessor {
     // Sample counter for step timing
     private sampleCounter = 0;
     private samplesPerStep = 0;
+    /** Frame of each step (offline render of a song whose tempo changes, #1828); empty = `samplesPerStep`. */
+    private stepFrames: number[] = [];
+    private stepFrameIndex = 1;
+    private blockStartFrame = 0;
 
     // Enable/disable
     private enabled = true;
@@ -148,7 +152,9 @@ class PcfProcessor extends AudioWorkletProcessor {
             if (init.pattern) this.applyMessage({ type: 'set-pattern', data: init.pattern });
             if (init.timeline) this.applyMessage({ type: 'set-timeline', data: init.timeline });
             if (init.transport) {
-                this.applyMessage({ type: 'set-transport', data: { ...init.transport, stepIndex: 0 } });
+                const { playing, bpm, stepTimes } = init.transport;
+                this.applyMessage({ type: 'set-transport', data: { playing, bpm, stepIndex: 0 } });
+                this.stepFrames = (stepTimes ?? []).map((seconds) => Math.round(seconds * sampleRate));
             }
         }
         this.baseHz = this.midiToHz(this.baseCutoff);
@@ -362,6 +368,20 @@ class PcfProcessor extends AudioWorkletProcessor {
         this.envelopeLevel = (stepValue / 127) * envScale;
     }
 
+    /** Take every step of the table due by `frame`; after the last, free-run at its length. */
+    private advanceMappedSteps(frame: number): void {
+        const steps = this.stepFrames;
+        while (this.stepFrameIndex < steps.length && steps[this.stepFrameIndex] <= frame) {
+            this.stepFrameIndex++;
+            this.currentStep = (this.currentStep + 1) % this.patternLength;
+            this.triggerStep();
+        }
+        if (this.stepFrameIndex === steps.length) {
+            this.samplesPerStep = Math.max(1, steps[steps.length - 1] - steps[steps.length - 2]);
+            this.sampleCounter = frame - steps[steps.length - 1];
+        }
+    }
+
     /**
      * Compute biquad filter coefficients for the given cutoff and resonance.
      * Uses Robert Bristow-Johnson's Audio EQ Cookbook formulas.
@@ -450,7 +470,9 @@ class PcfProcessor extends AudioWorkletProcessor {
 
         // Advance transport and compute target cutoff at segment rate
         // (recompute coefficients once per segment to reduce CPU)
-        if (this.playing) {
+        if (this.playing && this.stepFrameIndex < this.stepFrames.length) {
+            this.advanceMappedSteps(this.blockStartFrame + to);
+        } else if (this.playing) {
             this.sampleCounter += frames;
             while (this.sampleCounter >= this.samplesPerStep) {
                 this.sampleCounter -= this.samplesPerStep;
@@ -546,6 +568,7 @@ class PcfProcessor extends AudioWorkletProcessor {
 
         const blockStart = typeof currentFrame === 'number' ? currentFrame : this.nextFallbackFrame;
         this.nextFallbackFrame = blockStart + blockSize;
+        this.blockStartFrame = blockStart;
         this.drainInbox();
 
         // Render up to each due record's frame, apply it, carry on: a record
