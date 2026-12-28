@@ -63,16 +63,16 @@ describe('configureCanvas', () => {
             const made = canvasWithBox(10, 10);
             let now: object | null = null;
             made.context.configure.mockImplementation((c: GPUCanvasConfiguration) => { now = configure(c); });
-            return { ...made, context: Object.assign(made.context, { getConfiguration: () => now }) as unknown as GPUCanvasContext };
+            return { ...made, configure: made.context.configure, context: Object.assign(made.context, { getConfiguration: () => now }) as unknown as GPUCanvasContext };
         }
 
         it('says extended when the browser confirms it, and can go back', () => {
-            const { canvas, context } = remembering((c) => ({ toneMapping: { mode: 'standard' }, ...c }));
+            const { canvas, context, configure } = remembering((c) => ({ toneMapping: { mode: 'standard' }, ...c }));
             const target = configureCanvas(canvas, { device, context, ...HDR })!;
             expect(target).toMatchObject(HDR);
             expect(configuredCanvasSummary().get('rgba16float · display-p3 · extended')).toBe(1);
             reconfigureCanvas(target, { format: 'bgra8unorm', colorSpace: 'srgb', toneMapping: 'standard' });
-            expect(context.configure).toHaveBeenLastCalledWith({ device, format: 'bgra8unorm', alphaMode: 'premultiplied', colorSpace: 'srgb' });
+            expect(configure).toHaveBeenLastCalledWith({ device, format: 'bgra8unorm', alphaMode: 'premultiplied', colorSpace: 'srgb' });
             expect(target.toneMapping).toBe('standard');
             unconfigureCanvas(target);
             expect(configuredCanvasSummary().has('rgba16float · display-p3 · extended')).toBe(false);
