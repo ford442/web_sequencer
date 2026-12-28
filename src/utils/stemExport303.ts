@@ -57,6 +57,8 @@ import { clamp } from './math';
 import { noteToMidi } from './musicTheory';
 import { getPitchOffsetSemitones, transposeMidi } from './pitchOffset';
 import { restStepAt } from './restSteps';
+import { lockedPatch } from '../sequencer/paramLocks/knobScale';
+import { locksAt } from '../sequencer/paramLocks/locks';
 import { stepDurationSeconds } from './songTimeline';
 import { throwIfAborted } from './stemExportBuffers';
 import type { Stem303PartReport } from './stemExportTypes';
@@ -231,13 +233,14 @@ type PatternPlan =
  * them. `engine` decides whether rests and lengths are expressible at all.
  */
 function planSteps(track: Stem303Track, params: Part303Params, sequence: PartSequence, caps: Capabilities): PatternPlan {
-    const pitchOffset = getPitchOffsetSemitones(params);
     const steps: Offline303Step[] = [];
     // `Note.length` and the step each note sits at, for the overlap check below.
     const played: Array<{ index: number; length: number; slide: boolean }> = [];
     let playedAny = false;
     for (let i = 0; i < sequence.steps.length; i++) {
         const source = sequence.steps[i];
+        // TUNE, or the step's lock on it.
+        const pitchOffset = getPitchOffsetSemitones(lockedPatch(LANE_TARGET[track], params, locksAt(sequence, i)));
         const midi = source ? noteToMidi(source.note) : null;
         if (!source || midi === null) {
             // No note, or a name that does not parse: nothing reaches the voice
@@ -427,7 +430,12 @@ export function createStem303Renderer(options: Stem303Options): Stem303Renderer 
         if (!plan.ok) return fallBack(plan.reason);
 
         const target = LANE_TARGET[track];
-        const lanes303 = resolveOffline303Automation(options.lanes, options.laneTimeline, target, { stripDrive: true });
+        const lanes303 = resolveOffline303Automation(
+            options.lanes,
+            options.laneTimeline,
+            target,
+            { stripDrive: true, part: { patch: params, sequence } },
+        );
         const knobs = part303OfflineParams(track, params);
         const paramSteps = knobsOnNoteSteps(plan.steps, lanes303.paramSteps, knobs, knobFieldsFor(track));
         const stepDurationSec = stepDurationSeconds(tempo);

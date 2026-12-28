@@ -175,6 +175,7 @@ export function createPlaySynth(
         refs.open303ManagerRef.current.applyBass1Params(
           effectiveParams,
           params.waveform === "303-sqr" ? "sqr" : "saw",
+          noteParams?.knobsAt,
         );
       }
     }
@@ -186,6 +187,7 @@ export function createPlaySynth(
         refs.open303ManagerRef.current.applyLead303Params(
           effectiveParams,
           params.waveform === "303-sqr" ? "sqr" : "saw",
+          noteParams?.knobsAt,
         );
       }
     }
@@ -194,6 +196,7 @@ export function createPlaySynth(
         refs.prophecyManagerRef.current.applyPartBParams(
           effectiveParams,
           prophecyWaveType,
+          noteParams?.knobsAt,
         );
       }
     }
@@ -202,6 +205,7 @@ export function createPlaySynth(
         refs.prophecyManagerRef.current.applyPartAParams(
           effectiveParams,
           prophecyWaveType,
+          noteParams?.knobsAt,
         );
       }
     }

@@ -2,6 +2,7 @@
 
 import type { SamplerBankParams, UnifiedAutomationLane } from '../../types';
 import type { AutomationScheduler } from '../../audio/automation/AutomationScheduler';
+import type { LockPart } from '../../audio/automation/lockLanes';
 import { isLaneActive, laneReadStep } from '../../audio/automation/laneResolver';
 import { isMixLaneParam } from '../../audio/mixer/mixParams';
 import { automationStore } from '../../stores/automationStore';
@@ -19,10 +20,12 @@ const _schedulerLanesScratch: UnifiedAutomationLane[] = [];
 
 export function playAutomation(
     ctx: StepContext,
-    { automationScheduler, activeSamplerBank, onParamChange }: {
+    { automationScheduler, activeSamplerBank, onParamChange, lockParts }: {
         automationScheduler: AutomationScheduler | null;
         activeSamplerBank: number;
         onParamChange: UseStepHandlerOptions['onParamChange'];
+        /** The synth parts' patches, and their parameter locks on this step. */
+        lockParts: readonly LockPart[];
     },
 ): void {
     const { audioEngine, step, time, stepTime, laneSongStep, clipLayer } = ctx;
@@ -33,6 +36,8 @@ export function playAutomation(
     // This enables full expressive RBS song playback with parameter movement.
     const autoState = automationStore.getState();
     const playbackEnabled = autoState.playbackEnabled;
+    // Locks are part of the pattern: they play with automation playback off, too.
+    if (!playbackEnabled) automationScheduler?.scheduleStep([], lockParts, step, stepTime, time, laneSongStep);
     if (playbackEnabled) {
         const automationPatternIndex = ctx.lanePatternIndex;
         const lanes = clipLayer ?? autoState.lanes;
@@ -105,15 +110,8 @@ export function playAutomation(
         }
 
         // --- 303 / synth automation via AudioParam-aligned scheduler ---
-        if (automationScheduler && schedulerLanes.length > 0) {
-            automationScheduler.scheduleFromLanes(
-                schedulerLanes,
-                step,
-                1,          // schedule one step ahead
-                stepTime,
-                time,
-                laneSongStep
-            );
+        if (automationScheduler) {
+            automationScheduler.scheduleStep(schedulerLanes, lockParts, step, stepTime, time, laneSongStep);
             // Collect live values from these lanes for UI indicators.
             for (let i = 0; i < schedulerLanes.length; i++) {
                 const lane = schedulerLanes[i];

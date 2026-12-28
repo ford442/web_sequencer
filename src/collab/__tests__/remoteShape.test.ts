@@ -63,6 +63,10 @@ describe('fitsSongField', () => {
         ['pattern', 'pattern.kick.steps.0', { note: 'C4', velocity: 1, chord: 'C' }],
         ['pattern', 'pattern.kick.steps.0', { note: 'C4', velocity: 1, pan: { x: 1 } }],
         ['pattern', 'pattern.kick.steps', Array(100_000).fill(null)],
+        ['pattern', 'pattern.kick.locks', { pitch: [0.5] }],
+        ['pattern', 'pattern.kick.locks', { pitch: { values: [1.5] } }],
+        ['pattern', 'pattern.kick.locks', { pitch: { values: ['x'] } }],
+        ['pattern', 'pattern.kick.locks', { pitch: { values: [0.5], smooth: 'yes' } }],
         ['pattern', 'pattern.sampler', []],
         ['trackStorage', 'trackStorage.kick.0', 7],
         ['trackStorage', 'trackStorage.sampler.0', { steps: [] }],
@@ -104,6 +108,7 @@ describe('fitsSongField', () => {
     it('lets through what a newer build may have added, when it is plain data', () => {
         expect(misfits(put('params.synthA.shimmer', { depth: 0.4, on: true }))).toEqual([]);
         expect(misfits(put('pattern.kick.steps.0', { note: 'C4', velocity: 1, sparkle: 0.3 }))).toEqual([]);
+        expect(misfits(put('pattern.kick.locks', { pitch: { values: [null, 0.5], smooth: true } }))).toEqual([]);
         expect(misfits(put('params.synthA.shimmer', Array(20_000).fill(0)))).toEqual(['params']);
         let deep: unknown = 1;
         for (let i = 0; i < 5000; i++) deep = [deep];

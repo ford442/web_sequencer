@@ -51,6 +51,8 @@ export const SEQUENCER_STYLES = `
     }
 
     /* Focus Styles for Accessibility */
+    /* Held for a parameter lock (stepHold.ts). */
+    .svg-step[data-held] .step-body { stroke: #fbbf24; stroke-width: 2.5px; }
     .svg-step:focus, .track-slot:focus, .track-label:focus, .automation-step:focus { outline: none; }
     .svg-step:focus .step-cap { stroke: var(--focus-color, #22d3ee) !important; stroke-width: 2px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 5px var(--focus-color, #22d3ee)); }
     .track-slot:focus rect { stroke: #22d3ee !important; stroke-width: 2px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 5px #22d3ee); }

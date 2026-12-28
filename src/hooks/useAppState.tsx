@@ -56,6 +56,7 @@ import { usePatternHandlers } from './appState/usePatternHandlers'
 import { useAutomationHandlers } from './appState/useAutomationHandlers'
 import { useKeyboardHandlers } from './appState/useKeyboardHandlers'
 import { useLyricHandlers } from './appState/useLyricHandlers'
+import { useParamLocks } from './appState/useParamLocks'
 import { useSynthParamHandlers } from './appState/useSynthParamHandlers'
 import { useMasterHandlers } from './appState/useMasterHandlers'
 import { useTransportHandlers } from './appState/useTransportHandlers'
@@ -145,7 +146,8 @@ export function useAppState() {
         onTrackSlotRecall: (track, slotIndex) =>
             recallTrackParamSlot(track, slotIndex, audioEngine, rbsArrangementExtrasRef.current?.trackParamStorage),
     })
-    const { updateStorageForTrack } = patternHandlers
+    const { updateStorageForTrack, commitSequence } = patternHandlers
+    useParamLocks({ patternRef, activeSamplerBankRef, setPattern, commitSequence, updateStorageForTrack, motionRecord: isRecording && isPlaying })
 
     const selectionHandlers = useSelectionHandlers(edit.selection, edit.isSelecting, edit.setSelection, edit.setIsSelecting)
 

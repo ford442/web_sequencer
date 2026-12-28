@@ -24,6 +24,8 @@ export interface KnobOverlayProps {
     colorHex: [number, number, number];
     index: number;
     onParamChange: (id: string, value: number) => void;
+    /** Where a held step has this knob locked: keys then move the lock, not the patch value. */
+    getLockedValue?: (id: string) => number | undefined;
     onRecordToggle?: (id: string) => void;
     onRegisterRef: (index: number, el: HTMLDivElement | null) => void;
     compact?: boolean;
@@ -32,7 +34,7 @@ export interface KnobOverlayProps {
 export const KnobOverlay = memo(({
     id, label, x, y, size, value, valueDisplay, isRecording, isAutomated, automatedValue, isMidiMapped, isMidiActive,
     automationPreview, automationDimmed, showAutomationOverlay, indicatorValue,
-    colorHex, index, onParamChange, onRecordToggle, onRegisterRef, compact = false
+    colorHex, index, onParamChange, getLockedValue, onRecordToggle, onRegisterRef, compact = false
 }: KnobOverlayProps) => {
     const viewSize = 100;
     const ghostPath = automationPreview?.curveSamples?.length
@@ -162,7 +164,7 @@ export const KnobOverlay = memo(({
                     zIndex: 30
                 }}
                 onKeyDown={(e) => {
-                    let newVal = value;
+                    let newVal = getLockedValue?.(id) ?? value;
                     let handled = false;
                     const isShift = e.shiftKey;
                     const isFine = e.altKey || e.ctrlKey || e.metaKey;

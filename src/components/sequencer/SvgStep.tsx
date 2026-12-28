@@ -3,6 +3,7 @@ import { getNoteColor } from '@/utils/noteColors';
 import type { TrackKey } from '@/types';
 import { TRACK_COLORS } from './constants';
 import { getStepHitRect } from './stepHitGeometry';
+import { stepHold } from '@/sequencer/paramLocks/stepHold';
 import { longPressToggleEvent, tapToggleEvent, TouchStepGesture, type StepToggleEvent } from './stepTouchGesture';
 
 interface SvgStepProps {
@@ -25,12 +26,14 @@ interface SvgStepProps {
     beatSize?: number,
     /** Step sits past this track's own loop length — drawn dimmed, still editable. */
     outOfLoop?: boolean,
+    /** Which of the steps this one covers hold parameter locks (`lockMarks`: "0,2"). */
+    lockMarks?: string,
 }
 
 export const SvgStep = memo(({
     stepIndex, active, note, refsArray, rowLabel, rowKey, onToggle, onRightMouseDown, onEditLength, length = 1, isSlide,
     onSelectionStart, onSelectionEnter, isRangeSelected, phonemeLabel, restNote, retrigger, reverse,
-    onStepRef, onGridKeyDown, beatSize = 4, outOfLoop = false,
+    onStepRef, onGridKeyDown, beatSize = 4, outOfLoop = false, lockMarks = '',
 }: SvgStepProps) => {
     const baseWidth = 18;
     const gap = 4;
@@ -45,14 +48,21 @@ export const SvgStep = memo(({
     const isAltGroup = groupIndex % 2 === 1;
     const baseFill = active ? '#0d1f15' : (isAltGroup ? '#1c2229' : '#14181c');
 
-    const beginLengthEdit = (target: Element, pointerId: number, startX: number, startLength: number) => {
+    // `holdId`: the press may still turn into a hold (stepHold.ts); a drag settles that it is a length edit.
+    const beginLengthEdit = (target: Element, pointerId: number, startX: number, startLength: number, holdId?: string) => {
+        let editing = holdId === undefined;
         target.setPointerCapture(pointerId);
         const sensitivity = 20;
         const handlePointerMove = (ev: PointerEvent) => {
             const delta = ev.clientX - startX;
             const stepsToAdd = Math.floor(delta / sensitivity);
             const newLength = Math.max(1, Math.min(16, startLength + stepsToAdd));
-            if (newLength !== length) { onEditLength(rowKey, stepIndex, newLength); }
+            if (newLength === length) return;
+            if (!editing && holdId !== undefined && stepHold.has(holdId)) {
+                stepHold.release(holdId);
+                editing = true;
+            }
+            if (editing) onEditLength(rowKey, stepIndex, newLength);
         };
         const handlePointerUp = (ev: PointerEvent) => {
             target.removeEventListener('pointermove', handlePointerMove as EventListener);
@@ -68,10 +78,13 @@ export const SvgStep = memo(({
     useEffect(() => () => touchRef.current?.cancel(), []);
     const beginTouch = (e: React.PointerEvent) => {
         touchRef.current?.cancel();
+        const element = e.currentTarget as Element;
         touchRef.current = new TouchStepGesture({
-            pointerId: e.pointerId, x: e.clientX, y: e.clientY, element: e.currentTarget as Element,
+            pointerId: e.pointerId, x: e.clientX, y: e.clientY, element,
             onTap: () => onToggle(rowKey, stepIndex, tapToggleEvent()),
             onLongPress: () => onToggle(rowKey, stepIndex, longPressToggleEvent()),
+            onHold: () => stepHold.hold(`touch:${e.pointerId}`, { track: rowKey, step: stepIndex }, element),
+            onHoldEnd: () => stepHold.release(`touch:${e.pointerId}`),
         });
     };
     const endTouch = (e: React.PointerEvent, cancelled: boolean) => {
@@ -96,12 +109,40 @@ export const SvgStep = memo(({
             }
             return;
         }
-        if (!active && !e.altKey && !e.ctrlKey && !e.metaKey) {
-            onToggle(rowKey, stepIndex, e);
-            beginLengthEdit(e.currentTarget as Element, e.pointerId, e.clientX, 1);
-            return;
+        if (e.altKey || e.ctrlKey || e.metaKey) { onToggle(rowKey, stepIndex, e); return; }
+        const holdId = `mouse:${e.pointerId}`;
+        if (!pressStep(holdId, e, true)) return;
+        const release = (ev: PointerEvent) => {
+            if (ev.pointerId !== e.pointerId) return;
+            window.removeEventListener('pointerup', release);
+            window.removeEventListener('pointercancel', release);
+            stepHold.release(holdId);
+        };
+        window.addEventListener('pointerup', release);
+        window.addEventListener('pointercancel', release);
+        if (!active) beginLengthEdit(e.currentTarget as Element, e.pointerId, e.clientX, 1, holdId);
+    };
+
+    /** A plain press by mouse or key: toggles the step, and holds it while it lasts. False when it only changed the latch. */
+    const pressStep = (holdId: string, e: React.PointerEvent | React.KeyboardEvent, latches: boolean): boolean => {
+        const target = { track: rowKey, step: stepIndex };
+        const element = e.currentTarget as Element;
+        if (stepHold.isLatched()) {
+            stepHold.toggleLatch(target, element);
+            return false;
         }
-        onToggle(rowKey, stepIndex, e);
+        stepHold.press(holdId, target, element, () => onToggle(rowKey, stepIndex, e), latches);
+        return true;
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key !== 'Enter' && e.key !== ' ') { onGridKeyDown?.(e); return; }
+        e.preventDefault();
+        // Space on a step is the step's: it must not reach the transport's play toggle.
+        e.stopPropagation();
+        if (e.repeat) return;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) onToggle(rowKey, stepIndex, e);
+        else pressStep(`key:${e.code}`, e, false);
     };
 
     const handlePointerEnter = () => {
@@ -110,7 +151,7 @@ export const SvgStep = memo(({
 
 
     return (
-        <g transform={`translate(${x}, 0)`} ref={(el) => { refsArray.current[stepIndex] = el; onStepRef?.(el); }} className="svg-step" role="gridcell" tabIndex={0} data-testid={`step-${rowKey}-${stepIndex}`} data-row={rowKey} data-step={stepIndex} aria-label={`${rowLabel} step ${stepIndex + 1}, ${active ? "Active" : restNote ? `Rest ${restNote}` : "Inactive"}${outOfLoop ? ", outside track loop" : ""}`} data-out-of-loop={outOfLoop || undefined} opacity={outOfLoop ? 0.35 : undefined} aria-pressed={active} data-on={active || undefined} onPointerDown={handlePointerDown} onPointerMove={(e) => touchRef.current?.move(e.pointerId, e.clientX, e.clientY)} onPointerUp={(e) => endTouch(e, false)} onPointerCancel={(e) => endTouch(e, true)} onPointerEnter={handlePointerEnter} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(rowKey, stepIndex, e); } else { onGridKeyDown?.(e); } }} onContextMenu={(e) => e.preventDefault()} cursor="pointer" style={{ transition: 'all 0.1s ease', touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', '--focus-color': focusColor } as React.CSSProperties}>
+        <g transform={`translate(${x}, 0)`} ref={(el) => { refsArray.current[stepIndex] = el; onStepRef?.(el); }} className="svg-step" role="gridcell" tabIndex={0} data-testid={`step-${rowKey}-${stepIndex}`} data-row={rowKey} data-step={stepIndex} aria-label={`${rowLabel} step ${stepIndex + 1}, ${active ? "Active" : restNote ? `Rest ${restNote}` : "Inactive"}${lockMarks ? ", parameter locks" : ""}${outOfLoop ? ", outside track loop" : ""}`} data-out-of-loop={outOfLoop || undefined} opacity={outOfLoop ? 0.35 : undefined} aria-pressed={active} data-on={active || undefined} data-locks={lockMarks || undefined} onPointerDown={handlePointerDown} onPointerMove={(e) => touchRef.current?.move(e.pointerId, e.clientX, e.clientY)} onPointerUp={(e) => endTouch(e, false)} onPointerCancel={(e) => endTouch(e, true)} onPointerEnter={handlePointerEnter} onKeyDown={handleKeyDown} onContextMenu={(e) => e.preventDefault()} cursor="pointer" style={{ transition: 'all 0.1s ease', touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', '--focus-color': focusColor } as React.CSSProperties}>
             {active && <rect className="step-glow" x={-4} y={-4} width={totalWidth + 8} height={height + 8} rx={6} fill={color} fillOpacity={0.4} filter="blur(6px)" />}
             {isRangeSelected && <rect className="step-selection" x={-2} y={-2} width={totalWidth + 4} height={height + 4} rx={4} fill="none" stroke="#ffffff" strokeWidth={2} strokeOpacity={0.8} style={{ pointerEvents: 'none' }} />}
             <rect x={0} y={0} width={totalWidth} height={height} rx={3} fill="#050505" />
@@ -140,6 +181,9 @@ export const SvgStep = memo(({
             {length > 1 && (<g pointerEvents="none"><g opacity={0.3} fill="#000"><rect x={totalWidth / 2 - 2} y={height / 2 - 10} width={4} height={20} rx={1} /><rect x={totalWidth / 2 - 8} y={height / 2 - 10} width={4} height={20} rx={1} /><rect x={totalWidth / 2 + 4} y={height / 2 - 10} width={4} height={20} rx={1} /></g><g transform={`translate(${totalWidth - 25}, 8)`}><rect width={20} height={14} rx={3} fill="#000" fillOpacity={0.6} /><text x={10} y={10} textAnchor="middle" fontSize={9} fill="#fff" fontWeight="bold" fontFamily="monospace">{length}x</text></g></g>)}
             <rect x={4} y={5} width={totalWidth - 8} height={(height - 10) / 2} rx={1} fill="url(#glassGrad)" fillOpacity={0.3} pointerEvents="none" />
             <rect className="step-led" x={5} y={height - 10} width={totalWidth - 10} height={3} rx={1} fill={active ? '#ccffcc' : '#000'} fillOpacity={active ? 0.8 : 0.2} style={{ pointerEvents: 'none' }} />
+            {lockMarks && lockMarks.split(',').map((offset) => (
+                <rect key={offset} className="step-lock" x={5 + Number(offset) * (baseWidth + gap)} y={6} width={baseWidth - 10} height={4} rx={1} fill="#fbbf24" pointerEvents="none" />
+            ))}
             <rect className="step-hit-target" x={hitRect.x} y={hitRect.y} width={hitRect.width} height={hitRect.height} fill="transparent" />
         </g>
     )
@@ -157,6 +201,7 @@ export const SvgStep = memo(({
         prev.reverse === next.reverse &&
         prev.stepTabIndex === next.stepTabIndex &&
         prev.beatSize === next.beatSize &&
-        prev.outOfLoop === next.outOfLoop
+        prev.outOfLoop === next.outOfLoop &&
+        prev.lockMarks === next.lockMarks
     );
 });

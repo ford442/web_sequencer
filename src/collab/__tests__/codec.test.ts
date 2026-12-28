@@ -6,6 +6,7 @@ import { exportAISong } from '@/importers/ai-song/exportAISong';
 import { applyUpdates, readSongFromDoc, songToDoc, writeSongToDoc } from '../codec';
 import { SONG_FIELD_SUBSYSTEM, SUBSYSTEMS, createProjectDoc, subsystemMap } from '../doc';
 import { jsonEqual, toJsonImage } from '../yjson';
+import { listLocks, setLocks } from '@/sequencer/paramLocks/locks';
 import { loadSongFixtures } from './songFixtures';
 
 const fixtures = await loadSongFixtures();
@@ -119,6 +120,25 @@ describe('collab codec: document shape', () => {
         expect(updates).toHaveLength(1);
         expect(updates[0].byteLength).toBeLessThan(200);
         expect(readSongFromDoc(doc).pattern.kick.steps[3]).toEqual({ note: 'C1', velocity: 1 });
+    });
+
+    it('two peers locking the same knob on different steps keep both locks', () => {
+        const withLock = (step: number, value: number, from: SavedSongData = song): SavedSongData =>
+            ({ ...from, pattern: { ...from.pattern, partA: setLocks('partA', from.pattern.partA, 'filterCutoff', [[step, value]]) } });
+        const a = songToDoc(withLock(0, 0.1));
+        const b = new Y.Doc();
+        Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+        const start = readSongFromDoc(a);
+        const before = Y.encodeStateVector(a);
+        writeSongToDoc(a, withLock(4, 0.4, start));
+        writeSongToDoc(b, withLock(8, 0.8, start));
+        expect(Y.encodeStateAsUpdate(a, before).length).toBeLessThan(200);
+        const toB = Y.encodeStateAsUpdate(a);
+        Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+        Y.applyUpdate(b, toB);
+        for (const doc of [a, b]) {
+            expect(listLocks('partA', readSongFromDoc(doc).pattern.partA).map((l) => [l.step, l.value])).toEqual([[0, 0.1], [4, 0.4], [8, 0.8]]);
+        }
     });
 
     it('applyUpdates replays frames in order', () => {

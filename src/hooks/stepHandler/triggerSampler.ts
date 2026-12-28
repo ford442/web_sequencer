@@ -3,6 +3,7 @@
 import type { SamplerBankParams } from '../../types';
 import { midiDestination } from '../../midi/noteOut';
 import { groupSimultaneous } from '../../sequencer/noteFx/chain';
+import { lockedPatch } from '../../sequencer/paramLocks/knobScale';
 import { trackMuteSoloStore } from '../../stores/trackMuteSoloStore';
 import { midiToNote, noteToMidi } from '../../utils/musicTheory';
 import { playMidiNote } from './midiSink';
@@ -23,7 +24,9 @@ export function triggerSampler(ctx: StepContext): void {
     const buildBankParams = (bankIdx: number, pan: number | undefined) => {
         const voiceParams = ctx.samplerVoiceParams;
         const baseSampler = ctx.sampler[bankIdx];
-        const bankParams = Object.assign(_bankParamsScratch, baseSampler);
+        const locks = ctx.locks.sampler[bankIdx];
+        // A lock may set a field the bank itself lacks; it must not linger in the scratch object.
+        const bankParams: Partial<SamplerBankParams> = Object.assign(locks ? {} : _bankParamsScratch, baseSampler);
         bankParams.rootNote = voiceParams.rootNote;
         bankParams.coarseTune = voiceParams.coarseTune;
         bankParams.fineTune = voiceParams.fineTune;
@@ -42,7 +45,7 @@ export function triggerSampler(ctx: StepContext): void {
         if (sampRes !== undefined) bankParams.filterResonance = sampRes * 20;
         const sampVol = automationValue(ctx, 'sampler', 'volume');
         if (sampVol !== undefined) bankParams.volume = sampVol;
-        return bankParams as SamplerBankParams;
+        return lockedPatch('sampler', bankParams as SamplerBankParams, locks);
     };
     for (let bankIdx = 0; samplerAudible && bankIdx < pattern.sampler.length; bankIdx++) {
         const seq = pattern.sampler[bankIdx];

@@ -22,6 +22,7 @@ import { createGenerator } from 'ts-json-schema-generator';
 import {
   VALID_PARAMETERS_BY_TARGET,
 } from '../src/importers/ai-song/automationParameters';
+import { AI_LOCK_PARAMETERS } from '../src/importers/ai-song/locks';
 import { AI_SONG_FORMAT_VERSIONS } from '../src/importers/ai-song/versioning';
 import { NOTE_NAME_SOURCE } from '../src/utils/musicTheory';
 
@@ -87,6 +88,16 @@ function normalizeDeprecated(node: unknown): void {
   Object.values(obj).forEach(normalizeDeprecated);
 }
 
+/** Targets that share one parameter list, together: each group is a branch the shipped validators carry. */
+function targetsByParameters(table: Readonly<Record<string, readonly string[]>>): [string[], string[]][] {
+  const groups = new Map<string, string[]>();
+  for (const [target, parameters] of Object.entries(table)) {
+    const key = parameters.join();
+    groups.set(key, [...(groups.get(key) ?? []), target]);
+  }
+  return [...groups].map(([key, targets]) => [targets, key.split(',')]);
+}
+
 /** The constraints the types cannot express. Mirrors `validateAISongData()`. */
 function refine(defs: Json): void {
   const rootProps = sub(defs, 'AISongData', 'properties');
@@ -134,6 +145,19 @@ function refine(defs: Json): void {
     then: { properties: { parameter: { enum: [...parameters] } } },
   }));
 
+  // parameter locks — a knob position 0..1; `parameter` must be a knob of `target`.
+  const lock = sub(defs, 'AIParamLock');
+  Object.assign(sub(lock, 'properties', 'step'), { type: 'integer', minimum: 0, maximum: 63 });
+  Object.assign(sub(lock, 'properties', 'value'), { minimum: 0, maximum: 1 });
+  Object.assign(sub(lock, 'properties', 'bank'), { type: 'integer', minimum: 0, maximum: 7 });
+  lock.allOf = [
+    ...targetsByParameters(AI_LOCK_PARAMETERS).map(([targets, parameters]) => ({
+      if: { properties: { target: { enum: targets } }, required: ['target'] },
+      then: { properties: { parameter: { enum: parameters } } },
+    })),
+    { if: { properties: { bank: true }, required: ['bank'] }, then: { properties: { target: { const: 'sampler' } } } },
+  ];
+
   // `required` only inside a schema that also lists the names (ajv strictRequired).
   const has = (...names: string[]): Json => ({
     properties: Object.fromEntries(names.map((n) => [n, true])),
@@ -150,14 +174,14 @@ function refine(defs: Json): void {
     allOf: [{ $ref: '#/$defs/AISongData' }, version('1.0')],
     required: ['tracks'],
     properties: { tracks: true, globals: { type: 'object', not: has('stepCount') } },
-    not: { anyOf: [has('patterns'), has('song')] },
+    not: { anyOf: [has('patterns'), has('song'), has('locks')] },
   };
   defs.AISongDataV1_1 = {
     type: 'object',
     allOf: [{ $ref: '#/$defs/AISongData' }, version('1.1')],
     oneOf: [
       { ...has('tracks'), not: has('patterns') },
-      { ...has('patterns', 'song'), not: has('tracks') },
+      { ...has('patterns', 'song'), not: { anyOf: [has('tracks'), has('locks')] } },
     ],
   };
 }

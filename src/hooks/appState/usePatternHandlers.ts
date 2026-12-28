@@ -314,6 +314,7 @@ export function usePatternHandlers(deps: {
 
     return {
         updateStorageForTrack: updateStorageForTrackInner,
+        commitSequence,
         handlePatternChange,
         handleStepToggle,
         handlePitchChange,

@@ -5,6 +5,7 @@ import { useUIModalsStore, uiModalsStore } from '@/stores/uiModalsStore'
 import TransportHeader from './components/appParts/TransportHeader'
 import SequencerNode from './components/appParts/SequencerNode'
 import ContextMenuNode from './components/appParts/ContextMenuNode'
+import ParamLockBar from './components/appParts/ParamLockBar'
 import RackNode from './components/appParts/RackNode'
 import { PlainRack } from './components/appParts/PlainRack'
 import KeyboardNode from './components/appParts/KeyboardNode'
@@ -165,6 +166,7 @@ export const App: React.FC = () => {
                     </div>
                 )}
                 <ContextMenuNode />
+                <ParamLockBar />
 
                 {!CHASSIS_MODE && (
                     <div className="w-full max-w-[1000px] mx-auto shrink-0 mt-2 px-2 sm:px-4">

@@ -8,6 +8,9 @@ import {
 } from '../components/knobInteraction';
 import { notifyDetentCross, snappedDetentIndex } from '../components/knobDetentFeedback';
 import { findHitKnobIndexFromCanvases } from '../utils/touchHitTesting';
+import { heldLockValue } from '../sequencer/paramLocks/knobCapture';
+import { motionRecorder } from '../sequencer/paramLocks/motionRecorder';
+import { stepHold } from '../sequencer/paramLocks/stepHold';
 import { automationStore } from '../stores/automationStore';
 import { onKnobRepaint } from '../components/knobGpu/knobRepaint';
 import { smoothToward, getRecordingBufferValue } from '../utils/knobAutomationCurve';
@@ -91,13 +94,20 @@ export function useHardwareModuleKnobRack({
         return smoothed;
     }, []);
 
+    /** Where a held step has knob `paramId` locked, if one is held and has. */
+    const getLockedValue = useCallback((paramId: string) => heldLockValue(automationTargetRef.current, paramId), []);
+
     const getCanvasValueAt = useCallback((index: number): number => {
         const ctrl = controlsRef.current[index];
         if (!ctrl) return 0;
         const dragOverride = activeKnobIndex.current === index ? dragLiveValueRef.current : null;
+        if (dragOverride === null) {
+            const locked = getLockedValue(ctrl.id);
+            if (locked !== undefined) return locked;
+        }
         const recordingValue = getRecordingValue(ctrl);
         return getKnobCanvasValue({ ...ctrl, recordingValue }, dragOverride);
-    }, [getRecordingValue]);
+    }, [getRecordingValue, getLockedValue]);
 
     const getAutomationOverlayAt = useCallback((index: number): KnobAutomationOverlayState | undefined => {
         const ctrl = controlsRef.current[index];
@@ -152,6 +162,25 @@ export function useHardwareModuleKnobRack({
         }
         prevControlsRef.current = controls;
     }, [controls, renderCanvasAt]);
+
+    // A held step shows its locked knobs where they are locked: canvases and one
+    // attribute per knob, written on hold and lock changes only.
+    useEffect(() => {
+        const showLocks = () => {
+            for (let i = 0; i < controlsRef.current.length; i++) {
+                const locked = getLockedValue(controlsRef.current[i].id);
+                const el = sliderRefs.current[i];
+                const attr = locked === undefined ? null : locked.toFixed(3);
+                if (!el || el.getAttribute('data-lock') === attr) continue;
+                if (attr === null) el.removeAttribute('data-lock');
+                else el.setAttribute('data-lock', attr);
+                const handle = knobHandlesRef.current[i];
+                if (handle && KnobGPUContext.isSlotActive(handle)) KnobGPUContext.markDirty(handle);
+                else renderCanvasAt(i);
+            }
+        };
+        return stepHold.subscribe(showLocks);
+    }, [getLockedValue, renderCanvasAt]);
 
     // Smooth recording needle + playhead overlay refresh without React re-renders.
     useEffect(() => {
@@ -239,9 +268,11 @@ export function useHardwareModuleKnobRack({
             activeKnobIndex.current = hitIndex;
             const ctrl = controlsRef.current[hitIndex];
             dragNudgeRef.current = event.altKey && !!ctrl.automationPreview?.laneId;
-            const startValue = dragNudgeRef.current && ctrl.isAutomated && ctrl.automatedValue !== undefined
+            const locked = getLockedValue(ctrl.id);
+            const startValue = locked ?? (dragNudgeRef.current && ctrl.isAutomated && ctrl.automatedValue !== undefined
                 ? ctrl.automatedValue
-                : ctrl.value;
+                : ctrl.value);
+            motionRecorder.grab(true);
             dragAnchorRef.current = createKnobDragAnchor(clientY, startValue, event);
             dragLiveValueRef.current = startValue;
             sliderRefs.current[hitIndex]?.focus();
@@ -252,7 +283,7 @@ export function useHardwareModuleKnobRack({
                 KnobGPUContext.setAnimated(handle, true);
             }
 
-            if (ctrl.isAutomated && !event.altKey) {
+            if (ctrl.isAutomated && !event.altKey && stepHold.shown().length === 0) {
                 onAutomationPunchIn?.(ctrl.id);
             }
 
@@ -404,7 +435,12 @@ export function useHardwareModuleKnobRack({
             if (handle) {
                 KnobGPUContext.setAnimated(handle, false);
             }
+            // Back to the patch (or the lock of the step still held), which a captured move left as it was.
+            const released = activeKnobIndex.current;
             activeKnobIndex.current = null;
+            motionRecorder.grab(false);
+            if (handle && KnobGPUContext.isSlotActive(handle)) KnobGPUContext.markDirty(handle);
+            else renderCanvasAt(released);
             dragAnchorRef.current = null;
             lastDetentIndexRef.current = null;
             setDragHud(null);
@@ -418,7 +454,7 @@ export function useHardwareModuleKnobRack({
             const direction = e.deltaY > 0 ? -1 : 1;
             const step = e.shiftKey ? 0.1 : (e.altKey ? 0.001 : 0.01);
             const knob = controlsRef.current[hitIndex];
-            const newVal = Math.max(0, Math.min(1, knob.value + direction * step));
+            const newVal = Math.max(0, Math.min(1, (getLockedValue(knob.id) ?? knob.value) + direction * step));
             onParamChange(knob.id, newVal);
         };
 
@@ -439,7 +475,7 @@ export function useHardwareModuleKnobRack({
             container.removeEventListener('wheel', handleWheel);
             container.removeEventListener('contextmenu', handleContextMenu);
         };
-    }, [onParamChange, onMidiTouch, onMidiLearnStart, onAutomationNudge, onAutomationPunchIn, onKnobContextMenu, renderCanvasAt, isCompact]);
+    }, [onParamChange, onMidiTouch, onMidiLearnStart, onAutomationNudge, onAutomationPunchIn, onKnobContextMenu, renderCanvasAt, isCompact, getLockedValue]);
 
     // ResizeObserver to keep knob canvases sized correctly
     useEffect(() => {
@@ -525,6 +561,7 @@ export function useHardwareModuleKnobRack({
         sliderRefs,
         handleRegisterRef,
         setKnobCanvasRef,
+        getLockedValue,
         getCanvasValueAt,
         getAutomationOverlayAt,
     };

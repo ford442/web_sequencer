@@ -12,7 +12,8 @@ import type { StemExportInput } from '@/utils/stemExportTypes';
 import { NUM_STEPS, TRACK_KEYS } from '@/constants';
 import { clipAt } from '@/arrangement/playback';
 import { lastClipEnd } from '@/arrangement/model';
-import { resolveArrangementTimeline, stepDurationSeconds } from '@/utils/songTimeline';
+import { resolveArrangementTimeline, stepDurationSeconds, type ResolvedTimeline } from '@/utils/songTimeline';
+import { withLocks } from '@/audio/automation/lockLanes';
 import { open303ParamForLane, resolveLaneTimeline } from '@/audio/automation/laneResolver';
 import { measurePassStarts, mixSeed, renderNoteFxTimeline } from '@/sequencer/noteFx/chain';
 import { chainIsActive, type NoteFxTrack } from '@/sequencer/noteFx/types';
@@ -196,10 +197,16 @@ function knobBase(input: StemExportInput, voice: StageVoice, knob: StageKnob): n
   return clamp01((p[knob] ?? 0) / scale[knob]);
 }
 
-function laneTracks(input: StemExportInput, arrangement: Arrangement, totalSteps: number): StageTimeline['lanes'] {
-  const resolved = resolveLaneTimeline(input.automationLanes ?? [], {
-    totalSteps, stepCount: input.stepCount ?? NUM_STEPS, songMode: true, arrangement,
-  });
+function laneTracks(input: StemExportInput, arrangement: Arrangement, { totalSteps, sequences }: ResolvedTimeline): StageTimeline['lanes'] {
+  const { synthA, synthB, bass2 } = input.params;
+  const resolved = resolveLaneTimeline(input.automationLanes ?? [], withLocks(
+    { totalSteps, stepCount: input.stepCount ?? NUM_STEPS, songMode: true, arrangement },
+    [
+      { target: 'synthA', patch: synthA, sequence: sequences.partA },
+      { target: 'synthB', patch: synthB, sequence: sequences.partB },
+      { target: 'bass2', patch: bass2, sequence: sequences.bass2 },
+    ],
+  ));
   const lanes = {} as StageTimeline['lanes'];
   for (const voice of STAGE_VOICES) {
     lanes[voice] = {} as Record<StageKnob, Float32Array>;
@@ -259,7 +266,7 @@ export function buildStageTimeline(song: StageSong): StageTimeline {
     duration,
     notes,
     hits,
-    lanes: laneTracks(input, arrangement, steps.totalSteps),
+    lanes: laneTracks(input, arrangement, steps),
     words: audible('sampler') ? buildWords(steps.sequences.sampler, song.phrases, dt) : [],
     sections: sectionsOf(arrangement, steps.totalSteps, stepCount, dt),
     flashes: pickFlashes([...hits.kick, ...hits.snare], duration),

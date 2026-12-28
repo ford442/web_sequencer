@@ -12,6 +12,7 @@ import {
     renderVocalBankOffline,
     type OfflineVocalRenderInput,
 } from '../audio/offline/vocal/offlineVocalHost';
+import type { OfflineAutomationSkip } from '../audio/offline/offlineLaneAutomation';
 import { usesOfflineVocalHost } from '../audio/offline/vocalOfflineSupport';
 import { renderSamplerBankPattern, type PatternNoteFx } from './patternRenderer';
 import { getLiveVowelLibrary } from '../services/vowelLibraryService';
@@ -28,7 +29,7 @@ export interface StemVocalInput {
 }
 
 export type SamplerBankStem =
-    | { kind: 'rendered'; buffer: AudioBuffer }
+    | { kind: 'rendered'; buffer: AudioBuffer; /** Parameter locks the vocal host did not play. */ notRendered?: OfflineAutomationSkip[] }
     | { kind: 'unsupported'; reason: string };
 
 async function liveVowelLibrary(): Promise<VowelLibrary | null> {
@@ -70,7 +71,11 @@ export async function renderSamplerBankStem(args: {
             vowelLibrary: vocal?.vowelLibrary !== undefined ? vocal.vowelLibrary : await liveVowelLibrary(),
             signal,
         });
-        return { kind: 'rendered', buffer };
+        const notRendered = Object.keys(sequence.locks ?? {}).map((param) => ({
+            lane: `sampler.${param}`,
+            reason: `bank ${bankIndex + 1} renders through the offline vocal host, which takes one set of knobs for the whole part: its parameter locks are not played`,
+        }));
+        return { kind: 'rendered', buffer, ...(notRendered.length ? { notRendered } : {}) };
     } catch (e) {
         if (e instanceof OfflineVocalUnsupportedError) return { kind: 'unsupported', reason: e.message };
         throw e;

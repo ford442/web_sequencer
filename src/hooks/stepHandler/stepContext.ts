@@ -15,7 +15,10 @@ import type { FxNoteEvent, NoteFxTrack } from '../../sequencer/noteFx/types';
 import { noteFxEventsForStep } from '../../sequencer/noteFx/runtime';
 import { automationStore } from '../../stores/automationStore';
 import { isLaneActive, laneReadStep, resolveLaneValue, resolveParamAtStep } from '../../audio/automation/laneResolver';
+import { INSTRUMENT_TRACK, lockParam } from '../../sequencer/paramLocks/knobScale';
 import type { UseStepHandlerOptions } from './options';
+import { NO_STEP_LOCKS, type LockEdges, type StepLocks } from './stepLocks';
+import type { InstrumentKey } from '../../stores/instrumentStore';
 
 export interface StepContext {
     audioEngine: AudioEngine;
@@ -38,6 +41,9 @@ export interface StepContext {
     laneSongStep: number | undefined;
     /** This step's clip lanes ahead of the song lanes (#1494), or null when no sounding clip has lanes. */
     clipLayer: readonly UnifiedAutomationLane[] | null;
+    /** The parameter locks on this step. The patches below already carry them. */
+    locks: StepLocks;
+    lockEdges: LockEdges;
     e2e: boolean;
     synthA: SynthParams;
     synthB: SynthParams;
@@ -55,13 +61,28 @@ export interface StepContext {
     lastSamplerFormant: Record<number, number>;
 }
 
+/** When a track's knobs reach its voice: on the step's frame where a lock starts or ends, else ahead of it. */
+export function knobsAt(ctx: StepContext, track: TrackKey): number | undefined {
+    return ctx.lockEdges[track] ? ctx.time : undefined;
+}
+
+/** The lock on `param` this step, as a knob position. Sampler locks belong to a bank and are not looked up here. */
+export function lockedValue(ctx: StepContext, target: AutomationTarget, param: string): number | undefined {
+    if (ctx.locks === NO_STEP_LOCKS || target === 'sampler' || !(target in INSTRUMENT_TRACK)) return undefined;
+    const instrument = target as Exclude<InstrumentKey, 'sampler'>;
+    const track = INSTRUMENT_TRACK[instrument] as Exclude<TrackKey, 'sampler'>;
+    return ctx.locks[track]?.[lockParam(instrument, param)];
+}
+
 /**
- * The automation value a note on this step plays with.
+ * The automation value a note on this step plays with: its lock, else the lanes.
  * Resolved like the scheduler and the offline renders (laneResolver, #1384):
  * enabled, in scope for the playing pattern, first lane with a value wins.
  * Without clip lanes the store's O(1) per-param cache is read.
  */
 export function automationValue(ctx: StepContext, target: AutomationTarget, param: string): number | undefined {
+    const locked = lockedValue(ctx, target, param);
+    if (locked !== undefined) return locked;
     const { step, lanePatternIndex, laneSongStep, clipLayer } = ctx;
     if (!clipLayer) return resolveParamAtStep(automationStore.getLanesForParam(target, param), step, lanePatternIndex, laneSongStep) ?? undefined;
     for (let i = 0; i < clipLayer.length; i++) {

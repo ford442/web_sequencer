@@ -23,6 +23,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
       { key: 'Alt + Click', desc: 'Toggle Slide (Gliss)' },
       { key: 'Ctrl + Click', desc: 'Toggle Chord (Major/Minor)' },
       { key: 'Right Click', desc: 'Note Properties Menu' },
+      { key: 'Hold step + knob', desc: 'Parameter lock: that step remembers the knob (Esc ends, Delete clears)' },
       { key: 'L= chip (row header)', desc: 'Cycle the track loop length (Shift-click: back) for polyrhythm' },
     ],
   },

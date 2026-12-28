@@ -31,9 +31,9 @@ A mouse edits a step the moment it is pressed. A finger can't: it lands on steps
 | Gesture | What it does |
 |---------|--------------|
 | **Tap** (lift within 10 px, before 0.5 s) | Same as a click: adds a note on an empty step, selects a filled one |
-| **Long-press** (hold still 0.5 s, short buzz where supported) | Same as Alt + click: slide on a synth note, the phoneme painter on a sampler step |
+| **Long-press** (hold still 0.5 s, short buzz where supported) | Holds the step. Turn a knob with another finger to lock it on that step ([automation.md](../automation.md#parameter-locks)); lift without turning one: same as Alt + click (slide on a synth note, the phoneme painter on a sampler step) |
 | **Drag** (move past 10 px first) | Scrolls the grid with the finger; edits nothing |
-| **Two fingers** | Pinch-zoom (and nothing else): every step under a finger is left as it was, whichever finger landed first and wherever, until every finger lifts |
+| **Two fingers** | Pinch-zoom (and nothing else): every step under a finger is left as it was, whichever finger landed first and wherever, until every finger lifts. Two exceptions, both for parameter locks: a finger landing on a knob or the lock bar holds the step under the first finger at once, and with a step already held, another step touched joins it |
 
 A quick double tap on empty timeline space still resets the zoom; two quick taps on steps no longer do (they are two step edits).
 

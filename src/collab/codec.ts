@@ -40,21 +40,25 @@ import {
  * Paths start at the song root; `*` is any key or index.
  */
 export const SONG_SHAPE_RULES = createShapeRules({
-    // The step grid and per-step automation are fixed slots, so two edits to
+    // The step grid, per-step automation and parameter locks are fixed slots, so two edits to
     // one step converge on one value.
     'pattern.*.steps': 'slots',
     'pattern.*.automation.*': 'slots',
+    'pattern.*.locks.*.values': 'slots',
     'pattern.sampler': 'slots',
     'pattern.sampler.*.steps': 'slots',
     'pattern.sampler.*.automation.*': 'slots',
+    'pattern.sampler.*.locks.*.values': 'slots',
     'trackStorage.*': 'slots',
     // A sampler slot is an array of 8 bank sequences; other slots are objects
     // and this rule does not apply to them.
     'trackStorage.*.*': 'slots',
     'trackStorage.*.*.steps': 'slots',
     'trackStorage.*.*.automation.*': 'slots',
+    'trackStorage.*.*.locks.*.values': 'slots',
     'trackStorage.*.*.*.steps': 'slots',
     'trackStorage.*.*.*.automation.*': 'slots',
+    'trackStorage.*.*.*.locks.*.values': 'slots',
     'params.sampler': 'slots',
     'trackParamStorage.*': 'slots',
     'pcfFilter.pattern': 'slots',

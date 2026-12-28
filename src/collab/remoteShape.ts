@@ -125,8 +125,10 @@ const note = shape(
     (v) => num()(v) || flag(v) || text()(v),
 );
 const rest = shape({ note: text(16), velocity: num(), length: num() }, { slide: flag });
+const lockLane = shape({ values: list(orNull(num(0, 1)), MAX_STEPS_PER_PART) }, { smooth: flag });
 const part = shape({ steps: list(orNull(note), MAX_STEPS_PER_PART) }, {
     automation: shape({}, {}, list(orNull(num()), MAX_STEPS_PER_PART)),
+    locks: shape({}, {}, lockLane),
     rests: list(orNull(rest), MAX_STEPS_PER_PART),
 });
 const banks = list(part, BANKS, BANKS);

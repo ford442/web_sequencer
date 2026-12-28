@@ -13,6 +13,7 @@ interface SequencerRowWrapperProps {
     automation?: { [param: string]: (number | null)[] };
     /** ReBirth rest steps of a 303 part (`PartSequence.rests`). */
     rests?: (RestStep | null)[];
+    locks?: PartSequence['locks'];
     isSelected: boolean;
     activeSlot: number;
     trackSlots: (PartSequence | PartSequence[] | null)[];
@@ -39,7 +40,7 @@ interface SequencerRowWrapperProps {
 }
 
 export const SequencerRowWrapper = memo(({
-    row, rIdx, rowRefs, steps, automation, rests, isSelected, activeSlot,
+    row, rIdx, rowRefs, steps, automation, rests, locks, isSelected, activeSlot,
     trackSlots, handleStepPointerDown, onRightMouseDown, onEditLength, onSelectRow,
     onSelectSlot, onSelectionStart, onSelectionEnter, selectionRange,
     viewMode, automationParam, onAutomationChange, alignment, activeSamplerBank,
@@ -61,6 +62,7 @@ export const SequencerRowWrapper = memo(({
             // Pass Automation Data
             automation={automation}
             rests={rests}
+            locks={locks}
             isSelected={isSelected}
             activeSlot={activeSlot}
             trackSlots={trackSlots}
@@ -100,6 +102,7 @@ export const SequencerRowWrapper = memo(({
         prev.steps === next.steps &&
         prev.automation === next.automation &&
         prev.rests === next.rests &&
+        prev.locks === next.locks &&
         prev.trackSlots === next.trackSlots &&
         prev.alignment === next.alignment &&
         prev.activeSamplerBank === next.activeSamplerBank &&

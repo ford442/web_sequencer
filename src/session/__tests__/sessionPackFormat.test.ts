@@ -94,6 +94,7 @@ describe('session pack round trip', () => {
     const seq = (note: string, extra = {}): PartSequence => ({
       steps: Array.from({ length: 16 }, (_, s) => (s % 4 === 0 ? { note, velocity: 0.7, probability: 0.5, chord: ['E4'], ...extra } : null)),
       automation: { filterCutoff: [0.1, null, 0.9] },
+      locks: { filterCutoff: { values: [0.2, null, null, null, 0.8], smooth: true }, decay: { values: [null, 1] } },
     });
     storage.partA[3] = seq('C4', { slide: true, slideType: 'exponential' });
     storage.kick[7] = seq('C2');
@@ -179,7 +180,15 @@ describe('session pack: RBS rest steps (format v3, sliding rests v4)', () => {
     expect(reject(file).path).toMatch(/^trackStorage\.kick\[0\]\.rests\[0\]/);
   });
 
-  it.each([2, 3])('a v%i file still reads, migrated to the current version', (version) => {
+  it('checks parameter locks: knob positions 0–1, closed lanes', () => {
+    for (const locks of [{ decay: [0.5] }, { decay: { values: [1.5] } }, { decay: { values: [0.5], glide: true } }, { 'a b': { values: [] } }]) {
+      const file = fixture();
+      set(file, 'trackStorage.kick.0.locks', locks);
+      expect(reject(file).path).toMatch(/^trackStorage\.kick\[0\]\.locks/);
+    }
+  });
+
+  it.each([2, 3, 4])('a v%i file still reads, migrated to the current version', (version) => {
     const file = fixture();
     file.formatVersion = version;
     const parsed = parseSessionPackText(asText(file));

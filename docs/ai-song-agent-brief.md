@@ -55,6 +55,7 @@ The authority is `ROUTED_AUTOMATION` in
 - `meta`: `title` (1-100 chars), `author`, `generator`, `prompt` all non-blank; `version` is `"1.0"` or `"1.1"`; `createdAt` ISO 8601.
 - `globals.tempo` 30-300; `swing` 0-100 (50 = straight); `timeSignature` two integers 1-32.
 - v1.0: `tracks` required, 32 steps. v1.1 adds `patterns` + `song` + `globals.stepCount` (1-64); use either `tracks` or `patterns`, not both ([song mode](ai-song-format.md#song-mode-v11), [example](../test-fixtures/ai-song/song-mode.json)).
+- v1.1 `locks` (in a pattern, or beside `tracks`) set one knob for one step: `{ "step", "target", "parameter", "value" }`, `value` 0-1 ([locks](ai-song-format.md#locks)). They work on drums and the sampler too.
 - Note `step` below the pattern length, `bankIndex` 0-7, at most 32 patterns per track.
 - No unknown keys: the schema rejects typos such as `filtercutoff`.
 

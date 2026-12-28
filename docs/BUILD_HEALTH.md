@@ -305,6 +305,10 @@ Both are in the budget PR, each with the measured bytes in the commit message an
 - Both generated validators drop the parts of their embedded schemas that nothing reads, and write plain type errors through a shorter helper (`scripts/ajvStandalone.ts`). Verdicts and errors were compared with the old ones on about 25,000 randomised tool inputs and 3,000 mutated packs: no difference. `agentHookChunkMaxBytes` is lowered with it.
 - STAGE and the video export are one new lazy chunk, `StageRoot`, with the new row `stageChunkMaxBytes`.
 
+## 2026-12-28 release gate and parameter locks
+
+`main` (fb937fa) measured 4,360,332 B in `dist/assets`, 668 B under the 4,361,000 B row. Parameter locks add about 44 KB raw (the gesture and lock bar, lock schemas, the export mappings). No row was raised: both generated validators go through a second pass, `compactChecks` in `scripts/ajvStandalone.ts`, that turns the checks and errors ajv repeats hundreds of times into calls of shared helpers. With the locks in, `dist/assets` measures 4,357,862 B. Old and new validators were compared on about 2 million randomly damaged songs, tool inputs and packs, 420 distinct error sites: same verdicts, same errors, same key order.
+
 ## 2026-12-27 `main` red since #1803 (#1811)
 
 CI and Playwright E2E failed on every push from `879ecc1` to `699354c`. Causes, and whether the test or the product was wrong:

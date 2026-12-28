@@ -1,7 +1,10 @@
 import { useCallback } from 'react'
 import { automationStore } from '../../stores/automationStore'
 import { midiKnob } from '../../midi/noteOut'
-import type { AutomationTarget, Bass2Params, HatParams, KickParams, SamplerBankParams, SamplerParams, SnareParams, SynthParams } from '../../types'
+import type { InstrumentKey } from '../../stores/instrumentStore'
+import { captureKnob } from '../../sequencer/paramLocks/knobCapture'
+import { knobToPatch } from '../../sequencer/paramLocks/knobScale'
+import type { Bass2Params, HatParams, KickParams, SamplerBankParams, SamplerParams, SnareParams, SynthParams } from '../../types'
 import { MACRO_AUTOMATION_TARGETS, isMacroAutomationParam, macroControlValue } from '../../engines/MacroParams'
 
 export function useSynthParamHandlers(deps: {
@@ -23,114 +26,57 @@ export function useSynthParamHandlers(deps: {
         currentStepRef, samplerRef,
     } = deps;
 
+    /**
+     * One knob move, 0–1. A held step or motion record takes it as a parameter
+     * lock (captureKnob); otherwise it goes to the external gear and the patch,
+     * and into the parameter's automation lane when that is armed.
+     */
+    const moveKnob = useCallback((instrument: InstrumentKey, id: string, val: number, apply: (value: number) => void) => {
+        if (captureKnob(instrument, id, val)) return;
+        midiKnob(instrument, id, val);
+        apply(knobToPatch(instrument, id, val));
+        if (automationStore.isParameterArmed(instrument, id)) {
+            const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
+            automationStore.recordPoint(instrument, id, { step, value: Math.max(0, Math.min(1, val)) });
+        }
+    }, [currentStepRef]);
+
     const handleSynthChange = useCallback((isA: boolean, id: string, val: number) => {
         const updater = isA ? updateSynthA : updateSynthB;
-        const target: AutomationTarget = isA ? 'synthA' : 'synthB';
-        midiKnob(target, id, val);
-        if (isMacroAutomationParam(id)) {
+        moveKnob(isA ? 'synthA' : 'synthB', id, val, (realVal) => {
             // Macro knobs live in SynthParams.macro (the updater merges it field by field).
-            const knob = Math.max(0, Math.min(1, val));
-            updater({ macro: { [MACRO_AUTOMATION_TARGETS[id].field]: macroControlValue(id, knob) } });
-            if (automationStore.isParameterArmed(target, id)) {
-                const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
-                automationStore.recordPoint(target, id, { step, value: knob });
-            }
-            return;
-        }
-        let realVal = val;
-        if (id === 'pitch') realVal = Math.floor(val * 48 - 24);
-        else if (id === 'filterCutoff') realVal = val * 8000;
-        else if (id === 'filterResonance') realVal = val * 20;
-        else if (id === 'filterMode') realVal = Math.round(val);
-        else if (id === 'decay') realVal = val * 2;
-        else if (id === 'release') realVal = val * 2;
-        else if (id === 'length') realVal = val * 2;
-        updater({ [id]: realVal });
-        if (automationStore.isParameterArmed(target, id)) {
-            const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
-            automationStore.recordPoint(target, id, { step, value: Math.max(0, Math.min(1, val)) });
-        }
-    }, [updateSynthA, updateSynthB, currentStepRef]);
+            if (isMacroAutomationParam(id)) updater({ macro: { [MACRO_AUTOMATION_TARGETS[id].field]: macroControlValue(id, Math.max(0, Math.min(1, val))) } });
+            else updater({ [id]: realVal });
+        });
+    }, [moveKnob, updateSynthA, updateSynthB]);
 
     const handleBass2Change = useCallback((id: string, val: number) => {
-        midiKnob('bass2', id, val);
-        let realVal = val;
-        if (id === 'waveform') realVal = val > 0.5 ? 1 : 0;
-        else if (id === 'cutoff') realVal = val * 8000;
-        else if (id === 'resonance') realVal = val * 20;
-        else if (id === 'filterMode') realVal = Math.round(val);
-        else if (id === 'decay') realVal = val * 2;
-        else if (id === 'pitch') realVal = Math.floor(val * 48 - 24);
-        updateBass2({ [id]: realVal });
-        if (automationStore.isParameterArmed('bass2', id)) {
-            const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
-            automationStore.recordPoint('bass2', id, { step, value: Math.max(0, Math.min(1, val)) });
-        }
-    }, [updateBass2, currentStepRef]);
+        moveKnob('bass2', id, val, (realVal) => updateBass2({ [id]: id === 'waveform' ? (val > 0.5 ? 1 : 0) : realVal }));
+    }, [moveKnob, updateBass2]);
 
     const handleKickChange = useCallback((id: string, val: number) => {
-        midiKnob('kick', id, val);
-        let realVal = val;
-        if (id === 'pitch') realVal = val * 130 + 20;
-        updateKick({ [id]: realVal });
-        if (automationStore.isParameterArmed('kick', id)) {
-            const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
-            automationStore.recordPoint('kick', id, { step, value: Math.max(0, Math.min(1, val)) });
-        }
-    }, [updateKick, currentStepRef]);
+        moveKnob('kick', id, val, (realVal) => updateKick({ [id]: realVal }));
+    }, [moveKnob, updateKick]);
 
     const handleSnareChange = useCallback((id: string, val: number) => {
-        midiKnob('snare', id, val);
-        let realVal = val;
-        if (id === 'tone') realVal = val * 300 + 100;
-        else if (id === 'noise') realVal = val * 7000 + 1000;
-        else if (id === 'decay') realVal = val * 0.5;
-        updateSnare({ [id]: realVal });
-        if (automationStore.isParameterArmed('snare', id)) {
-            const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
-            automationStore.recordPoint('snare', id, { step, value: Math.max(0, Math.min(1, val)) });
-        }
-    }, [updateSnare, currentStepRef]);
+        moveKnob('snare', id, val, (realVal) => updateSnare({ [id]: realVal }));
+    }, [moveKnob, updateSnare]);
 
     const handleClosedHatChange = useCallback((id: string, val: number) => {
-        midiKnob('closedHat', id, val);
-        updateClosedHat({ [id]: val });
-        if (automationStore.isParameterArmed('closedHat', id)) {
-            const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
-            automationStore.recordPoint('closedHat', id, { step, value: Math.max(0, Math.min(1, val)) });
-        }
-    }, [updateClosedHat, currentStepRef]);
+        moveKnob('closedHat', id, val, (realVal) => updateClosedHat({ [id]: realVal }));
+    }, [moveKnob, updateClosedHat]);
 
     const handleOpenHatChange = useCallback((id: string, val: number) => {
-        midiKnob('openHat', id, val);
-        updateOpenHat({ [id]: val });
-        if (automationStore.isParameterArmed('openHat', id)) {
-            const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
-            automationStore.recordPoint('openHat', id, { step, value: Math.max(0, Math.min(1, val)) });
-        }
-    }, [updateOpenHat, currentStepRef]);
+        moveKnob('openHat', id, val, (realVal) => updateOpenHat({ [id]: realVal }));
+    }, [moveKnob, updateOpenHat]);
 
     const handleSamplerChange = useCallback((id: string, val: number) => {
-        midiKnob('sampler', id, val);
-        let realVal = val;
-        if (id === 'playbackSpeed') realVal = val * 4.0;
-        else if (id === 'filterCutoff') realVal = val * 20000;
-        else if (id === 'filterResonance') realVal = val * 20;
-        setSampler(prev => {
+        moveKnob('sampler', id, val, (realVal) => setSampler(prev => {
             const next = [...prev];
-            const currentBank = next[activeSamplerBank];
-            next[activeSamplerBank] = { ...currentBank, [id]: realVal };
+            next[activeSamplerBank] = { ...next[activeSamplerBank], [id]: realVal };
             return next;
-        });
-        if (automationStore.isParameterArmed('sampler', id)) {
-            const step = automationStore.getState().playbackStep || currentStepRef.current || 0;
-            let norm = val;
-            if (id === 'filterCutoff') norm = Math.max(0, Math.min(1, val / 20000));
-            else if (id === 'filterResonance') norm = Math.max(0, Math.min(1, val / 20));
-            else if (id === 'volume') norm = Math.max(0, Math.min(1, val));
-            automationStore.recordPoint('sampler', id, { step, value: norm });
-        }
-    }, [activeSamplerBank, setSampler, currentStepRef]);
+        }));
+    }, [moveKnob, activeSamplerBank, setSampler]);
 
     const handleSamplerParamChange = useCallback((bankIdx: number, key: string, val: unknown) => {
         setSampler(prev => {

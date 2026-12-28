@@ -591,14 +591,14 @@ export class Open303Oscillator {
     }
 
     // Explicit setters used by the application
-    setWaveform(v: number) { this.params.waveform = v; this.setParam('setWaveform', v); }
-    setCutoff(v: number) { this.params.cutoff = v; this.setParam('setCutoff', v); }
-    setResonance(v: number) { this.params.resonance = v; this.setParam('setResonance', v); }
-    setFilterMode(v: number) { this.params.filterMode = v; this.setParam('setFilterMode', v); }
-    setDecay(v: number) { this.params.decay = v; this.setParam('setDecay', v); }
-    setEnvMod(v: number) { this.params.envMod = v; this.setParam('setEnvMod', v); }
-    setAccent(v: number) { this.params.accent = v; this.setParam('setAccent', v); }
-    setVolume(v: number) { this.params.volume = v; this.setParam('setVolume', v); }
+    setWaveform(v: number, audioTime?: number) { this.params.waveform = v; this.setParam('setWaveform', v, audioTime); }
+    setCutoff(v: number, audioTime?: number) { this.params.cutoff = v; this.setParam('setCutoff', v, audioTime); }
+    setResonance(v: number, audioTime?: number) { this.params.resonance = v; this.setParam('setResonance', v, audioTime); }
+    setFilterMode(v: number, audioTime?: number) { this.params.filterMode = v; this.setParam('setFilterMode', v, audioTime); }
+    setDecay(v: number, audioTime?: number) { this.params.decay = v; this.setParam('setDecay', v, audioTime); }
+    setEnvMod(v: number, audioTime?: number) { this.params.envMod = v; this.setParam('setEnvMod', v, audioTime); }
+    setAccent(v: number, audioTime?: number) { this.params.accent = v; this.setParam('setAccent', v, audioTime); }
+    setVolume(v: number, audioTime?: number) { this.params.volume = v; this.setParam('setVolume', v, audioTime); }
 
     // Helper to sync state
     private applyAllParameters() {

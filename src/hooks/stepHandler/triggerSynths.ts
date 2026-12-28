@@ -2,7 +2,7 @@
 
 import type { Bass2Params, Note, PartSequence, SynthParams } from '../../types';
 import { getWamHost } from '../../audio/wam';
-import { MACRO_AUTOMATION_PARAMS, MACRO_AUTOMATION_TARGETS, macroControlValue } from '../../engines/MacroParams';
+import { MACRO_AUTOMATION_PARAMS, MACRO_AUTOMATION_TARGETS, isMacroAutomationParam, macroControlValue } from '../../engines/MacroParams';
 import { applyInversion } from '../../sequencer/chordInversion';
 import { groupSimultaneous } from '../../sequencer/noteFx/chain';
 import { trackMuteSoloStore } from '../../stores/trackMuteSoloStore';
@@ -10,7 +10,7 @@ import { midiDestination } from '../../midi/noteOut';
 import { midiToNote, tunedNoteToFrequency } from '../../utils/musicTheory';
 import { sendRestStep, type SynthNoteParams } from '../audioEngine/audioPlayback';
 import { playMidiNote } from './midiSink';
-import { automationValue, fxBucket, fxTime, stepNotes, type StepContext } from './stepContext';
+import { automationValue, fxBucket, fxTime, knobsAt, stepNotes, type StepContext } from './stepContext';
 
 type MidiPeek = { seq: PartSequence; tStep: number } | undefined;
 
@@ -62,6 +62,13 @@ export function triggerSynths(ctx: StepContext): void {
         if (resVal !== undefined) noteParams.filterResonance = resVal;
         const driveVal = automationValue(ctx, targetForLane, 'drive');
         if (driveVal !== undefined) noteParams.drive = driveVal;
+        // Macro locks go over the drawn per-step lanes above.
+        const locks = ctx.locks[trackKey];
+        for (const param in locks) {
+            if (isMacroAutomationParam(param)) (noteParams.macro ??= {})[MACRO_AUTOMATION_TARGETS[param].field] = macroControlValue(param, locks[param]);
+        }
+        const at = knobsAt(ctx, trackKey);
+        if (at !== undefined) noteParams.knobsAt = at;
         return noteParams;
     };
 
@@ -184,7 +191,7 @@ export function triggerSynths(ctx: StepContext): void {
 
     // Only Open303Manager takes BASS 2 params; the other 303 engines skip them.
     const applyBass2Params = () =>
-        (audioEngine.open303Engine as { applyBass2Params?: (p: Bass2Params) => void } | null | undefined)?.applyBass2Params?.(ctx.bass2);
+        (audioEngine.open303Engine as { applyBass2Params?: (p: Bass2Params, audioTime?: number) => void } | null | undefined)?.applyBass2Params?.(ctx.bass2, knobsAt(ctx, 'bass2'));
 
     const playBass2Notes = (notes: string | string[], at: number, lengthSteps: number | undefined, velocity: number, noteParams: SynthNoteParams, slide: boolean | undefined, peek: MidiPeek) => {
         // The built-in BASS 2 voice takes no slide or per-step velocity on a plain step; external gear gets both.

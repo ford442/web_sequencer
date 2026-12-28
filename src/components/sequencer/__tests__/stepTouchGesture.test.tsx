@@ -8,6 +8,7 @@ import {
     TouchStepGesture,
     type StepToggleEvent,
 } from '@/components/sequencer/stepTouchGesture';
+import { stepHold } from '@/sequencer/paramLocks/stepHold';
 import type { TrackKey } from '@/types';
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -151,14 +152,27 @@ describe('SvgStep on touch', () => {
         expect(onToggle).not.toHaveBeenCalled();
     });
 
-    it('a long-press sends the Alt + click toggle', () => {
+    it('a long-press sends the Alt + click toggle when the finger lifts', () => {
         const { step, onToggle } = renderStep(true);
         fireEvent.pointerDown(step, touch);
         vi.advanceTimersByTime(TOUCH_LONG_PRESS_MS);
+        // The step is held first: a knob turned now would lock it instead.
+        expect(onToggle).not.toHaveBeenCalled();
+        expect(step.hasAttribute('data-held')).toBe(true);
+        fireEvent.pointerUp(step, touch);
+        expect(step.hasAttribute('data-held')).toBe(false);
         expect(onToggle).toHaveBeenCalledTimes(1);
         expect(onToggle.mock.calls[0][2].altKey).toBe(true);
+    });
+
+    it('a long-press that locked a knob does nothing else to the step', () => {
+        const { step, onToggle } = renderStep(true);
+        fireEvent.pointerDown(step, touch);
+        vi.advanceTimersByTime(TOUCH_LONG_PRESS_MS);
+        stepHold.use(); // what a knob does when it writes to the held steps
         fireEvent.pointerUp(step, touch);
-        expect(onToggle).toHaveBeenCalledTimes(1);
+        expect(onToggle).not.toHaveBeenCalled();
+        expect(stepHold.shown()).toEqual([]);
     });
 
     it('a cancelled touch edits nothing', () => {

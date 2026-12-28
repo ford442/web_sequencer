@@ -50,8 +50,16 @@ export interface OfflineMacroNote {
     macro?: MacroSynthParams;
 }
 
+/** The part's patch from `startSeconds` on (parameter locks), ahead of a note on the same frame. */
+export interface OfflineMacroPatchChange {
+    startSeconds: number;
+    params: SynthParams;
+}
+
 export interface OfflineMacroRequest {
     params: SynthParams;
+    /** Patch changes along the render, in time order. */
+    patches?: readonly OfflineMacroPatchChange[];
     engine: MacroEngineInfo;
     notes: readonly OfflineMacroNote[];
     durationSeconds: number;
@@ -94,9 +102,9 @@ export function renderMacroOffline(api: OfflineMacroApi, request: OfflineMacroRe
     try {
         if (api.macro_init(h, sampleRate, OFFLINE_MACRO_BLOCK) !== 1) throw new Error('macro_init() failed');
         const base = resolveMacroParams(params.macro);
-        const patch = (macro: Required<MacroSynthParams>) => {
-            const native = macroNativeParams(engine, macro, params.volume);
-            native.push([MacroParam.TRANSPOSE, getPitchOffsetSemitones(params)]);
+        const patch = (macro: Required<MacroSynthParams>, from: SynthParams = params) => {
+            const native = macroNativeParams(engine, macro, from.volume);
+            native.push([MacroParam.TRANSPOSE, getPitchOffsetSemitones(from)]);
             return native;
         };
         for (const [id, value] of patch(base)) api.macro_set_param(h, id, value);
@@ -106,6 +114,17 @@ export function renderMacroOffline(api: OfflineMacroApi, request: OfflineMacroRe
         // part's own values come back on the next onset that has none.
         const events: TimedEvent[] = [];
         let order = 0;
+        for (const change of request.patches ?? []) {
+            const at = Math.round(change.startSeconds * sampleRate);
+            const values = patch(resolveMacroParams(change.params.macro), change.params);
+            events.push({
+                frame: at,
+                order: order++,
+                push: (a, handle) => {
+                    for (const [id, value] of values) a.macro_push_event(handle, at, PARAM, id, value, 0, 0, 0, 0);
+                },
+            });
+        }
         let previousOverride = false;
         const sorted = [...notes].sort((a, b) => a.startSeconds - b.startSeconds);
         for (const note of sorted) {

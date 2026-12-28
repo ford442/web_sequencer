@@ -128,6 +128,13 @@
             "$ref": "#/$defs/AIAutomationLane"
           },
           "description": "Optional automation lanes. With `patterns`, these are song-wide: they repeat every measure."
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AIParamLock"
+          },
+          "description": "v1.1: parameter locks of the one pattern in `tracks` (named patterns carry their own)"
         }
       },
       "required": [
@@ -1269,6 +1276,13 @@
             "$ref": "#/$defs/AIAutomationLane"
           },
           "description": "Pattern-local lanes, one value per step of the pattern. On import they are tiled across the measures that play this pattern."
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AIParamLock"
+          },
+          "description": "Parameter locks: knobs held at a position on single steps of the pattern"
         }
       },
       "required": [
@@ -1637,6 +1651,268 @@
       ],
       "description": "Interpolation mode for automation values"
     },
+    "AIParamLock": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "integer",
+          "description": "Step of the pattern, from 0",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "target": {
+          "$ref": "#/$defs/AILockTarget",
+          "description": "Track whose knob is locked"
+        },
+        "parameter": {
+          "type": "string",
+          "description": "Knob to lock"
+        },
+        "value": {
+          "type": "number",
+          "description": "Knob position, 0-1 (not the 0-127 of automation lanes)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "smooth": {
+          "type": "boolean",
+          "description": "The parameter glides from lock to lock in this pattern instead of holding its step; one lock saying so is enough"
+        },
+        "bank": {
+          "type": "integer",
+          "description": "Sampler only: the bank (0-7) that holds the lock; defaults to 0",
+          "minimum": 0,
+          "maximum": 7
+        }
+      },
+      "required": [
+        "step",
+        "target",
+        "parameter",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "One knob held at one position for the length of one step.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "enum": [
+                  "synthA",
+                  "synthB"
+                ]
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameter": {
+                "enum": [
+                  "attack",
+                  "decay",
+                  "sustain",
+                  "release",
+                  "length",
+                  "filterCutoff",
+                  "filterResonance",
+                  "filterMode",
+                  "pitch",
+                  "drive",
+                  "volume",
+                  "delayMix",
+                  "delayTime",
+                  "envMod",
+                  "accent",
+                  "macroHarmonics",
+                  "macroTimbre",
+                  "macroMorph",
+                  "macroDecay",
+                  "macroLpgColour",
+                  "macroFmMod",
+                  "macroTimbreMod",
+                  "macroMorphMod",
+                  "macroGlide",
+                  "macroSpread"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "enum": [
+                  "bass2"
+                ]
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameter": {
+                "enum": [
+                  "cutoff",
+                  "resonance",
+                  "filterMode",
+                  "decay",
+                  "accent",
+                  "envMod",
+                  "pitch",
+                  "drive",
+                  "volume"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "enum": [
+                  "kick"
+                ]
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameter": {
+                "enum": [
+                  "pitch",
+                  "decay",
+                  "tone",
+                  "volume"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "enum": [
+                  "snare"
+                ]
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameter": {
+                "enum": [
+                  "tone",
+                  "noise",
+                  "decay",
+                  "volume"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "enum": [
+                  "closedHat",
+                  "openHat"
+                ]
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameter": {
+                "enum": [
+                  "pitch",
+                  "decay",
+                  "volume"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target": {
+                "enum": [
+                  "sampler"
+                ]
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "then": {
+            "properties": {
+              "parameter": {
+                "enum": [
+                  "volume",
+                  "playbackSpeed",
+                  "filterCutoff",
+                  "filterResonance",
+                  "drive",
+                  "delaySend",
+                  "glitchChance"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "bank": true
+            },
+            "required": [
+              "bank"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "const": "sampler"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AILockTarget": {
+      "type": "string",
+      "enum": [
+        "synthA",
+        "synthB",
+        "bass2",
+        "kick",
+        "snare",
+        "closedHat",
+        "openHat",
+        "sampler"
+      ],
+      "description": "The tracks whose steps can hold locks."
+    },
     "AISongRow": {
       "type": "object",
       "properties": {
@@ -1749,6 +2025,14 @@
             "required": [
               "song"
             ]
+          },
+          {
+            "properties": {
+              "locks": true
+            },
+            "required": [
+              "locks"
+            ]
           }
         ]
       }
@@ -1803,11 +2087,23 @@
             "song"
           ],
           "not": {
-            "properties": {
-              "tracks": true
-            },
-            "required": [
-              "tracks"
+            "anyOf": [
+              {
+                "properties": {
+                  "tracks": true
+                },
+                "required": [
+                  "tracks"
+                ]
+              },
+              {
+                "properties": {
+                  "locks": true
+                },
+                "required": [
+                  "locks"
+                ]
+              }
             ]
           }
         }

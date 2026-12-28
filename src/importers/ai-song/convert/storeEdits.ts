@@ -12,6 +12,7 @@ import type { Pattern, SavedSongData } from '../../../types';
 import type { SongMeasure } from '../../../types/songMode';
 import { createEmptyTrackStorage, deriveActiveTrackSlotsFromStructure } from '../../../utils/trackStorageUtils';
 import { tilePatternAutomation } from '../automation';
+import { withAILocks } from '../locks';
 import { AI_TRACK_TO_TRACK_KEY, hasSongBlock, resolveSongBlock, type ResolvedAISongBlock } from '../songBlock';
 import { ttsPhrasesFor } from '../ttsPhrases';
 import { AI_SONG_TRACK_NAMES, type AIImportReport, type AISongData, type AISongTrackName, type AISongTracks } from '../types';
@@ -97,7 +98,7 @@ function convertSongBlock(aiSong: AISongData, block: ResolvedAISongBlock, { log,
   const patternFor = (id: string): Pattern => {
     let pattern = converted.get(id);
     if (!pattern) {
-      pattern = convertPattern(log, block.patterns[id].tracks, steps, label(id));
+      pattern = withAILocks(convertPattern(log, block.patterns[id].tracks, steps, label(id)), block.patterns[id].locks);
       converted.set(id, pattern);
     }
     return pattern;

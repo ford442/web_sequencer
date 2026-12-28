@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020';
 import standaloneCode from 'ajv/dist/standalone';
 import { TOOL_INPUT_SCHEMAS } from '../src/agent/coproducer/toolSchemas';
-import { compactErrorLiterals, pruneEmbeddedSchemas } from './ajvStandalone';
+import { compactChecks, compactErrorLiterals, pruneEmbeddedSchemas } from './ajvStandalone';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_PATH = join(ROOT, 'src/agent/coproducer/generated/toolValidators.js');
@@ -76,7 +76,7 @@ function generate(): string {
     if (/\brequire\(|^\s*import\s/m.test(code)) {
         throw new Error('standalone validators would import a runtime helper; keep the schemas to keywords that need none');
     }
-    return `${BANNER}\n${compactErrorLiterals(pruneEmbeddedSchemas(code), { messages: true })}\n`;
+    return `${BANNER}\n${compactChecks(compactErrorLiterals(pruneEmbeddedSchemas(code), { messages: true }), { messages: true })}\n`;
 }
 
 const check = process.argv.includes('--check');

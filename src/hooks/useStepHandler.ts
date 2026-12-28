@@ -31,6 +31,9 @@ import { transportPlayhead } from '../sequencer/transportPlayhead';
 import { liveProject } from '../collab/liveProject';
 import { audioClips } from '../audio/audioTracks/audioClips';
 import type { UseStepHandlerOptions } from './stepHandler/options';
+import { resolveStepLocks } from './stepHandler/stepLocks';
+import { lockedPatch } from '../sequencer/paramLocks/knobScale';
+import { motionRecorder } from '../sequencer/paramLocks/motionRecorder';
 import type { StepContext } from './stepHandler/stepContext';
 import { triggerSynths } from './stepHandler/triggerSynths';
 import { triggerDrums } from './stepHandler/triggerDrums';
@@ -80,6 +83,8 @@ export const useStepHandler = ({
     setIsSongModeActive,
     onSessionTick,
 }: UseStepHandlerOptions) => {
+    /** Tracks whose last step had a lock (`held`), and those one starts or ends on now. */
+    const lockEdgesRef = useRef<{ held: Partial<Record<TrackKey, boolean>>; edges: Partial<Record<TrackKey, boolean>> }>({ held: {}, edges: {} });
     const lastHandledStepRef = useRef({ step: -1, audioTime: 0 });
     const lastTrakBarRef = useRef(-1);
     // Linear player position: song step last played, and the clock's absStep then.
@@ -365,12 +370,29 @@ export const useStepHandler = ({
         const run = { absStep, songStep: laneSongStep ?? null, audioTime: time };
         atStepTime(() => transportPlayhead.publish(step, playheadSteps, stepTime, run));
 
+        // Parameter locks: each instrument plays its patch with the step's locks on it.
+        activePattern = motionRecorder.advance(activePattern, activeSamplerBankRef.current, trackStep);
+        const locks = resolveStepLocks(activePattern, trackStep, meter);
+        const lockEdges = lockEdgesRef.current;
+        for (let i = 0; i < TRACK_KEYS.length; i++) {
+            const key = TRACK_KEYS[i];
+            const locked = key === 'sampler' ? locks.sampler.some(Boolean) : locks[key] !== null;
+            lockEdges.edges[key] = locked || lockEdges.held[key];
+            lockEdges.held[key] = locked;
+        }
+
         const ctx: StepContext = {
             audioEngine, step, absStep, time, stepTime, meter, e2e,
             pattern: activePattern, trackStep, currentScale: currentScaleRef.current,
             lanePatternIndex: lanePatternIndex(), laneSongStep, clipLayer,
-            synthA: synthARef.current, synthB: synthBRef.current, bass2: bass2Ref.current,
-            kick: kickRef.current, snare: snareRef.current, closedHat: closedHatRef.current, openHat: openHatRef.current,
+            locks, lockEdges: lockEdges.edges,
+            synthA: lockedPatch('synthA', synthARef.current, locks.partA),
+            synthB: lockedPatch('synthB', synthBRef.current, locks.partB),
+            bass2: lockedPatch('bass2', bass2Ref.current, locks.bass2),
+            kick: lockedPatch('kick', kickRef.current, locks.kick),
+            snare: lockedPatch('snare', snareRef.current, locks.snare),
+            closedHat: lockedPatch('closedHat', closedHatRef.current, locks.closedHat),
+            openHat: lockedPatch('openHat', openHatRef.current, locks.openHat),
             sampler: samplerRef.current, samplerVoiceParams: samplerVoiceParamsRef.current,
             lastFreq: lastFreqRef.current, lastSamplerMidi: lastSamplerMidiRef.current, lastSamplerFormant: lastSamplerFormantRef.current,
         };
@@ -386,6 +408,11 @@ export const useStepHandler = ({
             automationScheduler: automationSchedulerRef?.current ?? null,
             activeSamplerBank: activeSamplerBankRef.current,
             onParamChange,
+            lockParts: [
+                { target: 'synthA', patch: synthARef.current, locks: locks.partA },
+                { target: 'synthB', patch: synthBRef.current, locks: locks.partB },
+                { target: 'bass2', patch: bass2Ref.current, locks: locks.bass2 },
+            ],
         });
         midiLaneCcs(ctx);
     }, [audioEngine, tempo, onParamChange, currentScaleRef, automationSchedulerRef, activeSamplerBankRef, bass2Ref, closedHatRef, currentStepRef, isFirstStepRef, isSongModeActiveRef, kickRef, lastFreqRef, lastSamplerFormantRef, lastSamplerMidiRef, onSessionTick, openHatRef, patternRef, rbsArrangementExtrasRef, samplerRef, samplerVoiceParamsRef, sequencerRef, sessionClockRef, sessionEngineRef, setBass2, setCurrentSongMeasure, setIsSongModeActive, setSynthA, setSynthB, snareRef, songMeasureRef, arrangementRef, synthARef, synthBRef, trackStorageRef, trakEventsRef]);

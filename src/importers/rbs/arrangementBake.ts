@@ -15,6 +15,7 @@
 import { MAX_TRACK_PATTERN_SLOTS } from '../../constants';
 import type { TrackKey } from '../../constants/appDefaults';
 import type { Arrangement, PartSequence } from '../../types';
+import { layLocks } from '../../sequencer/paramLocks/locks';
 import { resolveArrangementTimeline, type TimelineMeter } from '../../utils/songTimeline';
 
 const BAKED_TRACKS = ['partA', 'partB', 'bass2', 'kick', 'snare', 'closedHat', 'openHat'] as const;
@@ -46,6 +47,8 @@ function sliceMeasure(seq: PartSequence, from: number, rows: number, stepCount: 
       out.automation[param] = lane;
     }
   }
+  const locks = layLocks(seq, stepCount, (i) => (i < rows ? from + i : -1));
+  if (locks) out.locks = locks;
   return out;
 }
 

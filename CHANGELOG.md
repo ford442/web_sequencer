@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Parameter locks: hold a step, turn a knob
+- **Per-step knobs.** Hold a step (half a second with the mouse, a finger, or Enter / Space) and turn any knob of the eight parts, on screen or over MIDI: that step remembers the value and the patch stays as it was. Hold several steps to set them together. The lock bar clears a lock, a step, a parameter or the pattern, and switches a parameter between steps and a smooth glide.
+- **Motion record.** With REC + PLAY, a knob you turn writes a lock on every step it crosses.
+- **They travel with the pattern**: slots, song mode, undo, collab, freeze, stems, video, `ai-song:render`, the AI-song format (`locks`, v1.1) and session packs (format version 5; older packs still open). `.rbs` song export writes the TB-303 knobs' locks as knob moves and lists the rest as not exported. `.xm` cannot carry them.
+- **A lock beats an automation lane** for the length of its step.
+- **On touch, a long-press acts when the finger lifts**, not at half a second: until then it may still become a lock.
+- **303 volume lanes** were applied twice live (strip and voice). They play once now, as in a render.
+- `docs/automation.md#parameter-locks`.
+
 ### Step grid: all steps reachable on tablets, pattern slots clear of the steps (#1802)
 - **Tablets.** The step grid applied its zoom twice, so at 768 and 1024 px the last 15 of 32 steps were clipped and the first ones started off-screen at 768 px. All 32 can be scrolled to now. Zooming on a desktop had the same fault.
 - **Pattern slots** 14–16 and 30–32 are no longer under the first step keys of the white chassis.
