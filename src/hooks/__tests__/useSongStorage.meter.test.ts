@@ -44,9 +44,9 @@ describe('useSongStorage song meter', () => {
     transportMixStore.setSwing(62);
     const { result } = renderHook(() => useSongStorage(makeDeps()));
     const data = await result.current.getSongData();
-    expect(SAVED_SONG_DATA_VERSION).toBe(7);
+    expect(SAVED_SONG_DATA_VERSION).toBe(8);
     expect(data).toMatchObject({
-      version: 7,
+      version: 8,
       stepCount: 24,
       timeSignature: [3, 4],
       trackLengths: { closedHat: 12 },

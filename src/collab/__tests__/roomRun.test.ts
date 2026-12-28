@@ -31,6 +31,16 @@ describe('parseRun', () => {
   });
 });
 
+describe('a count-in (#1812)', () => {
+  it('is believed for as long as the run says it is, within reason', () => {
+    const counted = run({ anchorAt: 16_000, leadMs: 16_000 });
+    expect(nextBar(counted, 0, 100)).toEqual({ step: 0, at: 16_000 });
+    expect(nextBar(run({ anchorAt: 16_000 }), 0, 100).at).toBeLessThan(2_200);
+    expect(parseRun(counted)).toEqual(counted);
+    for (const leadMs of [-1, 1e9, NaN, '16000']) expect(parseRun({ ...RUN, leadMs })).toEqual(RUN);
+  });
+});
+
 describe('nextBar', () => {
   // 120 BPM: a step is 125 ms, a bar 2 s.
   it('is the start of the run while that can still be made', () => {

@@ -10,9 +10,9 @@ export const MAX_TRACK_PATTERN_SLOTS = 32;
 /**
  * SavedSongData schema: 1 = 8 slots, 2 = 32 slots, 3 = 32 slots + session, 4 = song meter,
  * 5 = arrangement, 6 = audio clips + audio tracks + media table (#1629),
- * 7 = mixer strips, mute and solo (#1796).
+ * 7 = mixer strips, mute and solo (#1796), 8 = takes, comps and the loop / punch range (#1812).
  */
-export const SAVED_SONG_DATA_VERSION = 7;
+export const SAVED_SONG_DATA_VERSION = 8;
 
 export const TRACK_KEYS = [
   'partA',

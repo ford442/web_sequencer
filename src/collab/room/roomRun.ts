@@ -23,10 +23,14 @@ export interface RoomRun {
     anchorAt: number;
     /** Doc client id of the browser whose clock `anchorAt` is on. */
     by: number;
+    /** Milliseconds of count-in before the first step, when whoever pressed PLAY has one (#1812). */
+    leadMs?: number;
 }
 
 /** A start further away than this is a wrong clock, or a wrong peer. */
 export const MAX_START_AHEAD_MS = 5000;
+/** The longest count-in: four bars of the longest meter (32 beats) at the slowest tempo. */
+const MAX_LEAD_MS = 4 * 32 * 2000;
 const MAX_STEP = 1e9;
 
 const between = (value: unknown, min: number, max: number): value is number =>
@@ -35,13 +39,16 @@ const between = (value: unknown, min: number, max: number): value is number =>
 /** The run a peer wrote, or null when it is not one. */
 export function parseRun(value: unknown): RoomRun | null {
     if (value === null || typeof value !== 'object') return null;
-    const { id, playing, tempo, swing, stepsPerBar, anchorStep, anchorAt, by } = value as Record<string, unknown>;
+    const { id, playing, tempo, swing, stepsPerBar, anchorStep, anchorAt, by, leadMs } = value as Record<string, unknown>;
     if (typeof id !== 'string' || id.length === 0 || id.length > 64 || typeof playing !== 'boolean') return null;
     if (!between(tempo, 30, 300) || !between(swing, 0, 100)) return null;
     if (!between(stepsPerBar, 1, 256) || !Number.isInteger(stepsPerBar)) return null;
     if (!between(anchorStep, 0, MAX_STEP) || !Number.isInteger(anchorStep)) return null;
     if (!between(anchorAt, -1e12, 1e12) || !between(by, 0, Number.MAX_SAFE_INTEGER)) return null;
-    return { id, playing, tempo, swing, stepsPerBar, anchorStep, anchorAt, by };
+    return {
+        id, playing, tempo, swing, stepsPerBar, anchorStep, anchorAt, by,
+        ...(between(leadMs, 1, MAX_LEAD_MS) ? { leadMs } : {}),
+    };
 }
 
 /** Milliseconds from step 0 of the run to `step`: the clock worklet's swing model. */
@@ -65,7 +72,7 @@ export function nextBar(run: RoomRun, now: number, earliest: number): { step: nu
     const bar = run.stepsPerBar;
     const barMs = stepOffsetMs({ tempo: run.tempo, swing: 50 }, bar);
     // A run about to begin has nothing before its first step.
-    const begins = run.anchorAt > earliest && run.anchorAt <= now + MAX_START_AHEAD_MS;
+    const begins = run.anchorAt > earliest && run.anchorAt <= now + MAX_START_AHEAD_MS + (run.leadMs ?? 0);
     let n = Math.ceil(run.anchorStep / bar);
     if (!begins) n = Math.floor((earliest - zero) / barMs) - 1;
     while (zero + stepOffsetMs(run, n * bar) < earliest) n++;

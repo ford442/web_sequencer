@@ -35,7 +35,7 @@ describe('useSongStorage arrangement (v5)', () => {
     const deps = makeDeps(trimmed);
     const { result } = renderHook(() => useSongStorage(deps));
     const data = await result.current.getSongData();
-    expect(data.version).toBe(7);
+    expect(data.version).toBe(8);
     expect(data.arrangement).toEqual(trimmed);
     const structure = data.songStructure as Array<Record<string, number | null>>;
     expect(structure).toHaveLength(4);

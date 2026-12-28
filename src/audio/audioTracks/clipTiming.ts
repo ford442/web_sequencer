@@ -14,7 +14,8 @@
  */
 
 import type { AudioClip } from '@/types/song';
-import { DECLICK_LEFT, DECLICK_RIGHT, type ClipVoiceSpec } from '@/shared/rt/audioClipVoice';
+import type { PlayedClip } from '@/arrangement/takes';
+import { DECLICK_LEFT, DECLICK_RIGHT, joinFrames, type ClipVoiceSpec } from '@/shared/rt/audioClipVoice';
 
 export interface StepClock {
     tempo: number;
@@ -76,60 +77,77 @@ export function clipAnchorStep(clip: AudioClip): number {
     return clip.startStep - (clip.offsetSteps ?? 0);
 }
 
+/** `stepSpanSeconds` in either direction: negative when `to` is before `from`. */
+function signedSpanSeconds(from: number, to: number, parityAt: (step: number) => number, clock: StepClock): number {
+    return to >= from ? stepSpanSeconds(from, to, parityAt(from), clock) : -stepSpanSeconds(to, from, parityAt(to), clock);
+}
+
 /**
  * Where a voice for `clip` starting at song step `pos` (context frame
  * `frame`) reads and stops. `parityAt(step)` is the clock parity of a song step.
+ *
+ * `joined` says the step before `pos` played too, so a comp's part that begins
+ * here is crossfaded with the one before it: the voice starts ahead of `frame`.
  */
 export function clipVoiceSpec(
-    clip: AudioClip,
+    clip: PlayedClip,
     pos: number,
     frame: number,
     parityAt: (step: number) => number,
     clock: StepClock,
     contextRate: number,
     media: { sampleRate: number; frames: number },
+    joined = false,
 ): { spec: ClipVoiceSpec; sourceStart: number } | null {
     const end = clip.startStep + clip.lengthSteps;
     if (pos < clip.startStep || pos >= end) return null;
+    const { part } = clip;
+    const left = part ? part.clipStart : clip.startStep;
+    const right = part ? part.clipEnd : end;
     const rate = media.sampleRate / contextRate;
     const anchor = clipAnchorStep(clip);
-    const fromAnchor = stepSpanSeconds(anchor, pos, parityAt(anchor), clock);
-    const source = clip.offsetFrames + fromAnchor * media.sampleRate;
+    const sourceAt = (step: number) => clip.offsetFrames + signedSpanSeconds(anchor, step, parityAt, clock) * media.sampleRate;
+    const joinIn = joined && part?.joinIn && pos === clip.startStep ? joinFrames(contextRate) : 0;
+    const source = sourceAt(pos) - joinIn * rate;
     const exact = rate === 1;
     const sourceStart = exact ? Math.round(source) : Math.floor(source);
-    const clipStartFrame = frame - Math.round(stepSpanSeconds(clip.startStep, pos, parityAt(clip.startStep), clock) * contextRate);
-    const clipEndFrame = frame + Math.round(stepSpanSeconds(pos, end, parityAt(pos), clock) * contextRate);
+    const clipStartFrame = frame - Math.round(stepSpanSeconds(left, pos, parityAt(left), clock) * contextRate);
+    const { partEnd, clipEnd } = voiceEnds(clip, pos, frame, parityAt(pos), clock, contextRate);
     // An edge that cuts the source mid-way gets a declick; the source's own start and end do not.
-    const atLeft = clip.offsetFrames + stepSpanSeconds(anchor, clip.startStep, parityAt(anchor), clock) * media.sampleRate;
-    const atRight = clip.offsetFrames + stepSpanSeconds(anchor, end, parityAt(anchor), clock) * media.sampleRate;
-    const declickEdges = (atLeft >= 0.5 ? DECLICK_LEFT : 0) | (atRight <= media.frames - 0.5 ? DECLICK_RIGHT : 0);
+    const declickEdges = (sourceAt(left) >= 0.5 ? DECLICK_LEFT : 0)
+        | (sourceAt(right) <= media.frames - 0.5 ? DECLICK_RIGHT : 0);
     return {
         sourceStart,
         spec: {
-            startFrame: frame,
-            endFrame: clipEndFrame,
+            startFrame: frame - joinIn,
+            endFrame: partEnd,
             clipStartFrame,
-            clipEndFrame,
+            clipEndFrame: clipEnd,
+            partEndFrame: partEnd,
+            joinInFrames: joinIn,
+            joinOutFrames: part?.joinOut ? joinFrames(contextRate) : 0,
             fadeInFrames: Math.round((clip.fadeInFrames ?? 0) / rate),
             fadeOutFrames: Math.round((clip.fadeOutFrames ?? 0) / rate),
             gain: clip.gainDb <= -96 ? 0 : Math.pow(10, clip.gainDb / 20),
             rate,
             frac: exact ? 0 : source - sourceStart,
-            sourceFrames: Math.max(0, media.frames - sourceStart),
+            leadFrames: Math.max(0, -sourceStart),
+            sourceFrames: Math.max(0, media.frames - Math.max(0, sourceStart)),
             declickEdges,
         },
     };
 }
 
-/** Frames a voice that started at song step `pos` stops on, if the clip's end moved. */
-export function clipEndFrame(
-    clip: AudioClip,
+/** The frames a voice at song step `pos` ends on, and its clip does: the same but for a comp's parts. */
+export function voiceEnds(
+    clip: PlayedClip,
     pos: number,
     frame: number,
     parity: number,
     clock: StepClock,
     contextRate: number,
-): number {
-    return frame + Math.round(stepSpanSeconds(pos, clip.startStep + clip.lengthSteps, parity, clock) * contextRate);
+): { partEnd: number; clipEnd: number } {
+    const at = (end: number) => frame + Math.round(stepSpanSeconds(pos, end, parity, clock) * contextRate);
+    const partEnd = at(clip.startStep + clip.lengthSteps);
+    return { partEnd, clipEnd: clip.part ? at(clip.part.clipEnd) : partEnd };
 }
-

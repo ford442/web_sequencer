@@ -6,10 +6,9 @@ audio track, played by the same clock as the patterns.
 **Status: P2.** P1 built schema v6, the codec, the media store, drag-and-drop
 import, static playback (`warp: 'off'`) and audio-track stems. P2 adds
 waveform peaks, GPU waveforms on the timeline, and fade / gain / slip / split
-editing with undo. Recording (P3), warp (P4), and freeze / bundles /
-co-producer tools (P5) come next. The input side of recording (raw input,
-lossless takes in OPFS, crash recovery) is in [audio-recording.md](audio-recording.md)
-(#1498 P1).
+editing with undo. Recording (P3) is built, with takes, comps and the loop range
+of song v8: [audio-recording.md](audio-recording.md) (#1498, #1812). Warp (P4),
+and freeze / bundles / co-producer tools (P5) come next.
 
 ## Model (song schema v6)
 
@@ -144,7 +143,11 @@ media store ── pager (page reads, 50 ms timer) ─▶ SAB ring per voice ─
   every step on a whole frame). Its right edge is predicted and re-predicted
   when the tempo changes. An edited or removed clip, a seek, the transport
   stopping, or the transport leaving the linear player ends its voice, with a
-  declick.
+  declick. PLAY leaves the first step its lookahead when the song has audio clips,
+  and the first page of what it starts with is read while the transport is stopped
+  (`prime`), so a clip on the first step has its first sample.
+- **Takes** (#1812). A comped clip plays as one voice per part (`playedClips`),
+  crossfaded at the seams.
 - **Voice DSP** (`src/shared/rt/audioClipVoice.ts`, shared with the offline
   render). Clip gain, linear fades, a 64-frame declick on any edge that cuts the
   source mid-way, and linear-interpolation resampling when the media rate is
@@ -249,7 +252,7 @@ ARR (`ArrangementView` + `src/components/arrangement/`):
 - **Pager in a worker.** The pager reads the media store from the main thread.
   A feed holds about 0.68 s, so a main-thread stall up to that long is
   absorbed.
-- **Later slices.** Recording (P3); `repitch` / `stretch` and BPM detection
+- **Later slices.** `repitch` / `stretch` and BPM detection
   (P4); freeze to audio, project bundles with media, garbage collection of
   unused media (and their peaks), the AI-song format and co-producer tools
   (P5).

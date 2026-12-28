@@ -8,6 +8,7 @@
 
 import type { Arrangement } from '@/types/song';
 import type { CompiledAudioGraph } from '@/audio/graph/types';
+import type { SongWrap } from '@/arrangement/songPosition';
 import { arrangementStore } from '@/stores/songRecordStore';
 
 type Host = (typeof import('./audioClipHost'))['audioClipHost'];
@@ -18,7 +19,8 @@ let target: { context: AudioContext; graph: CompiledAudioGraph } | null = null;
 let offArrangement: (() => void) | null = null;
 
 const audioCache = new WeakMap<Arrangement, boolean>();
-function hasAudio(arrangement: Arrangement): boolean {
+/** Whether the song has audio clips. */
+export function hasAudio(arrangement: Arrangement): boolean {
     let has = audioCache.get(arrangement);
     if (has === undefined) {
         has = arrangement.clips.some((clip) => clip.kind === 'audio');
@@ -60,8 +62,8 @@ export const audioClips = {
     },
 
     /** The linear player reached song step `pos`, sounding at context time `time`. */
-    onSongStep(arrangement: Arrangement, pos: number, time: number, absStep: number, tempo: number): void {
-        if (host) host.onSongStep(arrangement, pos, time, absStep, tempo);
+    onSongStep(arrangement: Arrangement, pos: number, time: number, absStep: number, tempo: number, wrap: SongWrap): void {
+        if (host) host.onSongStep(arrangement, pos, time, absStep, tempo, wrap);
         else if (hasAudio(arrangement)) load();
     },
 

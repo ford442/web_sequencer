@@ -34,7 +34,7 @@ interface Options {
 type Message =
     | { t: 'prepare'; v: number; gen: number }
     | { t: 'arm'; v: number; gen: number; track: number; spec: ClipVoiceSpec }
-    | { t: 'end'; v: number; gen: number; endFrame: number; clipEndFrame: number }
+    | { t: 'end'; v: number; gen: number; endFrame: number; clipEndFrame: number; partEndFrame: number }
     | { t: 'stopAll'; atFrame: number }
     | { t: 'strip'; track: number; l: number; r: number }
     | { t: 'chunk'; v: number; gen: number; l: Float32Array; r: Float32Array | null };
@@ -104,12 +104,12 @@ class AudioClipProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'end': {
-                if (this.gens[msg.v] === msg.gen) this.voices[msg.v]?.setEnd(msg.endFrame, msg.clipEndFrame);
+                if (this.gens[msg.v] === msg.gen) this.voices[msg.v]?.setEnd(msg.endFrame, msg.clipEndFrame, msg.partEndFrame);
                 break;
             }
             case 'stopAll':
                 for (const voice of this.voices) {
-                    if (voice.active && voice.spec.endFrame > msg.atFrame) voice.setEnd(msg.atFrame, voice.spec.clipEndFrame);
+                    if (voice.active && voice.spec.endFrame > msg.atFrame) voice.setEnd(msg.atFrame, voice.spec.clipEndFrame, voice.spec.partEndFrame);
                 }
                 break;
             case 'strip':

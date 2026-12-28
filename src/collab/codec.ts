@@ -71,6 +71,11 @@ export const SONG_SHAPE_RULES = createShapeRules({
     'arrangement.clips': 'list',
     'arrangement.clips.*.lanes': 'list',
     'arrangement.clips.*.lanes.*.points': 'list',
+    // Takes (#1812) are matched by id, so two people's takes both stay. A comp and the
+    // loop braces are one value each: half of one and half of another is neither.
+    'arrangement.clips.*.takes': 'list',
+    'arrangement.clips.*.comp': 'atom',
+    'arrangement.range': 'atom',
     // Audio tracks (#1629): matched by id, so two peers adding one each both land.
     audioTracks: 'list',
     automationLanes: 'list',

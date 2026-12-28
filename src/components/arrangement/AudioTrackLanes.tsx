@@ -10,14 +10,18 @@
  * fade-out (right) and the gain (middle, drag up / down).
  */
 
-import React, { memo } from 'react';
-import type { AudioClip, AudioTrack, AudioTrackKey, MediaRef } from '../../types';
+import React, { memo, useSyncExternalStore } from 'react';
+import type { Arrangement, ArrangementRange, AudioClip, AudioTrack, AudioTrackKey, MediaRef } from '../../types';
 import { MAX_AUDIO_TRACKS } from '../../constants';
 import { AUDIO_CLIP_GAIN_DB_RANGE } from '../../arrangement/model';
 import { AUDIO_TRACK_GAIN_DB_RANGE } from '../../arrangement/audioTracks';
+import { peakCache } from '../../audio/media/peakCache';
 import type { StepClock } from '../../audio/audioTracks/clipTiming';
 import { trackMuteSoloStore, useTrackMuteSolo } from '../../stores/trackMuteSoloStore';
 import { fadeWidthsPx } from './clipDrag';
+import { ArmButton, RecordingRegion } from './RecordLane';
+import { TakeLanes } from './TakeLanes';
+import { takeLaneCount } from './takeRows';
 
 export const AUDIO_LANE_COLOR = '#2dd4bf';
 
@@ -48,7 +52,19 @@ export interface AudioTrackLanesProps {
     loopEnd: number;
     handlers: AudioClipHandlers;
     importing: boolean;
+    /** Tracks whose take lanes are folded away. */
+    collapsed: ReadonlySet<string>;
+    onToggleTakes: (track: string) => void;
+    snap: number;
+    range: ArrangementRange | undefined;
+    onEdit: (updater: (prev: Arrangement) => Arrangement) => void;
 }
+
+/** Shown on a clip whose audio this browser does not hold: recorded or imported by someone else in the room. */
+const AwayNote = memo(function AwayNote({ mediaId }: { mediaId: string }) {
+    const away = useSyncExternalStore((cb) => peakCache.subscribe(cb), () => peakCache.isMissing(mediaId));
+    return away ? <span title="Its length is the take's; the audio stays with whoever recorded or imported it"> · audio on another device</span> : null;
+});
 
 function mediaName(media: Readonly<Record<string, MediaRef>>, id: string): string {
     return media[id]?.name || 'missing media';
@@ -59,23 +75,33 @@ const HANDLE = 'absolute top-0 z-[1] rounded-b-sm bg-white/90 shadow-[0_0_0_1px_
 
 export const AudioTrackLanes = memo(function AudioTrackLanes({
     tracks, media, clipsByTrack, selectedId, rowHeight, headerWidth, laneWidth, pxPerStep, clock, barPx, loopEnd, handlers, importing,
+    collapsed, onToggleTakes, snap, range, onEdit,
 }: AudioTrackLanesProps) {
     const { muted, soloed } = useTrackMuteSolo();
-    const pad = 'w-5 h-5 text-[9px] font-bold leading-none rounded border focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500';
+    const pad = 'w-[18px] h-4 text-[9px] font-bold leading-none rounded border focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500';
     return (
         <>
             {tracks.map((track) => {
                 const isMuted = muted.includes(track.id);
                 const isSoloed = soloed.includes(track.id);
+                const clips = clipsByTrack.get(track.id) ?? [];
+                const hasTakes = takeLaneCount(clips) > 0;
+                const open = hasTakes && !collapsed.has(track.id);
                 return (
-                    <div key={track.id} className="flex border-b border-gray-900" style={{ height: rowHeight }}>
-                        <div className="sticky left-0 z-10 shrink-0 flex items-center justify-between gap-1 px-2 bg-[#0b0d10] border-r border-gray-800" style={{ width: headerWidth }}>
-                            <span className="font-mono text-[10px] font-bold tracking-[0.08em] truncate" style={{ color: AUDIO_LANE_COLOR }} title={track.name}>{track.name.toUpperCase()}</span>
+                    <React.Fragment key={track.id}>
+                    <div className="flex border-b border-gray-900" style={{ height: rowHeight }}>
+                        <div className="sticky left-0 z-10 shrink-0 flex flex-col justify-center gap-px px-1.5 bg-[#0b0d10] border-r border-gray-800" style={{ width: headerWidth }}>
+                            <span className="font-mono text-[10px] leading-[12px] font-bold tracking-[0.08em] truncate" style={{ color: AUDIO_LANE_COLOR }} title={track.name}>{track.name.toUpperCase()}</span>
                             <span className="flex gap-0.5 shrink-0">
+                                <ArmButton track={track} className={pad} />
                                 <button type="button" aria-pressed={isMuted} aria-label={`Mute ${track.name}`} onClick={() => trackMuteSoloStore.toggleMute(track.id)}
                                     className={`${pad} ${isMuted ? 'bg-amber-600 text-black border-amber-400' : 'border-zinc-700 text-gray-400 hover:bg-zinc-700'}`}>M</button>
                                 <button type="button" aria-pressed={isSoloed} aria-label={`Solo ${track.name}`} onClick={() => trackMuteSoloStore.toggleSolo(track.id)}
                                     className={`${pad} ${isSoloed ? 'bg-lime-500 text-black border-lime-300' : 'border-zinc-700 text-gray-400 hover:bg-zinc-700'}`}>S</button>
+                                {hasTakes && (
+                                    <button type="button" aria-expanded={open} aria-label={`Take lanes of ${track.name}`} title="Show or hide the takes" onClick={() => onToggleTakes(track.id)}
+                                        className={`${pad} border-zinc-700 text-gray-400 hover:bg-zinc-700`}><span aria-hidden="true">{open ? '▾' : '▸'}</span></button>
+                                )}
                             </span>
                         </div>
                         <div
@@ -88,7 +114,8 @@ export const AudioTrackLanes = memo(function AudioTrackLanes({
                             onPointerDown={handlers.onLanePointerDown}
                         >
                             <div className="absolute inset-y-0 right-0 bg-black/40 pointer-events-none" style={{ left: loopEnd * pxPerStep }} />
-                            {(clipsByTrack.get(track.id) ?? []).map((clip) => {
+                            <RecordingRegion track={track.id} pxPerStep={pxPerStep} />
+                            {clips.map((clip) => {
                                 const isSelected = clip.id === selectedId;
                                 const name = mediaName(media, clip.mediaId);
                                 const ref = media[clip.mediaId] ?? null;
@@ -127,6 +154,8 @@ export const AudioTrackLanes = memo(function AudioTrackLanes({
                                     >
                                         <span className="absolute left-1.5 top-0.5 max-w-[calc(100%-12px)] truncate rounded-sm bg-black/45 px-1 font-mono text-[10px] font-bold leading-[13px] text-white/90 pointer-events-none">
                                             ♪ {name}{clip.gainDb ? ` ${clip.gainDb > 0 ? '+' : ''}${clip.gainDb} dB` : ''}
+                                            {clip.takes && clip.takes.length > 1 ? ` · ${clip.takes.length} takes` : ''}
+                                            {ref && <AwayNote mediaId={clip.mediaId} />}
                                         </span>
                                         <span className="absolute inset-y-0 left-0 w-[6px] cursor-ew-resize" aria-hidden="true" />
                                         <span className="absolute inset-y-0 right-0 w-[6px] cursor-ew-resize bg-white/10" aria-hidden="true" />
@@ -142,6 +171,11 @@ export const AudioTrackLanes = memo(function AudioTrackLanes({
                             })}
                         </div>
                     </div>
+                    {open && (
+                        <TakeLanes track={track} clips={clips} rowHeight={rowHeight} headerWidth={headerWidth} laneWidth={laneWidth}
+                            pxPerStep={pxPerStep} snap={snap} range={range} onEdit={onEdit} />
+                    )}
+                    </React.Fragment>
                 );
             })}
             {tracks.length < MAX_AUDIO_TRACKS && (

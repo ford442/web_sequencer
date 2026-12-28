@@ -2,7 +2,8 @@
  * Live audio clip playback, main-thread side (#1629 D4 static playback).
  *
  * The linear player calls `step()` once per song step, with the step's
- * context frame. The player keeps one worklet voice per sounding clip:
+ * context frame. The player keeps one worklet voice per sounding clip, or per
+ * part of a comp (`playedClips`, #1812):
  *
  *   - a clip whose left edge is within `PREFETCH_SECONDS` gets a voice
  *     *prepared* ahead of time: its feed is filled from the frame it will
@@ -10,7 +11,12 @@
  *   - on the clip's first step (or any step inside it after a seek) the voice
  *     is *armed* with that step's exact frame, and its right edge predicted;
  *     a tempo change re-predicts the edge, an edit or a seek ends the voice
- *     (with a declick) and starts a fresh one;
+ *     (with a declick) and starts a fresh one. Where a comp changes takes the
+ *     two voices overlap by the crossfade;
+ *   - where the song position jumps back (the loop braces, the end of the song),
+ *     what sounds after the jump is prepared ahead like a clip that begins there;
+ *   - PLAY has no second to prepare in: `prime` reads the first page of what a run
+ *     starts with while the transport is stopped, and keeps it;
  *   - the pager (`pump`) keeps every voice's feed full a page ahead, reading
  *     the media store a page at a time, so no clip is ever held whole.
  *
@@ -21,10 +27,11 @@
  * injected (see `audioClipHost.ts` for the live wiring, and the tests).
  */
 
-import type { Arrangement, AudioClip, AudioTrackKey } from '@/types/song';
-import { isAudioClip } from '@/arrangement/model';
+import type { Arrangement, AudioTrackKey } from '@/types/song';
+import { playedClips, type PlayedClip } from '@/arrangement/takes';
+import type { SongWrap } from '@/arrangement/songPosition';
 import { SabClipRing, type ClipVoiceSpec } from '@/shared/rt/audioClipVoice';
-import { clipEndFrame, clipVoiceSpec, type StepClock } from './clipTiming';
+import { clipVoiceSpec, voiceEnds, type StepClock } from './clipTiming';
 
 /** How far ahead a clip's voice is prepared. */
 export const PREFETCH_SECONDS = 1;
@@ -74,8 +81,8 @@ export interface SongStepInfo {
     /** The clock's absolute step count (swing parity). */
     absStep: number;
     clock: StepClock;
-    /** Loop point of the song (the step after `loopLength - 1` is 0). */
-    loopLength: number;
+    /** Where the song position jumps back to next: the song's end or the loop braces. */
+    wrap: SongWrap;
 }
 
 type VoiceState = 'free' | 'prepared' | 'playing';
@@ -84,8 +91,11 @@ interface Voice {
     readonly index: number;
     gen: number;
     state: VoiceState;
-    clip: AudioClip | null;
-    /** Source frame the feed started at, and the next one to page in. */
+    clip: PlayedClip | null;
+    /** Song step a prepared voice waits for, and whether the step before it plays too. */
+    entryPos: number;
+    entryJoined: boolean;
+    /** Source frame the voice starts at (negative: silence before the first), and the next one to page in. */
     sourceStart: number;
     nextSource: number;
     sourceEnd: number;
@@ -94,41 +104,61 @@ interface Voice {
     rate: number;
     startFrame: number;
     endFrame: number;
-    /** Song step the voice was armed on, and its clock parity. */
-    armedPos: number;
-    armedParity: number;
+    /** Where it ends unless stopped, and where its clip does. */
+    partEndFrame: number;
+    clipEndFrame: number;
     reading: boolean;
     busyUntil: number;
-}
-
-// Arrangements are immutable: their audio clips are listed once per value.
-const audioClipCache = new WeakMap<Arrangement, AudioClip[]>();
-function audioClipsOf(arrangement: Arrangement): AudioClip[] {
-    let clips = audioClipCache.get(arrangement);
-    if (!clips) {
-        clips = arrangement.clips.filter(isAudioClip);
-        audioClipCache.set(arrangement, clips);
-    }
-    return clips;
 }
 
 /**
  * Same clip, same sound. By value: a doc → store projection (a peer's edit, an
  * undo) rebuilds every clip object, and a voice must not restart for that.
  */
-function sameClip(a: AudioClip, b: AudioClip): boolean {
+function sameClip(a: PlayedClip, b: PlayedClip): boolean {
     return a === b || (a.id === b.id && a.track === b.track && a.mediaId === b.mediaId
         && a.startStep === b.startStep && a.lengthSteps === b.lengthSteps
         && (a.offsetSteps ?? 0) === (b.offsetSteps ?? 0) && a.offsetFrames === b.offsetFrames
         && a.gainDb === b.gainDb && (a.fadeInFrames ?? 0) === (b.fadeInFrames ?? 0)
-        && (a.fadeOutFrames ?? 0) === (b.fadeOutFrames ?? 0) && a.warp === b.warp);
+        && (a.fadeOutFrames ?? 0) === (b.fadeOutFrames ?? 0) && a.warp === b.warp
+        && a.part?.clipStart === b.part?.clipStart && a.part?.clipEnd === b.part?.clipEnd
+        && a.part?.joinIn === b.part?.joinIn && a.part?.joinOut === b.part?.joinOut);
 }
 
 export function hasAudioClips(arrangement: Arrangement): boolean {
-    return audioClipsOf(arrangement).length > 0;
+    return playedClips(arrangement).length > 0;
 }
 
+/** A clip that is about to start sounding, `ahead` steps from now. */
+interface Entry {
+    clip: PlayedClip;
+    pos: number;
+    ahead: number;
+    joined: boolean;
+}
+
+/** What starts within `horizon` steps of `pos`: before the wrap, at it, and after it. */
+function entriesAhead(clips: readonly PlayedClip[], pos: number, wrap: SongWrap, horizon: number): Entry[] {
+    const entries: Entry[] = [];
+    const toWrap = wrap.to - pos;
+    for (const clip of clips) {
+        const { startStep } = clip;
+        if (startStep > pos && startStep < wrap.to) entries.push({ clip, pos: startStep, ahead: startStep - pos, joined: true });
+        if (startStep <= wrap.from && wrap.from < startStep + clip.lengthSteps) {
+            entries.push({ clip, pos: wrap.from, ahead: toWrap, joined: false });
+        } else if (startStep > wrap.from && startStep < wrap.to) {
+            entries.push({ clip, pos: startStep, ahead: toWrap + startStep - wrap.from, joined: true });
+        }
+    }
+    return entries.filter((e) => e.ahead > 0 && e.ahead <= horizon);
+}
+
+const headKey = (mediaId: string, from: number) => `${mediaId}@${from}`;
+
 export class AudioClipPlayer {
+    /** The first pages of what PLAY starts with, by `headKey`. */
+    private readonly heads = new Map<string, Float32Array[]>();
+    private priming = 0;
     private readonly opts: AudioClipPlayerOptions;
     private readonly voices: Voice[];
     private readonly missing = new Set<string>();
@@ -139,8 +169,8 @@ export class AudioClipPlayer {
         this.opts = options;
         this.release = Math.round(VOICE_RELEASE_SECONDS * options.contextRate);
         this.voices = Array.from({ length: options.voices }, (_, index): Voice => ({
-            index, gen: 0, state: 'free', clip: null, sourceStart: 0, nextSource: 0, sourceEnd: 0,
-            written: 0, rate: 1, startFrame: 0, endFrame: 0, armedPos: 0, armedParity: 0,
+            index, gen: 0, state: 'free', clip: null, entryPos: 0, entryJoined: false, sourceStart: 0, nextSource: 0, sourceEnd: 0,
+            written: 0, rate: 1, startFrame: 0, endFrame: 0, partEndFrame: 0, clipEndFrame: 0,
             reading: false, busyUntil: -Infinity,
         }));
     }
@@ -149,7 +179,7 @@ export class AudioClipPlayer {
     activeVoices(): { clipId: string; state: VoiceState }[] {
         return this.voices
             .filter((v) => v.state !== 'free' && v.clip)
-            .map((v) => ({ clipId: (v.clip as AudioClip).id, state: v.state }));
+            .map((v) => ({ clipId: (v.clip as PlayedClip).id, state: v.state }));
     }
 
     private trackIndex(track: AudioTrackKey): number {
@@ -164,11 +194,13 @@ export class AudioClipPlayer {
         return best;
     }
 
-    /** Reserve `voice` for `clip`, its feed starting at `sourceStart`. */
-    private prepare(voice: Voice, clip: AudioClip, sourceStart: number, rate: number, media: MediaFormat): void {
+    /** Reserve `voice` for `clip` from song step `entry.pos` on, its feed starting at `sourceStart`. */
+    private prepare(voice: Voice, entry: Omit<Entry, 'ahead'>, sourceStart: number, rate: number, media: MediaFormat): void {
         voice.gen = (voice.gen + 1) | 0;
         voice.state = 'prepared';
-        voice.clip = clip;
+        voice.clip = entry.clip;
+        voice.entryPos = entry.pos;
+        voice.entryJoined = entry.joined;
         voice.sourceStart = sourceStart;
         voice.nextSource = Math.max(0, sourceStart);
         voice.sourceEnd = media.frames;
@@ -178,23 +210,69 @@ export class AudioClipPlayer {
         // The worklet does not read a voice that is not armed, so its ring can be reset here.
         this.opts.rings?.[voice.index].reset();
         this.opts.port.postMessage({ t: 'prepare', v: voice.index, gen: voice.gen });
+        const head = this.heads.get(headKey(entry.clip.mediaId, voice.nextSource));
+        if (head) this.feed(voice, head.map((ch) => ch.slice()));
     }
 
-    private arm(voice: Voice, spec: ClipVoiceSpec, pos: number, parity: number): void {
-        const clip = voice.clip as AudioClip;
+    /**
+     * Read ahead for a PLAY that begins on song step `pos`: a run's first step comes
+     * a few dozen milliseconds before it sounds, less than a page read can take.
+     */
+    async prime(arrangement: Arrangement, pos: number, clock: StepClock): Promise<void> {
+        const token = ++this.priming;
+        const wanted = new Map<string, { id: string; from: number; count: number }>();
+        for (const clip of playedClips(arrangement)) {
+            const media = this.trackIndex(clip.track) < 0 ? null : this.opts.media(clip.mediaId);
+            const placed = media && clipVoiceSpec(clip, pos, 0, (step) => step & 1, clock, this.opts.contextRate, media);
+            if (!placed) continue;
+            const from = Math.max(0, placed.sourceStart);
+            const count = Math.min(PAGE_FRAMES, media.frames - from);
+            if (count > 0) wanted.set(headKey(clip.mediaId, from), { id: clip.mediaId, from, count });
+        }
+        for (const key of this.heads.keys()) if (!wanted.has(key)) this.heads.delete(key);
+        await Promise.all([...wanted].map(async ([key, { id, from, count }]) => {
+            if (this.heads.has(key)) return;
+            // What cannot be read now is reported when it is to be played.
+            const page = await this.opts.reader.readFrames(id, from, count).catch(() => null);
+            if (page?.length && token === this.priming) this.heads.set(key, page);
+        }));
+    }
+
+    /** Append a page to a voice's feed. Its arrays are handed over. */
+    private feed(voice: Voice, [l, r = null]: (Float32Array | null)[]): void {
+        if (!l) return;
+        const ring = this.opts.rings?.[voice.index];
+        if (ring) {
+            ring.write(l, r, 0, l.length);
+        } else {
+            this.opts.port.postMessage({ t: 'chunk', v: voice.index, gen: voice.gen, l, r }, r ? [l.buffer, r.buffer] : [l.buffer]);
+        }
+        voice.written += l.length;
+        voice.nextSource += l.length;
+    }
+
+    private arm(voice: Voice, spec: ClipVoiceSpec): void {
+        const clip = voice.clip as PlayedClip;
         voice.state = 'playing';
         voice.startFrame = spec.startFrame;
         voice.endFrame = spec.endFrame;
-        voice.armedPos = pos;
-        voice.armedParity = parity;
+        voice.partEndFrame = spec.partEndFrame;
+        voice.clipEndFrame = spec.clipEndFrame;
         this.opts.port.postMessage({ t: 'arm', v: voice.index, gen: voice.gen, track: this.trackIndex(clip.track), spec });
+    }
+
+    private postEnd(voice: Voice): void {
+        this.opts.port.postMessage({
+            t: 'end', v: voice.index, gen: voice.gen,
+            endFrame: voice.endFrame, clipEndFrame: voice.clipEndFrame, partEndFrame: voice.partEndFrame,
+        });
     }
 
     /** End a voice at `frame` (declicked); the slot frees once it is silent. */
     private endVoice(voice: Voice, frame: number): void {
         if (voice.state === 'playing' && frame < voice.endFrame) {
-            this.opts.port.postMessage({ t: 'end', v: voice.index, gen: voice.gen, endFrame: frame, clipEndFrame: voice.endFrame });
             voice.endFrame = frame;
+            this.postEnd(voice);
         }
         this.freeVoice(voice, voice.state === 'playing' ? voice.endFrame : -Infinity);
     }
@@ -218,44 +296,45 @@ export class AudioClipPlayer {
     }
 
     step(info: SongStepInfo): void {
-        const { arrangement, pos, frame, absStep, clock, loopLength } = info;
+        const { arrangement, pos, frame, absStep, clock, wrap } = info;
         const rate = this.opts.contextRate;
         const parityAt = (step: number) => (absStep + step - pos) & 1;
-        const continuous = this.lastPos >= 0 && (pos === this.lastPos + 1 || (pos === 0 && this.lastPos === loopLength - 1));
+        const advanced = this.lastPos >= 0 && pos === this.lastPos + 1;
+        const wrapped = this.lastPos >= 0 && pos === wrap.from && this.lastPos === wrap.to - 1;
         this.lastPos = pos;
-        if (!continuous) {
-            for (const v of this.voices) if (v.state !== 'free') this.endVoice(v, frame);
-        }
-        const clips = audioClipsOf(arrangement);
-        const byId = new Map<string, AudioClip>();
+        const clips = playedClips(arrangement);
+        const byId = new Map<string, PlayedClip>();
         for (const clip of clips) byId.set(clip.id, clip);
 
-        // Voices that ended, or whose clip was edited or removed (an equal clip rebuilt by a load keeps its voice).
         for (const v of this.voices) {
             if (v.state === 'free') continue;
-            const clip = v.clip as AudioClip;
+            const clip = v.clip as PlayedClip;
             if (v.state === 'playing' && v.endFrame <= frame) {
                 this.freeVoice(v, v.endFrame);
                 continue;
             }
+            // A jump ends everything; the wrap, only what sounds (what was prepared for it stays). So
+            // does an edit of the clip or its removal: an equal clip rebuilt by a load keeps its voice.
             const current = byId.get(clip.id);
-            if (!current || !sameClip(current, clip)) {
+            const goesOn = advanced || (wrapped && v.state === 'prepared');
+            if (!goesOn || !current || !sameClip(current, clip)) {
                 this.endVoice(v, frame);
                 continue;
             }
             v.clip = current;
             if (v.state === 'playing') {
-                // A tempo change moves the clip's right edge.
-                const end = clipEndFrame(clip, pos, frame, parityAt(pos), clock, rate);
-                if (Math.abs(end - v.endFrame) > 1) {
-                    this.opts.port.postMessage({ t: 'end', v: v.index, gen: v.gen, endFrame: end, clipEndFrame: end });
-                    v.endFrame = end;
+                // A tempo change moves the right edge.
+                const { partEnd, clipEnd } = voiceEnds(clip, pos, frame, parityAt(pos), clock, rate);
+                if (Math.abs(partEnd - v.endFrame) > 1) {
+                    v.endFrame = partEnd;
+                    v.partEndFrame = partEnd;
+                    v.clipEndFrame = clipEnd;
+                    this.postEnd(v);
                 }
             }
         }
 
-        const voiceFor = (id: string) => this.voices.find((v) => v.state !== 'free' && v.clip?.id === id) ?? null;
-        const formatOf = (clip: AudioClip): MediaFormat | null => {
+        const formatOf = (clip: PlayedClip): MediaFormat | null => {
             const media = this.opts.media(clip.mediaId);
             if (!media && !this.missing.has(clip.mediaId)) {
                 this.missing.add(clip.mediaId);
@@ -263,17 +342,20 @@ export class AudioClipPlayer {
             }
             return media;
         };
+        const preparedFor = (entry: Omit<Entry, 'ahead'>) => this.voices.find((v) =>
+            v.state === 'prepared' && v.clip?.id === entry.clip.id && v.entryPos === entry.pos && v.entryJoined === entry.joined) ?? null;
 
         // Clips sounding at `pos`.
         for (const clip of clips) {
             if (pos < clip.startStep || pos >= clip.startStep + clip.lengthSteps || this.trackIndex(clip.track) < 0) continue;
-            const existing = voiceFor(clip.id);
-            if (existing?.state === 'playing') continue;
+            if (this.voices.some((v) => v.state === 'playing' && v.clip?.id === clip.id)) continue;
             const media = formatOf(clip);
             if (!media) continue;
-            const placed = clipVoiceSpec(clip, pos, frame, parityAt, clock, rate, media);
+            const joined = advanced && pos === clip.startStep;
+            const placed = clipVoiceSpec(clip, pos, frame, parityAt, clock, rate, media, joined);
             if (!placed) continue;
-            let voice = existing;
+            const entry = { clip, pos, joined };
+            let voice = preparedFor(entry);
             if (voice && voice.sourceStart !== placed.sourceStart) {
                 this.endVoice(voice, frame);
                 voice = null;
@@ -281,27 +363,27 @@ export class AudioClipPlayer {
             if (!voice) {
                 voice = this.allocate(frame);
                 if (!voice) continue;
-                this.prepare(voice, clip, placed.sourceStart, placed.spec.rate, media);
+                this.prepare(voice, entry, placed.sourceStart, placed.spec.rate, media);
             }
-            this.arm(voice, placed.spec, pos, parityAt(pos));
+            this.arm(voice, placed.spec);
         }
 
-        // Clips starting within the prefetch window (across the loop point too).
+        // Clips that start within the prefetch window; a voice prepared for something else is given back.
         const stepSeconds = 60 / (Math.max(1, clock.tempo) * 4);
         const horizon = Math.max(1, Math.ceil(PREFETCH_SECONDS / stepSeconds));
-        for (const clip of clips) {
-            if (this.trackIndex(clip.track) < 0 || voiceFor(clip.id)) continue;
-            let ahead = clip.startStep - pos;
-            if (ahead <= 0 && loopLength > 0) ahead += loopLength;
-            if (ahead <= 0 || ahead > horizon) continue;
-            const media = formatOf(clip);
+        const ahead = entriesAhead(clips, pos, wrap, horizon).filter((e) => this.trackIndex(e.clip.track) >= 0);
+        const wanted = new Set(ahead.map(preparedFor));
+        for (const v of this.voices) if (v.state === 'prepared' && !wanted.has(v)) this.endVoice(v, frame);
+        for (const entry of ahead) {
+            if (preparedFor(entry)) continue;
+            const media = formatOf(entry.clip);
             if (!media) continue;
-            const startParity = parityAt(pos + ahead);
+            const parity = (absStep + entry.ahead) & 1;
             const placed = clipVoiceSpec(
-                clip, clip.startStep, 0, (s) => (startParity + s - clip.startStep) & 1, clock, rate, media,
+                entry.clip, entry.pos, 0, (s) => (parity + s - entry.pos) & 1, clock, rate, media, entry.joined,
             );
             const voice = placed ? this.allocate(frame) : null;
-            if (placed && voice) this.prepare(voice, clip, placed.sourceStart, placed.spec.rate, media);
+            if (placed && voice) this.prepare(voice, entry, placed.sourceStart, placed.spec.rate, media);
         }
 
         void this.pump();
@@ -312,7 +394,8 @@ export class AudioClipPlayer {
         const ring = this.opts.rings?.[voice.index];
         if (ring) return ring.writable();
         const consumed = voice.state === 'playing'
-            ? Math.max(0, (this.opts.now() - voice.startFrame) * voice.rate)
+            // Nothing is read during the silence before a take's first frame.
+            ? Math.max(0, (this.opts.now() - voice.startFrame) * voice.rate + Math.min(0, voice.sourceStart))
             : 0;
         return Math.max(0, this.opts.capacity - (voice.written - Math.floor(consumed)));
     }
@@ -341,20 +424,7 @@ export class AudioClipPlayer {
                     voice.nextSource = voice.sourceEnd;
                     return;
                 }
-                const n = data[0].length;
-                const ring = this.opts.rings?.[voice.index];
-                if (ring) {
-                    ring.write(data[0], data[1] ?? null, 0, n);
-                } else {
-                    const l = data[0];
-                    const r = data[1] ?? null;
-                    this.opts.port.postMessage(
-                        { t: 'chunk', v: voice.index, gen, l, r },
-                        r ? [l.buffer, r.buffer] : [l.buffer],
-                    );
-                }
-                voice.written += n;
-                voice.nextSource = from + n;
+                this.feed(voice, data);
             }, () => {
                 if (voice.gen === gen) voice.reading = false;
             }));

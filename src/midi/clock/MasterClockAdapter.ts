@@ -1,8 +1,8 @@
 import { midiOutStore } from '../../stores/midiOutStore';
 import { midiPortManager } from '../MidiPortManager';
 import { AudioTimeMap } from './audioTimeMap';
-import { InternalClockAdapter } from './InternalClockAdapter';
-import { MIDI_PPQN, type StartPlanner, type StepCallback, type TransportClock, type TransportSyncTelemetry } from './types';
+import { InternalClockAdapter, type PlanStart } from './InternalClockAdapter';
+import { MIDI_PPQN, type StepCallback, type TransportClock, type TransportSyncTelemetry } from './types';
 
 const SCHEDULE_AHEAD_SEC = 0.5;
 
@@ -30,7 +30,7 @@ export class MasterClockAdapter implements TransportClock {
     swing: number,
     steps: number,
     outputDeviceId: string | null,
-    planStart: StartPlanner | null = null,
+    planStart: PlanStart | null = null,
   ) {
     this.context = context;
     this.tempo = tempo;

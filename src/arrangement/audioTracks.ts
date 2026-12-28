@@ -77,10 +77,14 @@ export function registerMedia(state: AudioTrackState, id: string, ref: MediaRef)
     return { ...state, media: { ...state.media, [id]: { ...ref } } };
 }
 
-/** Media ids the arrangement's audio clips reference, in clip order. */
+/** Media ids the arrangement's audio clips reference, every take included, in clip order. */
 export function referencedMedia(arrangement: Arrangement): string[] {
     const ids = new Set<string>();
-    for (const clip of arrangement.clips) if (isAudioClip(clip)) ids.add(clip.mediaId);
+    for (const clip of arrangement.clips) {
+        if (!isAudioClip(clip)) continue;
+        ids.add(clip.mediaId);
+        for (const take of clip.takes ?? []) ids.add(take.mediaId);
+    }
     return [...ids];
 }
 

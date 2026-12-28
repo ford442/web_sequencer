@@ -45,13 +45,27 @@ export type StepCallback = (step: number, audioTime: number, absStep: number) =>
 export interface ClockStart {
   audioTime: number;
   absStep: number;
+  /** Seconds of count-in the start leaves before it, when there is one (#1812). */
+  leadInSec?: number;
+}
+
+/** What PLAY asks for: the step a run begins with, and the count-in before it. */
+export interface StartRequest {
+  absStep: number;
+  leadInSec: number;
+  /**
+   * Begin late enough that the first step is posted its whole lookahead before it
+   * sounds. Otherwise a run from step 0 begins in the next block, and what is
+   * scheduled on it is already late.
+   */
+  onTime?: boolean;
 }
 
 /**
- * Decides, as the clock is about to start, where the run begins. Null: with
- * step 0, right away. A collab room sets one to start on its bar (#1597 P5).
+ * Decides, as the clock is about to start, where the run begins. Null: as
+ * requested. A collab room sets one to start on its bar (#1597 P5).
  */
-export type StartPlanner = (context: AudioContext) => ClockStart | null;
+export type StartPlanner = (context: AudioContext, request: StartRequest) => ClockStart | null;
 
 export interface TransportClock {
   start(): void;

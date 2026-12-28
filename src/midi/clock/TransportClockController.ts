@@ -2,15 +2,22 @@ import { NUM_STEPS } from '../../constants';
 import { midiPortManager } from '../MidiPortManager';
 import { InternalClockAdapter } from './InternalClockAdapter';
 import { MasterClockAdapter } from './MasterClockAdapter';
+import { earliestStartTime } from './outputClock';
 import { SlaveClockAdapter } from './SlaveClockAdapter';
 import type {
   ClockStart,
   StartPlanner,
+  StartRequest,
   StepCallback,
   TransportClock,
   TransportSyncMode,
   TransportSyncTelemetry,
 } from './types';
+
+const AT_ONCE: StartRequest = { absStep: 0, leadInSec: 0 };
+
+/** Whether a start is more than "step 0 in the next block". */
+const needsPlan = ({ absStep, leadInSec, onTime }: StartRequest) => absStep > 0 || leadInSec > 0 || onTime === true;
 
 export class TransportClockController {
   private context: AudioContext | null = null;
@@ -27,32 +34,46 @@ export class TransportClockController {
   private stepListeners = new Set<StepCallback>();
   private adapterUnsub: (() => void) | null = null;
   private onExternalStop: (() => void) | null = null;
-  private stopListeners = new Set<() => void>();
+  private stopListeners = new Set<(wasPlaying: boolean) => void>();
   private startPlanner: StartPlanner | null = null;
-  private onPlannedStart: ((start: ClockStart) => void) | null = null;
+  private startRequester: (() => StartRequest) | null = null;
+  private request = AT_ONCE;
+  private plannedStartListeners = new Set<(start: ClockStart) => void>();
   private firstStep = 0;
 
   setOnExternalStop(cb: (() => void) | null): void {
     this.onExternalStop = cb;
   }
 
-  /** Told of every stop, ours or an external clock's. */
-  onStop(cb: () => void): () => void {
+  /**
+   * Told of every stop, ours or an external clock's. `wasPlaying` is false for one
+   * that found nothing running: the app sends one of those ahead of every start.
+   */
+  onStop(cb: (wasPlaying: boolean) => void): () => void {
     this.stopListeners.add(cb);
     return () => this.stopListeners.delete(cb);
   }
 
-  /** Lets `planner` decide where a run begins (a collab room); null: at step 0, right away. */
+  /**
+   * Asked on every PLAY, whoever pressed it: the step the run begins with (the
+   * loop's first) and the count-in before it. Null: step 0, right away.
+   */
+  setStartRequester(requester: (() => StartRequest) | null): void {
+    this.startRequester = requester;
+  }
+
+  /** Lets `planner` decide where a run begins (a collab room); null: as requested. */
   setStartPlanner(planner: StartPlanner | null): void {
     this.startPlanner = planner;
   }
 
   /** Told of every planned start, as it is planned. */
-  setOnPlannedStart(cb: ((start: ClockStart) => void) | null): void {
-    this.onPlannedStart = cb;
+  onPlannedStart(cb: (start: ClockStart) => void): () => void {
+    this.plannedStartListeners.add(cb);
+    return () => this.plannedStartListeners.delete(cb);
   }
 
-  /** Absolute step this run began with: 0, unless it joined one partway. */
+  /** Absolute step this run began with: 0, unless it joined one partway or began at the loop. */
   get startStep(): number {
     return this.firstStep;
   }
@@ -109,6 +130,7 @@ export class TransportClockController {
     this.playing = true;
     this.run++;
     this.firstStep = 0;
+    this.request = this.startRequester?.() ?? AT_ONCE;
 
     if (this.mode === 'slave') {
       this.slaveArmed = true;
@@ -134,6 +156,7 @@ export class TransportClockController {
   }
 
   stop(): void {
+    const wasPlaying = this.playing;
     this.playing = false;
     this.run++;
     this.slaveArmed = false;
@@ -141,7 +164,7 @@ export class TransportClockController {
     if (this.mode !== 'slave') {
       this.disposeAdapter();
     }
-    this.emitStop();
+    this.emitStop(wasPlaying);
   }
 
   resync(): void {
@@ -217,7 +240,7 @@ export class TransportClockController {
           this.swing,
           this.steps,
           this.outputDeviceId,
-          this.startPlanner ? this.planStart : null,
+          this.startPlanner || needsPlan(this.request) ? this.planStart : null,
         );
         break;
       case 'slave': {
@@ -229,10 +252,11 @@ export class TransportClockController {
           this.inputDeviceId,
         );
         slave.setOnStopExternal(() => {
+          const wasPlaying = this.playing;
           this.playing = false;
           this.run++;
           this.slaveArmed = false;
-          this.emitStop();
+          this.emitStop(wasPlaying);
           this.onExternalStop?.();
         });
         this.adapter = slave;
@@ -247,16 +271,25 @@ export class TransportClockController {
     }
   }
 
-  private emitStop(): void {
-    for (const cb of this.stopListeners) cb();
+  private emitStop(wasPlaying: boolean): void {
+    for (const cb of this.stopListeners) cb(wasPlaying);
   }
 
-  private readonly planStart: StartPlanner = (context) => {
-    const start = this.startPlanner?.(context) ?? null;
+  private readonly planStart = (context: AudioContext): ClockStart | null => {
+    const { request } = this;
+    const start = this.startPlanner?.(context, request) ?? this.startAsRequested(context, request);
+    // The count is heard once: a start that has to be planned again (a clock worklet that never answered) goes at once.
+    this.request = { ...request, leadInSec: 0 };
     this.firstStep = start?.absStep ?? 0;
-    if (start) this.onPlannedStart?.(start);
+    if (start) for (const cb of this.plannedStartListeners) cb(start);
     return start;
   };
+
+  private startAsRequested(context: AudioContext, request: StartRequest): ClockStart | null {
+    if (!needsPlan(request)) return null;
+    const { absStep, leadInSec } = request;
+    return { audioTime: earliestStartTime(context) + leadInSec, absStep, leadInSec };
+  }
 
   private ensureAdapterSubscription(): void {
     if (!this.adapter) return;

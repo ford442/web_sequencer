@@ -25,11 +25,14 @@ import {
 import { Open303Manager } from '../engines/Open303Manager';
 import { applyTrackParamSlotToEngine } from '../importers/rbs/applyImportedEngineState';
 import { arrangementEnd } from '../arrangement/model';
+import { nextSongStep, songStepOfRun, songWrapAt } from '../arrangement/songPosition';
+import { isTimelineRecording, timelineTap } from '../stores/timelineRecordStore';
 import { createArrangementFrame, layerClipLanes, resolveArrangementFrame, type ArrangementFrame } from '../arrangement/playback';
 import { arrangementPlayhead } from '../arrangement/playhead';
 import { transportPlayhead } from '../sequencer/transportPlayhead';
 import { liveProject } from '../collab/liveProject';
 import { audioClips } from '../audio/audioTracks/audioClips';
+import { metronome } from '../audio/metronome/metronome';
 import type { UseStepHandlerOptions } from './stepHandler/options';
 import { resolveStepLocks } from './stepHandler/stepLocks';
 import { lockedPatch } from '../sequencer/paramLocks/knobScale';
@@ -245,28 +248,30 @@ export const useStepHandler = ({
             // song position advances one step per worklet step.
             const arrangement = arrangementRef.current;
             const spm = Math.max(1, meter.stepCount);
-            const length = arrangementEnd(arrangement);
+            const recording = isTimelineRecording();
             let pos: number;
             if (absStep > 0 && absStep === transportClockController.startStep) {
-                // Joined a room's run partway (#1597 P5): the song is where the run is.
+                // Joined a room's run partway (#1597 P5), or began at the loop braces: the song is where the run is.
                 isFirstStepRef.current = false;
                 lastTrakBarRef.current = -1;
-                pos = absStep;
+                pos = songStepOfRun(arrangement, absStep, recording);
             } else if (isFirstStepRef.current) {
                 isFirstStepRef.current = false;
                 lastTrakBarRef.current = -1;
                 pos = step;
             } else if (absStepArg === undefined || absStep === songPosAbsRef.current + 1) {
-                pos = songPosRef.current + 1;
+                pos = nextSongStep(songPosRef.current, songWrapAt(arrangement, songPosRef.current, recording));
+                // A loop of one bar plays that bar's TRAK events every time.
+                if (pos <= songPosRef.current) lastTrakBarRef.current = -1;
             } else {
                 // Re-armed mid-play: resume the current measure at the clock's phase.
-                pos = songMeasureRef.current * spm + step;
+                pos = (songMeasureRef.current * spm + step) % arrangementEnd(arrangement);
             }
-            if (pos >= length) pos %= length;
             songPosRef.current = pos;
             songPosAbsRef.current = absStep;
             atStepTime(() => arrangementPlayhead.publish(pos));
-            audioClips.onSongStep(arrangement, pos, time, absStep, tempo); // audio clips (#1629)
+            audioClips.onSongStep(arrangement, pos, time, absStep, tempo, songWrapAt(arrangement, pos, recording)); // audio clips (#1629)
+            timelineTap.onStep?.(pos, time);
 
             const measure = Math.floor(pos / spm);
             if (measure !== songMeasureRef.current) {
@@ -345,6 +350,7 @@ export const useStepHandler = ({
         // Off the linear player (pattern / session): the timeline playhead hides, audio clips stop.
         if (!arrangementSteps && arrangementPlayhead.get() >= 0) atStepTime(() => arrangementPlayhead.publish(-1));
         if (!arrangementSteps) audioClips.offSong(time);
+        metronome.onStep(arrangementSteps ? songPosRef.current : absStep, absStep, time);
 
         // Song position song-timeline lanes are read at (linear player only).
         const laneSongStep = arrangementSteps ? songPosRef.current : undefined;

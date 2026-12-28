@@ -29,11 +29,13 @@ import {
     TAKE_ID_PATTERN,
     newTakeId,
     takeWavName,
+    type ImportedTake,
     type TakeMeta,
     type TakePurpose,
     type TakeWorkerReply,
     type TakeWorkerRequest,
 } from './takeProtocol';
+import { streamSource } from './liveInput';
 import { RecordingUnsupportedError, hasTakesFolder, recordingSupport } from './recordingSupport';
 
 export { RecordingUnsupportedError, recordingSupport };
@@ -115,6 +117,8 @@ export interface TakeInput {
     stream: MediaStream;
     channels: 1 | 2;
     label: string;
+    /** The input's node, when it is kept running (`liveInput.ts`); else the take makes its own. */
+    source?: AudioNode;
 }
 
 export interface StartTakeOptions {
@@ -148,15 +152,7 @@ export async function startTake(options: StartTakeOptions): Promise<TakeSession>
     const { default: workletUrl } = await import('../../audio-worklets/recorder-processor.ts?worker&url');
     await loadWorkletModule(context, workletUrl, RECORDER_PROCESSOR_NAME);
 
-    let source: MediaStreamAudioSourceNode;
-    try {
-        source = context.createMediaStreamSource(input.stream);
-    } catch (err) {
-        // Firefox: an input at another rate than the context cannot be connected.
-        throw new RecordingUnsupportedError(
-            `this browser cannot connect the input to the ${context.sampleRate} Hz engine (${err instanceof Error ? err.message : String(err)})`,
-        );
-    }
+    const source = input.source ?? streamSource(context, input.stream);
 
     const ring = sharedMemory() ? createTakeRing(nextPowerOfTwo(context.sampleRate * RING_SECONDS), channels) : null;
     const node = new AudioWorkletNode(context, RECORDER_PROCESSOR_NAME, {
@@ -177,7 +173,8 @@ export async function startTake(options: StartTakeOptions): Promise<TakeSession>
     const sink = context.createGain();
     sink.gain.value = 0;
     const teardown = () => {
-        try { source.disconnect(); } catch { /* gone */ }
+        // An input that runs on (`liveInput.ts`) loses this take's tap only.
+        try { source.disconnect(node); } catch { /* gone */ }
         try { node.disconnect(); } catch { /* gone */ }
         try { sink.disconnect(); } catch { /* gone */ }
         node.port.onmessage = null;
@@ -267,6 +264,13 @@ export async function recoverTake(id: string): Promise<TakeMeta> {
     const { meta } = await worker().request({ t: 'recover', id });
     if (!meta) throw new Error(`take ${id}: the writer returned no metadata`);
     return meta;
+}
+
+/** Copy a finished take into the media store, in the worker. The take's own file stays until `discardTake`. */
+export async function importTake(id: string): Promise<ImportedTake> {
+    const { media } = await worker().request({ t: 'import', id });
+    if (!media) throw new Error(`take ${id}: the writer returned no media`);
+    return media;
 }
 
 export async function discardTake(id: string): Promise<void> {

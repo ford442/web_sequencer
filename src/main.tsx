@@ -14,6 +14,7 @@ import { closeProbeContexts, probeAudioContext, type AudioContextProbeRequest } 
 // official-SDK loader, and main.tsx must stay free of any path to it.
 import { getWamHost, type WamHost } from './audio/wam/WamHost'
 import { engineDegradationStore } from '@/stores/engineDegradationStore'
+import { arrangementStore } from '@/stores/songRecordStore'
 import { swUpdateStore } from '@/stores/swUpdateStore'
 import { installGlobalErrorHandlers } from './utils/globalErrorHandlers'
 import { getLastWebGpuProbe, restartWebGpuDevice } from './engines/backends/webgpuProbe'
@@ -130,6 +131,7 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).has(
     clearLiveAutomatedValues: () => {
       automationStore.clearLiveValues();
     },
+    getArrangement: () => arrangementStore.getSnapshot(),
 
     // --- WAM2 (Phase B) ---------------------------------------------------
     // Exposed as hooks rather than letting a spec `import('/src/...')`: that

@@ -248,7 +248,17 @@ function soleChange(prev: Obj, next: Obj): [string, Json, Json] | null {
 
 const dB = (value: Json) => `${formatValue(value)} dB`;
 
+/** A change of an audio clip's takes or of which one plays where (#1812). */
+function describeTakes(prev: Obj, next: Obj): string | null {
+    const count = (clip: Obj) => (Array.isArray(clip.takes) ? clip.takes.length : 0);
+    if (count(next) !== count(prev)) return count(next) < count(prev) ? 'delete take' : 'add take';
+    if (!same(prev.comp, next.comp)) return 'comp takes';
+    return same(prev.takes, next.takes) ? null : 'slip clip';
+}
+
 function describeClipEdit(prev: Obj, next: Obj): string {
+    const takes = describeTakes(prev, next);
+    if (takes) return takes;
     const change = soleChange(prev, next);
     if (change?.[0] === 'gainDb') return `Clip gain ${dB(change[1])} → ${dB(change[2])}`;
     if (change?.[0] === 'fadeInFrames') return 'fade in clip';
@@ -258,6 +268,16 @@ function describeClipEdit(prev: Obj, next: Obj): string {
 }
 
 const clipEnd = (clip: Obj) => Number(clip.startStep) + Number(clip.lengthSteps);
+
+function describeRange(before: Json, after: Json): string | null {
+    const range = (arrangement: Json) => (isObj(arrangement) && isObj(arrangement.range) ? arrangement.range : null);
+    const a = range(before);
+    const b = range(after);
+    if (same(a, b)) return null;
+    const mode = b?.mode ?? 'off';
+    if ((a?.mode ?? 'off') === mode) return 'move the loop range';
+    return mode === 'off' ? 'loop range off' : mode === 'punch' ? 'punch range on' : 'loop range on';
+}
 
 function describeArrangement(before: Json, after: Json): string | null {
     const a = clipsById(before);
@@ -277,7 +297,7 @@ function describeArrangement(before: Json, after: Json): string | null {
     }
     const counts = [added.length, removed, moved.length, resized.length, edited.length];
     const kinds = counts.filter((n) => n > 0).length;
-    if (kinds === 0) return same(before, after) ? null : 'edit arrangement';
+    if (kinds === 0) return same(before, after) ? null : describeRange(before, after) ?? 'edit arrangement';
     if (kinds === 2 && added.length === 1 && resized.length === 1) {
         // A split: the left part is shortened and the right part starts where it now ends.
         const left = b.get(resized[0])!;

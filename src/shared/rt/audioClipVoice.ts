@@ -13,7 +13,13 @@
  *   - a `DECLICK_FRAMES` ramp at every edge that cuts the source mid-way: a
  *     trimmed or split clip edge (`declickEdges`), a seek into the clip, a
  *     transport stop. An edge at the source's own start or end is left
- *     alone, so an imported hit keeps its attack.
+ *     alone, so an imported hit keeps its attack,
+ *   - an equal-power crossfade where one take of a comp hands over to another
+ *     (#1812). It ends on the seam: the outgoing part plays up to it, the
+ *     incoming one starts `joinFrames` early.
+ *
+ * A voice whose start message arrives after its start frame (a stalled main
+ * thread) skips what it missed, so it is late once and never out of time.
  *
  * A feed that runs dry (a page arrived late) plays silence for the missing
  * frames and skips that many frames once data arrives, so the clip stays on
@@ -27,6 +33,14 @@ export const AUDIO_CLIP_PROCESSOR_NAME = 'audio-clip-processor';
 
 /** Edge ramp of every voice, in output frames (~1.3 ms at 48 kHz). */
 export const DECLICK_FRAMES = 64;
+
+/** Length of the crossfade between two parts of a comp. */
+const JOIN_SECONDS = 0.005;
+
+/** The crossfade at a comp's seam, in output frames. */
+export function joinFrames(contextRate: number): number {
+    return Math.round(JOIN_SECONDS * contextRate);
+}
 
 /** A stereo source a voice reads in order. Mono media is written to both channels. */
 export interface ClipFeed {
@@ -47,6 +61,11 @@ export interface ClipVoiceSpec {
     /** The clip's left / right edge: where the clip's own fades are measured from. */
     clipStartFrame: number;
     clipEndFrame: number;
+    /** Where the voice ends unless something stops it: the clip's right edge, or its part's seam in a comp. */
+    partEndFrame: number;
+    /** Equal-power ramps from `startFrame` / up to `partEndFrame` (0 = no seam there). */
+    joinInFrames: number;
+    joinOutFrames: number;
     /** Clip fades in output frames (0 = none). */
     fadeInFrames: number;
     fadeOutFrames: number;
@@ -56,6 +75,8 @@ export interface ClipVoiceSpec {
     rate: number;
     /** Fractional source position at `startFrame` (0 ≤ frac < 1; 0 when `rate` is 1). */
     frac: number;
+    /** Source frames of silence before the feed's first: a take played from before its recording began. */
+    leadFrames: number;
     /** Source frames the feed has from its first frame on; past them the voice plays silence. */
     sourceFrames: number;
     /** Clip edges that cut the source: `DECLICK_LEFT` | `DECLICK_RIGHT`. */
@@ -85,16 +106,26 @@ export function voiceGainAt(spec: ClipVoiceSpec, frame: number): number {
         Math.max(spec.fadeInFrames, spec.declickEdges & DECLICK_LEFT ? DECLICK_FRAMES : 0));
     const fadeOut = rampOut(frame, spec.clipEndFrame,
         Math.max(spec.fadeOutFrames, spec.declickEdges & DECLICK_RIGHT ? DECLICK_FRAMES : 0));
-    const startDeclick = spec.startFrame > spec.clipStartFrame ? rampIn(frame, spec.startFrame, DECLICK_FRAMES) : 1;
-    const stopDeclick = spec.endFrame < spec.clipEndFrame ? rampOut(frame, spec.endFrame, DECLICK_FRAMES) : 1;
-    return spec.gain * Math.min(fadeIn, fadeOut, startDeclick, stopDeclick);
+    const startDeclick = spec.startFrame > spec.clipStartFrame && spec.joinInFrames === 0
+        ? rampIn(frame, spec.startFrame, DECLICK_FRAMES) : 1;
+    const stopDeclick = spec.endFrame < spec.partEndFrame ? rampOut(frame, spec.endFrame, DECLICK_FRAMES) : 1;
+    let gain = spec.gain * Math.min(fadeIn, fadeOut, startDeclick, stopDeclick);
+    if (spec.joinInFrames > 0) gain *= Math.sin(joinAngle(frame - spec.startFrame, spec.joinInFrames));
+    if (spec.joinOutFrames > 0) gain *= Math.cos(joinAngle(frame - spec.partEndFrame + spec.joinOutFrames, spec.joinOutFrames));
+    return gain;
+}
+
+/** 0 before a crossfade, π/2 after it; the two sides of a seam get the same angle. */
+function joinAngle(into: number, length: number): number {
+    const t = (into + 0.5) / length;
+    return (t <= 0 ? 0 : t >= 1 ? 1 : t) * (Math.PI / 2);
 }
 
 /** One playing voice. Reused: `start` re-arms it for another clip. */
 export class ClipVoice {
     readonly spec: ClipVoiceSpec = {
-        startFrame: 0, endFrame: 0, clipStartFrame: 0, clipEndFrame: 0,
-        fadeInFrames: 0, fadeOutFrames: 0, gain: 1, rate: 1, frac: 0, sourceFrames: 0, declickEdges: 0,
+        startFrame: 0, endFrame: 0, clipStartFrame: 0, clipEndFrame: 0, partEndFrame: 0, joinInFrames: 0, joinOutFrames: 0,
+        fadeInFrames: 0, fadeOutFrames: 0, gain: 1, rate: 1, frac: 0, leadFrames: 0, sourceFrames: 0, declickEdges: 0,
     };
     active = false;
     /** Output index (audio track) the voice mixes into. */
@@ -104,7 +135,9 @@ export class ClipVoice {
     /** Frames of silence played because the feed ran dry. */
     underrunFrames = 0;
     private frac = 0;
+    private leadLeft = 0;
     private sourceLeft = 0;
+    private sounding = false;
     private primed = false;
     private aL = 0;
     private aR = 0;
@@ -123,7 +156,9 @@ export class ClipVoice {
         Object.assign(this.spec, spec);
         this.track = track;
         this.frac = spec.frac;
+        this.leadLeft = spec.leadFrames;
         this.sourceLeft = spec.sourceFrames;
+        this.sounding = false;
         this.primed = false;
         this.debt = 0;
         this.underrunFrames = 0;
@@ -131,9 +166,19 @@ export class ClipVoice {
     }
 
     /** Move the end (a stop, or a tempo change moved the clip's right edge). */
-    setEnd(endFrame: number, clipEndFrame: number): void {
+    setEnd(endFrame: number, clipEndFrame: number, partEndFrame: number): void {
         this.spec.endFrame = endFrame;
         this.spec.clipEndFrame = clipEndFrame;
+        this.spec.partEndFrame = partEndFrame;
+    }
+
+    /** Pass over `count` source frames that were due before the voice could sound. */
+    private miss(count: number): void {
+        const quiet = Math.min(count, this.leadLeft);
+        this.leadLeft -= quiet;
+        const real = Math.max(0, Math.min(count - quiet, this.sourceLeft));
+        this.sourceLeft -= real;
+        this.debt += real;
     }
 
     /**
@@ -141,6 +186,14 @@ export class ClipVoice {
      * but did not are new debt; frames past the end of the source are silence.
      */
     private pull(feed: ClipFeed, l: Float32Array, r: Float32Array, offset: number, count: number): void {
+        if (this.leadLeft > 0) {
+            const quiet = Math.min(count, this.leadLeft);
+            this.leadLeft -= quiet;
+            l.fill(0, offset, offset + quiet);
+            r.fill(0, offset, offset + quiet);
+            offset += quiet;
+            count -= quiet;
+        }
         const real = Math.max(0, Math.min(count, this.sourceLeft));
         this.sourceLeft -= real;
         if (this.debt > 0) this.debt -= feed.skip(this.debt);
@@ -165,7 +218,8 @@ export class ClipVoice {
 
     /**
      * Mix frames `[blockStart, blockStart + frames)` of this voice into
-     * `outL` / `outR` (added, from index 0). Returns false once the voice has
+     * `outL` / `outR` (added, from index 0; rounded first, so the two voices of a
+     * crossfade add up to the same bits in either order). Returns false once the voice has
      * ended (it is then inactive).
      */
     render(feed: ClipFeed, outL: Float32Array, outR: Float32Array, blockStart: number, frames: number): boolean {
@@ -181,12 +235,20 @@ export class ClipVoice {
         const to = Math.min(blockEnd, spec.endFrame);
         const offset = from - blockStart;
         const count = to - from;
+        if (!this.sounding) {
+            this.sounding = true;
+            if (from > spec.startFrame) {
+                const at = this.frac + (from - spec.startFrame) * spec.rate;
+                this.miss(Math.floor(at));
+                this.frac = at - Math.floor(at);
+            }
+        }
         if (spec.rate === 1) {
             this.pull(feed, this.scratchL, this.scratchR, 0, count);
             for (let i = 0; i < count; i++) {
                 const g = voiceGainAt(spec, from + i);
-                outL[offset + i] += this.scratchL[i] * g;
-                outR[offset + i] += this.scratchR[i] * g;
+                outL[offset + i] += Math.fround(this.scratchL[i] * g);
+                outR[offset + i] += Math.fround(this.scratchR[i] * g);
             }
         } else {
             if (!this.primed) {
@@ -197,8 +259,8 @@ export class ClipVoice {
             for (let i = 0; i < count; i++) {
                 const g = voiceGainAt(spec, from + i);
                 const t = this.frac;
-                outL[offset + i] += (this.aL + (this.bL - this.aL) * t) * g;
-                outR[offset + i] += (this.aR + (this.bR - this.aR) * t) * g;
+                outL[offset + i] += Math.fround((this.aL + (this.bL - this.aL) * t) * g);
+                outR[offset + i] += Math.fround((this.aR + (this.bR - this.aR) * t) * g);
                 this.frac += spec.rate;
                 while (this.frac >= 1) {
                     this.frac -= 1;

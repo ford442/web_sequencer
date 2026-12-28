@@ -59,6 +59,8 @@ import { useLyricHandlers } from './appState/useLyricHandlers'
 import { useParamLocks } from './appState/useParamLocks'
 import { useSynthParamHandlers } from './appState/useSynthParamHandlers'
 import { useMasterHandlers } from './appState/useMasterHandlers'
+import { useMetronome } from './appState/useMetronome'
+import { useTimelineRecord } from './appState/useTimelineRecord'
 import { useTransportHandlers } from './appState/useTransportHandlers'
 import { useAutoMix } from './appState/useAutoMix'
 import { useSongHandlers, useSampleHandlers } from './appState/useSongHandlers'
@@ -191,6 +193,13 @@ export function useAppState() {
         isFirstStepRef: song.isFirstStepRef,
         sequencerRef, currentStepRef, automationSchedulerRef,
         sessionClockRef: session.sessionClockRef,
+        sessionEngineRef: session.sessionEngineRef,
+    })
+
+    useMetronome({ audioEngine, isRecording, isSongModeActiveRef: song.isSongModeActiveRef })
+    const rec = useTimelineRecord({
+        audioEngine, isRecording, setIsRecording, setSchedPlaying,
+        isSongModeActiveRef: song.isSongModeActiveRef, setIsSongModeActive,
         sessionEngineRef: session.sessionEngineRef,
     })
 
@@ -367,7 +376,7 @@ export function useAppState() {
         pattern, setPattern, patternRef,
         currentStepRef, sequencerRef, activeKeyboardNotesRef,
         isPlaying, setIsPlaying, setTransportPlaying: setSchedPlaying,
-        isRecording, setIsRecording,
+        isRecording: rec.isRecording, setIsRecording: rec.setIsRecording,
         isAutomationRecording, setIsAutomationRecording,
         viewMode, setViewMode,
         automationParam, setAutomationParam,

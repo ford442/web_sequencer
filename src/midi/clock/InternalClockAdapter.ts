@@ -5,7 +5,10 @@ import { attachWorkletPerf } from '../../utils/workletPerfBridge';
 import { engineTelemetry, isAppleWebKit, logEngineFallback } from '../../utils/engineTelemetry';
 import { deriveStepLookaheadMs } from './stepLookahead';
 import type { ClockStepMessage } from '../../shared/rt/clock';
-import type { ClockStart, StartPlanner, StepCallback, TransportClock, TransportSyncTelemetry } from './types';
+import type { ClockStart, StepCallback, TransportClock, TransportSyncTelemetry } from './types';
+
+/** Where the run about to begin starts; null: with step 0, right away. */
+export type PlanStart = (context: AudioContext) => ClockStart | null;
 
 function ensureClockModule(context: AudioContext): Promise<void> {
   // The registry keeps one load per context, so a re-init context loads it too.
@@ -35,10 +38,10 @@ export class InternalClockAdapter implements TransportClock {
   private workletUnresponsive = false;
   /** Current step lookahead (ms), derived from the context's latency; see stepLookahead.ts. */
   private lookaheadMs: number;
-  private readonly planStart: StartPlanner;
+  private readonly planStart: PlanStart;
   private disposed = false;
 
-  constructor(context: AudioContext, tempo: number, swing: number, steps: number, planStart: StartPlanner = () => null) {
+  constructor(context: AudioContext, tempo: number, swing: number, steps: number, planStart: PlanStart = () => null) {
     this.context = context;
     this.planStart = planStart;
     this.tempo = tempo;

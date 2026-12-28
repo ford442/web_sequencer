@@ -8,8 +8,8 @@
  * one piece (`ArrayClipFeed`) rather than paged.
  */
 
-import type { Arrangement, AudioClip, AudioTrack, AudioTrackKey } from '@/types/song';
-import { isAudioClip } from '@/arrangement/model';
+import type { Arrangement, AudioTrack, AudioTrackKey } from '@/types/song';
+import { playedClips, type PlayedClip } from '@/arrangement/takes';
 import { ArrayClipFeed, ClipVoice, stripGains } from '@/shared/rt/audioClipVoice';
 import { clipVoiceSpec, stepSpanSeconds, type StepClock } from './clipTiming';
 import type { MediaFormat } from './AudioClipPlayer';
@@ -57,13 +57,13 @@ const BLOCK = 128;
 export async function renderAudioTracksOffline(options: RenderAudioTracksOptions): Promise<RenderAudioTracksResult> {
     const { arrangement, clock, sampleRate, frames } = options;
     const start = options.songStartFrame ?? 0;
-    const clips = arrangement.clips.filter(isAudioClip);
+    const clips = playedClips(arrangement);
     const strips = new Map(options.tracks.map((t) => [t.id, t]));
     const media = new Map<string, OfflineMedia | null>();
     for (const clip of clips) {
         if (!media.has(clip.mediaId)) media.set(clip.mediaId, await options.loadMedia(clip.mediaId));
     }
-    const byTrack = new Map<AudioTrackKey, AudioClip[]>();
+    const byTrack = new Map<AudioTrackKey, PlayedClip[]>();
     for (const clip of clips) {
         if (!strips.has(clip.track) || options.isAudible?.(clip.track) === false) continue;
         const list = byTrack.get(clip.track) ?? [];
@@ -82,7 +82,7 @@ export async function renderAudioTracksOffline(options: RenderAudioTracksOptions
             const source = media.get(clip.mediaId);
             if (!source) continue;
             const frame = songStepFrame(clip.startStep, clock, sampleRate, start);
-            const placed = clipVoiceSpec(clip, clip.startStep, frame, parityAt, clock, sampleRate, source);
+            const placed = clipVoiceSpec(clip, clip.startStep, frame, parityAt, clock, sampleRate, source, true);
             if (!placed) continue;
             voice.start(placed.spec, 0);
             const feed = new ArrayClipFeed(source.channels, placed.sourceStart);
