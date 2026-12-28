@@ -130,7 +130,7 @@ export const VoiceDesignerSurface: React.FC<VoiceDesignerSurfaceProps> = React.m
     const handleOp = async (op: DesignerOp) => {
         const d = designerRef.current;
         if (d && typeof d[op] === 'function') {
-            await (d[op] as () => Promise<void>)();
+            await (d[op] as () => void | Promise<void>)();
             setStatus(`Applied: ${op}`);
         }
     };
@@ -197,7 +197,7 @@ export const VoiceDesignerSurface: React.FC<VoiceDesignerSurfaceProps> = React.m
                     <button
                         key={op}
                         type="button"
-                        onClick={() => handleOp(op)}
+                        onClick={() => void handleOp(op)}
                         className={`${btnClass} ${TONE_CLASS[tone]}`}
                         aria-label={help}
                         title={help}

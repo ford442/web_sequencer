@@ -113,9 +113,9 @@ export function buildAudioEngine(
         gain.setValueAtTime(1.0, now);
     };
 
-    const detectSamplePitch = async (_b: AudioBuffer) => null;
-    const processSinging = async (_sampleName: string, _note: string, _steps: number, _tempo: number) => null;
-    const processSpoon = async (_sampleName: string, _note: string) => null;
+    const detectSamplePitch = (_b: AudioBuffer) => Promise.resolve(null);
+    const processSinging = (_sampleName: string, _note: string, _steps: number, _tempo: number) => Promise.resolve(null);
+    const processSpoon = (_sampleName: string, _note: string) => Promise.resolve(null);
     const setSustainMode = (_mode: 'loop' | 'stretch' | 'wavetable') => {};
     const setSustainGrainSize = (_size: number) => {};
     const setHarmonizerConfig = (config: HarmonizerConfig, isActive: boolean) => applyHarmonizerConfig(refs.harmonizerRef, config, isActive);

@@ -10,7 +10,7 @@ describe('CloudStatus', () => {
     it('renders with accessibility attributes', async () => {
         vi.mocked(global.fetch).mockResolvedValue({
             ok: true,
-            json: async () => ({}),
+            json: () => Promise.resolve({}),
         } as Response);
 
         render(<CloudStatus />);

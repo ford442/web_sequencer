@@ -5,7 +5,7 @@
  * (Claude, Gemini, Jules, Copilot, Grok, etc.)
  */
 
-import React from 'react';
+import React, { useCallback } from 'react';
 import type { AISongModalProps } from '../types/aiSongModal';
 import { useAISongModal } from './ai-song-modal/useAISongModal';
 import { useAISongPreviewElements } from './ai-song-modal/useAISongPreviewElements';
@@ -27,6 +27,11 @@ export const AISongModal = React.memo(function AISongModal({
   const modal = useAISongModal({ isOpen, onClose, onImport, onShowToast });
   const preview = useAISongPreviewElements(modal.parsedData, modal.trackStats);
   const trapRef = useFocusTrap<HTMLDivElement>(isOpen, modal.handleClose);
+  // The hook's async handlers as the void handlers the memoised panels take.
+  const { handleImport, handleJsonChange, handleFixCommonIssues } = modal;
+  const importSong = useCallback(() => void handleImport(), [handleImport]);
+  const changeJson = useCallback((value: string) => void handleJsonChange(value), [handleJsonChange]);
+  const fixCommonIssues = useCallback(() => void handleFixCommonIssues(), [handleFixCommonIssues]);
 
   if (!isOpen) return null;
 
@@ -81,12 +86,12 @@ export const AISongModal = React.memo(function AISongModal({
               copiedError={modal.copiedError}
               textareaRef={modal.textareaRef}
               fileInputRef={modal.fileInputRef}
-              onJsonChange={modal.handleJsonChange}
-              onImport={modal.handleImport}
+              onJsonChange={changeJson}
+              onImport={importSong}
               onFileSelect={modal.handleFileSelect}
               onRemoveFile={modal.removeDroppedFile}
               onLoadExample={modal.loadExample}
-              onFixCommonIssues={modal.handleFixCommonIssues}
+              onFixCommonIssues={fixCommonIssues}
               onCopyErrorReport={modal.copyErrorReport}
               parsedTracksElements={preview.parsedTracksElements}
               parsedAutomationLanesList={preview.parsedAutomationLanesList}
@@ -116,7 +121,7 @@ export const AISongModal = React.memo(function AISongModal({
           parsedData={modal.parsedData}
           isImporting={modal.isImporting}
           onClose={modal.handleClose}
-          onImport={modal.handleImport}
+          onImport={importSong}
         />
       </div>
     </div>

@@ -180,12 +180,12 @@ describe('filterTypeRefusal (no silent substitution at the registry)', () => {
 
     it('is applied by BackendRegistry.generate: a lowpass-only backend is passed over for a high pass, and the drop is recorded', async () => {
         const mk = (id: 'wam' | 'wav', filterTypes: BackendCapabilities['filterTypes']) => {
-            const generate = vi.fn(async () => new Float32Array(8).fill(1));
+            const generate = vi.fn(() => Promise.resolve(new Float32Array(8).fill(1)));
             return {
                 backend: {
                     id, label: id, isSupported: true, isReady: true,
                     capabilities: { simd: false, threads: false, offline: true, polyphony: 1, shapes: ['saw'], filterTypes },
-                    init: async () => ({ ok: true, backendId: id }),
+                    init: () => Promise.resolve({ ok: true, backendId: id }),
                     supportsShape: () => true,
                     generate,
                     dispose: () => {},

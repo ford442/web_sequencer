@@ -117,7 +117,7 @@ export const TrackSlotStrip = memo(({
     isRowSelected = false,
 }: {
     activeSlot: number;
-    trackSlots: (unknown | null)[];
+    trackSlots: unknown[];
     trackKey: TrackKey;
     onSelect: (k: TrackKey, i: number) => void;
     isRowSelected?: boolean;

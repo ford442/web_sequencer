@@ -53,10 +53,10 @@ function makeContext() {
 }
 
 function stubFetch(body: Uint8Array | null, status = 200) {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
         ok: status === 200 && body !== null,
         status,
-        arrayBuffer: async () => (body ?? new Uint8Array()).buffer.slice(0),
+        arrayBuffer: () => Promise.resolve((body ?? new Uint8Array()).buffer.slice(0)),
     })));
 }
 

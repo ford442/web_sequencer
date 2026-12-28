@@ -423,14 +423,17 @@ export function parseSmfBytes(
 export class SmfParser {
   onProgress?: (percent: number) => void;
 
-  async parseBytes(
+  parseBytes(
     bytes: Uint8Array,
     options: { filename?: string; requireExtension?: boolean } = {},
   ): Promise<SmfParserResult> {
-    this.onProgress?.(0);
-    const result = parseSmfBytes(bytes, options);
-    this.onProgress?.(100);
-    return result;
+    // A throwing `onProgress` rejects.
+    return new Promise((resolve) => {
+      this.onProgress?.(0);
+      const result = parseSmfBytes(bytes, options);
+      this.onProgress?.(100);
+      resolve(result);
+    });
   }
 }
 

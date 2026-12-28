@@ -55,7 +55,7 @@ export function usePatternHandlers(deps: {
     }, [updateStorageForTrackInner, patternRef, activeSamplerBankRef, setPattern]);
 
     /** Toggle step `i`, or change the note on it when `updates` is given. */
-    const handlePatternChange = useCallback((rowKey: keyof Pattern, i: number, _subIndex?: number | unknown, updates?: StepUpdates) => {
+    const handlePatternChange = useCallback((rowKey: keyof Pattern, i: number, _subIndex?: unknown, updates?: StepUpdates) => {
         const seq = trackSequence(patternRef.current, rowKey, activeSamplerBankRef.current);
         if (updates) commitSequence(rowKey, updateStep(seq, i, updates));
         else if (seq.steps[i]) commitSequence(rowKey, writeStep(seq, i, null));

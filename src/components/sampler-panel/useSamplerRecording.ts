@@ -17,7 +17,7 @@ const loadInput = () => import('../../utils/audioInputDevice');
  */
 export function useSamplerRecording(
   audioContext: AudioContext,
-  onRecorded: (buffer: AudioBuffer) => void,
+  onRecorded: (buffer: AudioBuffer) => void | Promise<void>,
 ) {
   const [isRecording, setIsRecording] = useState(false);
   const sessionRef = useRef<{ take: TakeSession; input: RecordingInput } | null>(null);
@@ -46,7 +46,7 @@ export function useSamplerRecording(
           const { decodeTake, discardTake, toAudioBuffer } = await loadRecorder();
           const meta = await current.take.stop();
           const buffer = toAudioBuffer(await decodeTake(meta.id));
-          onRecorded(buffer);
+          void onRecorded(buffer);
           setStatus(meta.droppedFrames > 0 ? `Recorded (${meta.droppedFrames} frames lost)` : 'Recorded!');
           await discardTake(meta.id).catch(() => undefined);
         } catch (err) {

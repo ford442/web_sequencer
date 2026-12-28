@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { useAppStateSelector, useAppStateSlice, type AppState } from '../../contexts/AppStateContext'
 import { shallowEqual } from '@/stores/appStateStore'
 import { useUIModalsStore, uiModalsStore } from '@/stores/uiModalsStore'
@@ -56,6 +56,7 @@ export const TransportHeader = React.memo(({ onToggleCompact, isCompactLayout }:
   // just to read a flag that didn't change.
   const is3DMode = useUIModalsStore((s) => s.is3DMode);
   const setIs3DMode = uiModalsStore.setIs3DMode;
+  const playToggle = useCallback(() => void handlePlayToggle(), [handlePlayToggle]);
 
   const engineStatus = (
     <EngineStatusPill
@@ -84,7 +85,7 @@ export const TransportHeader = React.memo(({ onToggleCompact, isCompactLayout }:
       handleTempoHoldEnd={handleTempoHoldEnd}
       handleTempoKeyDown={handleTempoKeyDown}
       handlePanic={handlePanic}
-      handlePlayToggle={handlePlayToggle}
+      handlePlayToggle={playToggle}
       setIsRecording={setIsRecording}
       setIsSongModeOpen={setIsSongModeOpen}
       setIsSessionOpen={setIsSessionOpen}

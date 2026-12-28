@@ -46,7 +46,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     isOnline = true;
     onlineListeners.forEach(l => l(true));
-    syncPendingUploadsInternal();
+    void syncPendingUploadsInternal();
   });
 
   window.addEventListener('offline', () => {

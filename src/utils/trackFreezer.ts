@@ -100,12 +100,21 @@ function callPyodideFreeze(
 /**
  * Freezes a synth track using Python's offline rendering
  */
-export const freezeSynthTrack = async (
+export const freezeSynthTrack = (
     pyodide: PyodideLike,
     sequence: PartSequence,
     params: SynthParams,
     options: FreezeOptions
-): Promise<AudioBuffer> => {
+): Promise<AudioBuffer> =>
+    // A promise, not a sync function: a missing Pyodide or a Python error rejects.
+    new Promise((resolve) => resolve(renderSynthFreeze(pyodide, sequence, params, options)));
+
+const renderSynthFreeze = (
+    pyodide: PyodideLike,
+    sequence: PartSequence,
+    params: SynthParams,
+    options: FreezeOptions
+): AudioBuffer => {
     if (!pyodide) throw new Error('Pyodide not initialized');
 
     const sampleRate = freezeSampleRate(options);

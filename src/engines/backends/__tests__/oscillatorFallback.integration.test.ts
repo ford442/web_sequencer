@@ -27,10 +27,11 @@ import type { GenerateRequest } from '../OscillatorBackend';
 function stubGpu(supported: boolean): WebGpuOscillator {
     const engine = {
         isSupported: false,
-        init: vi.fn(async () => {
+        init: vi.fn(() => {
             engine.isSupported = supported;
+            return Promise.resolve();
         }),
-        generate: vi.fn(async () => new Float32Array([0.5, -0.5, 0.5, -0.5])),
+        generate: vi.fn(() => Promise.resolve(new Float32Array([0.5, -0.5, 0.5, -0.5]))),
         // One band per shape is enough for the chain; band math has its own tests.
         renderWavetables: vi.fn((sampleRate: number) => {
             const bands = [{ cycles: 1, baseFrequency: sampleRate / 4, maxHarmonic: 1, phaseIncrement: 2 ** 30 }];
@@ -51,8 +52,9 @@ function stubGpu(supported: boolean): WebGpuOscillator {
 function stubWasm(ready: boolean): WasmOscillator {
     const engine = {
         isReady: false,
-        init: vi.fn(async () => {
+        init: vi.fn(() => {
             engine.isReady = ready;
+            return Promise.resolve();
         }),
         generate: vi.fn(() => new Float32Array([0.25, -0.25, 0.25, -0.25])),
     };

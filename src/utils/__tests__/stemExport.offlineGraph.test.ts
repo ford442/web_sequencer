@@ -545,7 +545,7 @@ describe('master stem ceiling, fallback announcement and channel label', () => {
     it('downloads once the user accepts the announced fallback', async () => {
         bounceBuffersThroughOfflineGraph.mockRejectedValue(new Error('worklet failed to load'));
 
-        await exportStemsDownload(makeInput(), { sampleRate: 44100, beforeDownload: async () => true });
+        await exportStemsDownload(makeInput(), { sampleRate: 44100, beforeDownload: () => Promise.resolve(true) });
 
         expect(downloadBlob).toHaveBeenCalledTimes(1);
     });

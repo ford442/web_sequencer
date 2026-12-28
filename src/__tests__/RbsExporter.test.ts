@@ -369,7 +369,7 @@ describe('RbsExporter', () => {
     expect(reParsed.data.tb303PatternA.steps.length).toBe(16);
   });
 
-  it('warns when song mode export is requested without arrangement data', async () => {
+  it('warns when song mode export is requested without arrangement data', () => {
     const song = {
       version: 1 as const,
       metadata: { name: 'No Arrangement', importedFrom: 'rbs' as const, importedAt: new Date() },

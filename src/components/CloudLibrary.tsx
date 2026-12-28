@@ -119,7 +119,7 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
                 // Retry Logic
                 if (retryCount < 1) {
                     setUploadStatus('retrying');
-                    setTimeout(() => performUpload(retryCount + 1), 1500);
+                    setTimeout(() => void performUpload(retryCount + 1), 1500);
                 } else {
                     setUploadStatus('error');
                     // @ts-expect-error - Auto-generated to fix CI build
@@ -130,7 +130,7 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
             console.error('CloudLibrary: upload failed', err);
             if (retryCount < 1) {
                 setUploadStatus('retrying');
-                setTimeout(() => performUpload(retryCount + 1), 1500);
+                setTimeout(() => void performUpload(retryCount + 1), 1500);
             } else {
                 setUploadStatus('error');
                 const thrownMessage = typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string' ? err.message : '';
@@ -275,7 +275,7 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
                                         </button>
                                     ))}
                                 </div>
-                                <button type="button" onClick={loadLibrary} aria-label="Refresh cloud library" className="text-xs text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 rounded px-1">↻ Refresh</button>
+                                <button type="button" onClick={() => void loadLibrary()} aria-label="Refresh cloud library" className="text-xs text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 rounded px-1">↻ Refresh</button>
                             </div>
 
                             {isLoading ? (
@@ -346,7 +346,7 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
                                                 {item.description && <div className="text-xs text-gray-600 mt-1 ml-1 italic">{item.description}</div>}
                                             </div>
                                             <button type="button"
-                                                onClick={() => handleLoadClick(item)}
+                                                onClick={() => void handleLoadClick(item)}
                                                 className="bg-cyan-900/30 text-cyan-400 border border-cyan-800 px-3 py-1.5 rounded text-xs font-bold font-orbitron hover:bg-cyan-500 hover:text-black transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                                             >
                                                 LOAD
@@ -359,7 +359,7 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
                     ) : (
                         <div className="max-w-md mx-auto">
                             <h3 className="text-pink-500 font-mono text-xs uppercase mb-6 text-center">Share your creation</h3>
-                            <form onSubmit={handleUpload} className="space-y-4">
+                            <form onSubmit={(e) => void handleUpload(e)} className="space-y-4">
                                 
                                 {/* Type Selection */}
                                 <fieldset className="bg-gray-800/50 p-3 rounded-lg border border-gray-700">

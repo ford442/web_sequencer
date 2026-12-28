@@ -143,7 +143,7 @@ describe('render303Offline API', () => {
     expect(bufferHasNonFinite(buf)).toBe(false);
   });
 
-  it('records offline render telemetry', async () => {
+  it('records offline render telemetry', () => {
     const t = new EngineTelemetry();
     t.recordOfflineRender({ threadCount: 4, oversample: 4, latencyMs: 123.4 });
     const snap = t.getRuntimeSnapshot();

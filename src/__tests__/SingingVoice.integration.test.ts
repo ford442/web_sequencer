@@ -220,7 +220,7 @@ describe('SingingVoice Integration', () => {
     });
     
     describe('Combined Features', () => {
-        beforeEach(async () => {
+        beforeEach(() => {
             voice = new SingingVoice(audioContext, {
                 enablePhonemeStretching: true,
                 enableFormantShifting: true,

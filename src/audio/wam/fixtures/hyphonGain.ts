@@ -22,13 +22,17 @@ export class HyphonGainPlugin implements Wam2Plugin {
     return this.node;
   }
 
-  async initialize(context: AudioContext, signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted) {
-      throw new DOMException('The operation was aborted.', 'AbortError');
-    }
-    this.context = context;
-    this.node = context.createGain();
-    this.node.gain.value = this.gainValue;
+  initialize(context: AudioContext, signal?: AbortSignal): Promise<void> {
+    // A promise, not a sync method: an abort must reject, not throw.
+    return new Promise((resolve) => {
+      if (signal?.aborted) {
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+      this.context = context;
+      this.node = context.createGain();
+      this.node.gain.value = this.gainValue;
+      resolve();
+    });
   }
 
   setParam(id: string, value: number, time?: number): void {

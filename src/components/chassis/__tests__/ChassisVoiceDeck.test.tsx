@@ -70,8 +70,10 @@ describe('ChassisVoiceDeck (#1582)', () => {
     it('GEN renders the current phrase into the bank', async () => {
         const onGenerate = vi.fn().mockResolvedValue(undefined);
         render(<ChassisVoiceDeck bankIdx={0} phrases={PHRASES} onPhrasesChange={vi.fn()} onGenerate={onGenerate} />);
-        await act(async () => {
+        // An act() that returns a promise also flushes what the click settles.
+        await act(() => {
             fireEvent.click(screen.getByTestId('chassis-tts-gen'));
+            return Promise.resolve();
         });
         expect(onGenerate).toHaveBeenCalledWith('one');
         expect(screen.getByText('Gen: Bank 1')).toBeInTheDocument();

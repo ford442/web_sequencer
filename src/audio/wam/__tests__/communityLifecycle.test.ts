@@ -34,12 +34,13 @@ const catalogEntry = (JSON.parse(catalogText) as {
 }).packages.find((p) => p.id === COMMUNITY_ID)!;
 
 function makeFetch(packageBody = packageSource): typeof fetch {
-  return (async (input: RequestInfo | URL) => {
+  const respond = (input: RequestInfo | URL): Response => {
     const url = String(input);
     if (url.endsWith('wam/catalog.json')) return new Response(catalogText, { status: 200 });
     if (url.endsWith('hyphon.pulsar/index.js')) return new Response(packageBody, { status: 200 });
     return new Response('not found', { status: 404, statusText: 'Not Found' });
-  }) as unknown as typeof fetch;
+  };
+  return ((input: RequestInfo | URL) => Promise.resolve(respond(input))) as unknown as typeof fetch;
 }
 
 const importReal = () => import('../../../../public/wam/community/hyphon.pulsar/index.js');

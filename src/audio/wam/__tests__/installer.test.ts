@@ -34,7 +34,7 @@ const packageSource = readFileSync(
 
 /** Serves the real catalog and the real package file over an injected fetch. */
 function makeFetch(overrides: Record<string, string> = {}): typeof fetch {
-  return vi.fn(async (input: RequestInfo | URL) => {
+  const respond = (input: RequestInfo | URL): Response => {
     const url = String(input);
     for (const [suffix, body] of Object.entries(overrides)) {
       if (url.endsWith(suffix)) {
@@ -48,7 +48,8 @@ function makeFetch(overrides: Record<string, string> = {}): typeof fetch {
       return new Response(packageSource, { status: 200 });
     }
     return new Response('not found', { status: 404, statusText: 'Not Found' });
-  }) as unknown as typeof fetch;
+  };
+  return vi.fn((input: RequestInfo | URL) => Promise.resolve(respond(input))) as unknown as typeof fetch;
 }
 
 const importReal = (): Promise<unknown> =>
@@ -229,10 +230,10 @@ describe('integrity enforcement', () => {
   });
 
   it('reports a fetch failure distinctly from a hash failure', async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchImpl = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('wam/catalog.json')) return new Response(catalogText, { status: 200 });
-      return new Response('nope', { status: 500, statusText: 'Server Error' });
+      if (url.endsWith('wam/catalog.json')) return Promise.resolve(new Response(catalogText, { status: 200 }));
+      return Promise.resolve(new Response('nope', { status: 500, statusText: 'Server Error' }));
     }) as unknown as typeof fetch;
     await expect(
       installCommunityPackage(COMMUNITY_ID, { fetchImpl, importImpl: importReal, isEnabled: () => true }),
@@ -245,7 +246,7 @@ describe('module ABI', () => {
     await expect(
       installCommunityPackage(COMMUNITY_ID, {
         fetchImpl: makeFetch(),
-        importImpl: async () => ({ createWam2Plugin: () => ({}) }),
+        importImpl: () => Promise.resolve({ createWam2Plugin: () => ({}) }),
         isEnabled: () => true,
       }),
     ).rejects.toMatchObject({ reason: 'bad-module' });
@@ -255,7 +256,7 @@ describe('module ABI', () => {
     await expect(
       installCommunityPackage(COMMUNITY_ID, {
         fetchImpl: makeFetch(),
-        importImpl: async () => ({ wam2ApiVersion: 1 }),
+        importImpl: () => Promise.resolve({ wam2ApiVersion: 1 }),
         isEnabled: () => true,
       }),
     ).rejects.toMatchObject({ reason: 'bad-module' });

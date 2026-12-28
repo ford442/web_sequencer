@@ -29,7 +29,7 @@ vi.mock('onnxruntime-web', () => ({
   InferenceSession: { create: vi.fn() },
 }));
 
-beforeEach(async () => {
+beforeEach(() => {
   wasmEnv = envState();
   vi.resetModules();
 });
