@@ -42,7 +42,11 @@ const MIX_LANES: Readonly<Record<string, MixLaneSpec>> = {
 /** Lane `parameter` names every mixer channel takes. */
 export const MIX_LANE_PARAMS: readonly string[] = Object.keys(MIX_LANES);
 
-const TARGET_TRACKS: Readonly<Partial<Record<AutomationTarget, MixTrackKey>>> = {
+/** The lane targets that are mixer channels; also the names of the rack's modules. */
+export type MixLaneTargetName = Extract<AutomationTarget,
+    'synthA' | 'synthB' | 'bass2' | 'kick' | 'snare' | 'closedHat' | 'openHat' | 'sampler'>;
+
+const TARGET_TRACKS: Readonly<Partial<Record<AutomationTarget, MixTrackKey>> & Record<MixLaneTargetName, MixTrackKey>> = {
     synthA: 'partA',
     synthB: 'partB',
     bass2: 'bass2',
@@ -52,6 +56,14 @@ const TARGET_TRACKS: Readonly<Partial<Record<AutomationTarget, MixTrackKey>>> = 
     openHat: 'openHat',
     sampler: 'sampler',
 };
+
+const TRACK_TARGETS = Object.fromEntries(
+    Object.entries(TARGET_TRACKS).map(([target, track]) => [track, target]),
+) as Partial<Record<MixTrackKey, MixLaneTargetName>>;
+
+const PARAM_LANES = Object.fromEntries(
+    Object.entries(MIX_LANES).map(([parameter, { param }]) => [param, parameter]),
+) as Record<StripParam, string>;
 
 const specOf = (parameter: string): MixLaneSpec | null =>
     (Object.prototype.hasOwnProperty.call(MIX_LANES, parameter) ? MIX_LANES[parameter] : null);
@@ -65,6 +77,16 @@ export function mixLaneTarget(target: AutomationTarget, parameter: string): { tr
     const track = TARGET_TRACKS[target];
     const spec = specOf(parameter);
     return track && spec ? { track, param: spec.param } : null;
+}
+
+/** The lane target of a channel, or null for an audio track, which has none yet. */
+export function mixTargetOf(track: MixTrackKey): MixLaneTargetName | null {
+    return TRACK_TARGETS[track] ?? null;
+}
+
+/** The lane `parameter` that drives a strip setting. */
+export function mixLaneParamOf(param: StripParam): string {
+    return PARAM_LANES[param];
 }
 
 /** A lane's 0–1 value in the parameter's own unit (dB, Hz, …). */

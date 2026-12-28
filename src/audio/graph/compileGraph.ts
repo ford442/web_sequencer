@@ -467,6 +467,13 @@ export function insertStrip(compiled: CompiledAudioGraph, id: GraphNodeId, strip
     (compiled.absentStrips as Set<GraphNodeId>).delete(id);
 }
 
+/** Undo of {@link insertStrip}: the strip is no node of the graph any more. */
+export function removeStrip(compiled: CompiledAudioGraph, id: GraphNodeId): void {
+    (compiled.nodes as Map<GraphNodeId, AudioNode>).delete(id);
+    (compiled.ports as Map<GraphNodeId, GraphPortPair>).delete(id);
+    (compiled.absentStrips as Set<GraphNodeId>).add(id);
+}
+
 /** Extract in-series master chain connections from a compiled graph log. */
 export function extractMasterChainConnections(
     log: readonly GraphConnectionRecord[],

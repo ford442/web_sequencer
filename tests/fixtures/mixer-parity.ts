@@ -10,9 +10,9 @@ import { compileAudioGraph } from '../../src/audio/graph/compileGraph';
 import { CLASSIC_ELECTRIBE_GRAPH, CLASSIC_ELECTRIBE_WITHOUT_STRIPS } from '../../src/audio/graph/defaultElectribeGraph';
 import { PatchController } from '../../src/audio/graph/patchController';
 import type { AudioGraphConfig, CompiledAudioGraph } from '../../src/audio/graph/types';
-import { MixerHost, liveStripProvider, type StripEntryListener } from '../../src/audio/mixer/MixerHost';
+import { MixerHost, STRIP_SETTLE_MS, liveStripProvider, type StripEntryListener } from '../../src/audio/mixer/MixerHost';
 import { mixLaneTarget, mixLaneValue } from '../../src/audio/mixer/mixParams';
-import { NEUTRAL_MIXER, withStrip } from '../../src/audio/mixer/model';
+import { MIX_TRACK_KEYS, NEUTRAL_MIXER, withStrip } from '../../src/audio/mixer/model';
 import { OfflineMixer } from '../../src/audio/mixer/renderStrip';
 import { bounceBuffersThroughOfflineGraph } from '../../src/audio/offline/compileOfflineGraph';
 import { createReverbImpulseResponse } from '../../src/audio/impulseResponses';
@@ -62,13 +62,13 @@ function play(context: BaseAudioContext, buffer: AudioBuffer, into: AudioNode): 
 
 const channels = (buffer: AudioBuffer) => [buffer.getChannelData(0), buffer.getChannelData(1)];
 
-/** Largest sample difference, and the loudest sample of `a`. */
-function compare(a: AudioBuffer, b: AudioBuffer): { diff: number; peak: number } {
+/** Largest sample difference from frame `from` on, and the loudest sample of `a`. */
+function compare(a: AudioBuffer, b: AudioBuffer, from = 0): { diff: number; peak: number } {
     let diff = 0;
     let peak = 0;
     channels(a).forEach((side, ch) => {
         const other = channels(b)[ch];
-        for (let i = 0; i < side.length; i++) {
+        for (let i = from; i < side.length; i++) {
             diff = Math.max(diff, Math.abs(side[i] - other[i]));
             peak = Math.max(peak, Math.abs(side[i]));
         }
@@ -135,6 +135,32 @@ async function neutralAgainstNoMixer(): Promise<{ diff: number; peak: number }[]
             compileAudioGraph(context as unknown as AudioContext, without303(CLASSIC_ELECTRIBE_WITHOUT_STRIPS), { createReverbImpulse: impulse }));
         const mixed = await renderPatch(sources, (context) => live(context, PARITY_PATCH).graph);
         results.push(compare(without, mixed));
+    }
+    return results;
+}
+
+/**
+ * Every channel edited on the running graph and undone, against a patch without a mixer.
+ * `settled` is the difference once the 0.5 s reverb impulse is over. Where the FX chain
+ * plays nothing else, the end of that tail leaves one block at -88 dB. That is the
+ * browser's: a plain gain cabled to the reverb and taken off again does the same.
+ */
+async function undoneAgainstNoMixer(): Promise<{ diff: number; settled: number; peak: number }[]> {
+    const results = [];
+    for (const sources of SOURCE_GROUPS) {
+        const without = await renderPatch(sources, (context) =>
+            compileAudioGraph(context as unknown as AudioContext, without303(CLASSIC_ELECTRIBE_WITHOUT_STRIPS), { createReverbImpulse: impulse }));
+        mixerStore.reset();
+        const context = new OfflineAudioContext(2, FRAMES, RATE);
+        const { graph, host } = live(context, PARITY_PATCH);
+        mixerStore.set(MIX_TRACK_KEYS.reduce((mixer, key) => withStrip(mixer, key, PART_A), NEUTRAL_MIXER));
+        if (graph.absentStrips.size > 0) throw new Error('the edit brought no strip in');
+        mixerStore.set(NEUTRAL_MIXER);
+        await new Promise((resolve) => setTimeout(resolve, STRIP_SETTLE_MS + 100));
+        feed(context, graph, sources);
+        const undone = await context.startRendering();
+        results.push({ ...compare(without, undone), settled: compare(without, undone, RATE).diff });
+        host.dispose();
     }
     return results;
 }
@@ -206,7 +232,7 @@ async function drumLevels(track: MixTrackKey, strip: Parameters<typeof withStrip
     for (const drum of ['kick', 'closedHat'] as const) {
         const context = new OfflineAudioContext(2, RATE, RATE);
         const entries = new Map<MixTrackKey, AudioNode>();
-        const { graph, host } = live(context, CLASSIC_ELECTRIBE_GRAPH, (key, input) => entries.set(key, input));
+        const { graph, host } = live(context, CLASSIC_ELECTRIBE_GRAPH, (key, input) => { if (input) entries.set(key, input); });
         const osc = context.createOscillator();
         osc.frequency.value = hz;
         const level = context.createGain();
@@ -224,6 +250,6 @@ async function drumLevels(track: MixTrackKey, strip: Parameters<typeof withStrip
     return out;
 }
 
-const api = { neutralAgainstNoMixer, liveAgainstBounce, drumLevels };
+const api = { neutralAgainstNoMixer, undoneAgainstNoMixer, liveAgainstBounce, drumLevels };
 export type MixerParity = typeof api;
 (window as unknown as { mixerParity: MixerParity }).mixerParity = api;

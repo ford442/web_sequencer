@@ -5,7 +5,7 @@ import { buildPreset } from '../../graph/presets';
 import type { AudioGraphConfig, CompiledAudioGraph } from '../../graph/types';
 import { mixerStore, setMixerStrip } from '../../../stores/mixerStore';
 import { transportMixStore } from '../../../stores/transportMixStore';
-import { MixerHost, liveStripProvider } from '../MixerHost';
+import { MixerHost, STRIP_SETTLE_MS, liveStripProvider } from '../MixerHost';
 import { NEUTRAL_MIXER, withStrip } from '../model';
 import { fakeAudioContext, paramOf, wires, type FakeNode } from './fakeAudioGraph';
 
@@ -127,6 +127,84 @@ describe('the first edit of a channel', () => {
         const { graph, onEntry, strip } = boot();
         expect(graph.absentStrips.has('mixSnare')).toBe(false);
         expect(onEntry).toHaveBeenCalledWith('snare', strip('mixSnare')!.input);
+    });
+});
+
+describe('a channel edited back to neutral', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const settle = () => vi.advanceTimersByTime(STRIP_SETTLE_MS);
+
+    it('leaves the graph as it was, once its values have settled', () => {
+        const { created, controller, graph, node, strip } = boot();
+        // The strip's own nodes keep their wires to each other; the patch's have to be the same.
+        const patch = created.length;
+        const before = wires(created.slice(0, patch));
+        setMixerStrip('partA', { gainDb: -6, eq: { lowGain: 6 }, reverbSend: 0.4 });
+        const { output } = strip('mixPartA')!;
+        setMixerStrip('partA', NEUTRAL_MIXER.partA);
+        expect(strip('mixPartA')).toBeDefined();
+        settle();
+        expect(absent(graph)).toHaveLength(17);
+        expect(wires(created.slice(0, patch))).toEqual(before);
+        expect(flows(output as unknown as FakeNode, node('masterSaturation'))).toBe(false);
+        expect(flows(output as unknown as FakeNode, node('reverbPlate'))).toBe(false);
+        expect(controller.needsRebuild()).toBe(false);
+    });
+
+    it('comes in again on the next edit, and stays while it is used', () => {
+        const { node, strip } = boot();
+        for (const gainDb of [-6, 0, -3]) {
+            setMixerStrip('partA', { gainDb });
+            vi.advanceTimersByTime(STRIP_SETTLE_MS - 1);
+        }
+        const first = strip('mixPartA');
+        settle();
+        expect(strip('mixPartA')).toBe(first);
+        setMixerStrip('partA', { gainDb: 0 });
+        settle();
+        expect(strip('mixPartA')).toBeUndefined();
+        setMixerStrip('partA', { gainDb: -3 });
+        expect(node('synthABus').outs.has(strip('mixPartA')!.input as unknown as FakeNode)).toBe(true);
+        expect(node('synthABus').outs.has(node('masterSaturation'))).toBe(false);
+    });
+
+    it('takes back the input it gave a drum, and lets what is playing into it ring out', () => {
+        const { node, onEntry, strip } = boot();
+        setMixerStrip('kick', { gainDb: 3 });
+        const input = strip('mixKick')!.input as unknown as FakeNode;
+        setMixerStrip('kick', { gainDb: 0 });
+        settle();
+        expect(onEntry.mock.calls).toEqual([['kick', input], ['kick', null]]);
+        expect(flows(input, node('masterGain'))).toBe(true);
+        setMixerStrip('kick', { gainDb: 3 });
+        expect(onEntry).toHaveBeenLastCalledWith('kick', strip('mixKick')!.input);
+    });
+
+    it('stays while a lane holds it, and while the user\'s cabling needs it', () => {
+        const { controller, host, strip } = boot();
+        setMixerStrip('partA', { gainDb: -6 });
+        host.automate('partA', 'pan', 0.5, 0);
+        setMixerStrip('partA', { gainDb: 0 });
+        settle();
+        expect(strip('mixPartA')).toBeDefined();
+        host.release();
+        settle();
+        expect(strip('mixPartA')).toBeUndefined();
+
+        controller.connect('synthBBus', 'masterSaturation');
+        setMixerStrip('partB', { gainDb: -6 });
+        setMixerStrip('partB', { gainDb: 0 });
+        settle();
+        expect(strip('mixPartB')).toBeDefined();
+    });
+
+    it('is not taken out when only lanes brought it in', () => {
+        const { host, strip } = boot();
+        host.automate('partA', 'gainDb', -6, 0);
+        host.release();
+        settle();
+        expect(strip('mixPartA')).toBeDefined();
     });
 });
 

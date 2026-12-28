@@ -83,6 +83,11 @@ export class ChannelStrip {
         this.glide(param, value, time);
     }
 
+    /** Whether a lane holds any setting (until `release`). */
+    get isAutomated(): boolean {
+        return this.automated.size > 0;
+    }
+
     /** Playback stopped: drop what lanes scheduled and return to the strip's own settings. */
     release(): void {
         const now = this.context.currentTime;
