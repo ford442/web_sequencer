@@ -1,4 +1,5 @@
 /** Sampler notes that speak → words, with one phoneme behind every letter. */
+import type { StepTiming } from '@/arrangement/stepTiming';
 import type { Note, PartSequence } from '@/types';
 import type { AlignmentResult } from '@/engines/rubberband/alignment/types';
 import { categorizePhoneme, defaultPhonemeDurationWeights, g2pWord, type PhonemeCategory } from '@/engines/rubberband/alignment/g2p';
@@ -93,7 +94,7 @@ function slicePart(parts: PhrasePart[], note: Note, midi: number): PhrasePart | 
 export function buildWords(
   banks: readonly PartSequence[],
   phrases: readonly (StagePhrase | null)[],
-  stepSeconds: number,
+  timing: StepTiming,
 ): StageWord[] {
   const out: StageWord[] = [];
   banks.forEach((sequence, bank) => {
@@ -104,10 +105,10 @@ export function buildWords(
     sequence.steps.forEach((note, step) => {
       if (!note) return;
       const midi = noteToMidi(note.note) ?? 60;
-      const t = step * stepSeconds;
+      const t = timing.at(step);
       // The bank is one voice: a new note takes over from the last.
       for (const word of words) word.end = Math.min(word.end, t);
-      const length = (note.length ?? 1) * stepSeconds;
+      const length = timing.span(step, note.length ?? 1);
       const slice = phrase.slices ? slicePart(parts, note, midi) : null;
       if (phrase.slices && !slice) return;
       const from = slice?.chars[0].start ?? 0;

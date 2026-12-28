@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { OverlayPortal } from '@/components/OverlayPortal';
 import { useAppStateSlice } from '@/contexts/AppStateContext';
 import { lastClipEnd } from '@/arrangement/model';
+import { createTempoMap, STEPS_PER_BEAT } from '@/arrangement/tempoMap';
+import { NUM_STEPS } from '@/constants';
 import { getPrefersReducedMotion } from '@/components/knobMotion';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { stageStore } from '@/stores/stageStore';
@@ -59,12 +61,17 @@ export function VideoExportPanel() {
   useEffect(() => () => abort.current?.abort(), []);
   const trap = useFocusTrap(true, close);
 
-  const barSteps = input.stepCount ?? 32;
-  const songBars = song && input.arrangement ? Math.ceil(lastClipEnd(input.arrangement) / barSteps) : 0;
-  const barSeconds = (barSteps * 60) / state.tempo / 4;
+  // Bars as the arrangement's ruler counts them, and as long as the tempo there makes them (#1828).
+  const map = useMemo(() => createTempoMap(input), [input]);
+  const patternSteps = input.stepCount ?? NUM_STEPS;
+  const songSteps = song && input.arrangement ? Math.ceil(lastClipEnd(input.arrangement) / patternSteps) * patternSteps : 0;
+  const songBars = songSteps > 0 ? map.gridAt(songSteps - 1).bar + 1 : 0;
+  const secondsTo = (step: number): number => map.beatToSeconds(Math.min(step, songSteps) / STEPS_PER_BEAT);
   const from = Math.min(Math.max(1, bars[0]), Math.max(1, songBars));
   const to = Math.min(Math.max(from, bars[1]), Math.max(1, songBars));
-  const seconds = source === 'song' ? songBars * barSeconds : source === 'bars' ? (to - from + 1) * barSeconds : passes * patternPeriod(input) / barSteps * barSeconds;
+  const seconds = source === 'song' ? secondsTo(songSteps)
+    : source === 'bars' ? secondsTo(map.barStartStep(to)) - secondsTo(map.barStartStep(from - 1))
+      : passes * patternPeriod(input) * (60 / state.tempo / 4);
   const busy = progress !== null;
 
   const run = async (): Promise<void> => {

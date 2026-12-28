@@ -6,7 +6,8 @@ import { createFlashGuard, pickFlashes, FLASHES_PER_SECOND } from '../flashLimit
 import { drawScene, STAGE_SCENES } from '../scenes';
 import { createSceneFrame, type SceneView } from '../scenes/draw';
 import { testSong } from '../testSong';
-import { buildStageTimeline, laneAt, lastAt, patternAsSong, patternPeriod, type StageSong } from '../timeline';
+import { CLICK_TEMPO_MAP, expectedStepSeconds } from '@/arrangement/__tests__/clickTrack';
+import { bpmAt, buildStageTimeline, laneAt, lastAt, mapOf, secondsAt, stepAt, patternAsSong, patternPeriod, type StageSong } from '../timeline';
 import type { StagePhrase } from '../words';
 
 const SONG = testSong({ tempo: 120, measures: 2, kick: 'x---', snare: '----x---', lead: [['C3', 0.6, false], ['G3', 1, true]] });
@@ -204,5 +205,40 @@ describe('the scenes', () => {
     expect(lastAt(tl.hits.kick, -0.1)).toBe(-1);
     expect(lastAt(tl.hits.kick, 0.5)).toBe(1);
     expect(lastAt(tl.hits.kick, 99)).toBe(15);
+  });
+});
+
+describe('a song whose tempo and meter change (#1828)', () => {
+  const audio = { ...testSong({ tempo: 120, measures: 8, kick: 'x---', lead: [['C3', 1, false]] }), timeSignature: [4, 4] as [number, number], tempoMap: {
+    ...CLICK_TEMPO_MAP, meter: [{ id: 'm', bar: 2, numerator: 3, denominator: 4 }],
+  } };
+  const at = expectedStepSeconds(256);
+
+  it('puts every hit, note and section where the bounced audio has them', () => {
+    const tl = buildStageTimeline(song(audio));
+    tl.hits.kick.forEach((hit, i) => expect(hit.t).toBeCloseTo(at[i * 4], 9));
+    tl.notes.partA.forEach((note, i) => expect([note.t, note.end]).toEqual([expect.closeTo(at[i], 9), expect.closeTo(at[i + 1], 9)]));
+    expect(tl.duration).toBeCloseTo(at[256], 9);
+    expect(tl.sections.at(-1)!.end).toBeCloseTo(at[256], 9);
+  });
+
+  it('knows step, tempo and bar at every moment, and draws all of it', () => {
+    const tl = buildStageTimeline(song(audio));
+    for (const step of [0, 63.5, 64, 100, 150.25, 200]) expect(stepAt(tl, secondsAt(tl, step))).toBeCloseTo(step, 6);
+    expect([bpmAt(tl, at[10]), bpmAt(tl, at[70]), bpmAt(tl, at[160])]).toEqual([120, 90, expect.closeTo(105, 6)]);
+    expect(mapOf(tl).gridAt(32 + 13)).toMatchObject({ bar: 3, startStep: 44, stepsPerBar: 12 });
+    const glyphs = { chars: 'BPM0123456789', advance: new Array<number>(13).fill(0.7) };
+    const view: SceneView = { aspect: 1.5, calm: false, flashes: true, glyphs };
+    for (const scene of STAGE_SCENES) {
+      for (const step of [0, 45, 70, 150, 255]) {
+        const frame = createSceneFrame();
+        drawScene(scene.id, tl, secondsAt(tl, step), view, frame);
+        expect(frame.base.data.slice(0, frame.base.count * 16).every(Number.isFinite)).toBe(true);
+      }
+    }
+  });
+
+  it('a pattern plays at the song tempo, without its map', () => {
+    expect(buildStageTimeline(song(patternAsSong(audio, 32))).duration).toBe(32 * STEP);
   });
 });
