@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lowerDpr, raiseDpr, startDpr, studioProfile } from '../studioProfile';
+import { lowerDpr, raiseDpr, startDpr, studioContext, studioProfile } from '../studioProfile';
 
 describe('studioProfile', () => {
     it('draws at the display resolution with real shadows on high, capped at 2x', () => {
@@ -10,6 +10,14 @@ describe('studioProfile', () => {
     it('never goes over one canvas pixel per CSS pixel on low, and drops the shadow map', () => {
         expect(studioProfile('low', 3)).toMatchObject({ minDpr: 1, maxDpr: 1, shadows: false });
         expect(studioProfile('low', 0.8)).toMatchObject({ minDpr: 0.8, maxDpr: 0.8 });
+    });
+});
+
+describe('studioContext', () => {
+    it('takes the stored power preference, and antialiasing except on low', () => {
+        expect(studioContext(studioProfile('auto', 1), 'low-power')).toEqual({ powerPreference: 'low-power', antialias: true });
+        expect(studioContext(studioProfile('high', 1), 'high-performance')).toEqual({ powerPreference: 'high-performance', antialias: true });
+        expect(studioContext(studioProfile('low', 1), 'low-power')).toEqual({ powerPreference: 'low-power', antialias: false });
     });
 });
 

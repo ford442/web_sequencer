@@ -29,8 +29,8 @@ export class GpuResourceScope {
     return this.keep(this.device.createBuffer({ size, usage }));
   }
 
-  texture(width: number, height: number, format: GPUTextureFormat, usage: GPUTextureUsageFlags): GPUTexture {
-    return this.keep(this.device.createTexture({ size: [Math.max(1, width), Math.max(1, height)], format, usage }));
+  texture(width: number, height: number, format: GPUTextureFormat, usage: GPUTextureUsageFlags, sampleCount = 1): GPUTexture {
+    return this.keep(this.device.createTexture({ size: [Math.max(1, width), Math.max(1, height)], format, usage, sampleCount }));
   }
 
   release(resource: { destroy(): void } | null | undefined): void {

@@ -26,10 +26,21 @@ export function getStoredGpuPowerPreference(): GpuPowerPreference {
     return DEFAULT_GPU_POWER_PREFERENCE;
 }
 
+const listeners = new Set<() => void>();
+
+/** useSyncExternalStore-compatible, with `getStoredGpuPowerPreference` as the snapshot. */
+export function subscribeGpuPowerPreference(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
 export function setStoredGpuPowerPreference(pref: GpuPowerPreference): void {
     try {
         localStorage.setItem(GPU_POWER_PREFERENCE_STORAGE_KEY, pref);
     } catch {
         /* localStorage unavailable */
     }
+    for (const listener of [...listeners]) listener();
 }

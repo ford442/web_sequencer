@@ -21,7 +21,7 @@ const FLOOR_Y = -10;
 export const Studio3D: React.FC<Studio3DProps> = React.memo(({ header, sequencer, keyboard, rack }) => {
   // The panels are React roots of their own: carry the app's contexts into them.
   const contexts = useAppContexts();
-  const { profile, dpr, reducedMotion, frameloop, adaptive, onFast, onSlow } = useStudioQuality();
+  const { profile, context, dpr, reducedMotion, frameloop, adaptive, onFast, onSlow } = useStudioQuality();
   // Rendering <ContactShadows> again draws its one frame again; panels that change size ask for that.
   const [, refreshContactShadows] = useReducer((n: number) => n + 1, 0);
 
@@ -31,7 +31,7 @@ export const Studio3D: React.FC<Studio3DProps> = React.memo(({ header, sequencer
           which would otherwise sit above the exit button and every overlay. */}
       <div className="isolate w-full h-full">
         <PanelErrorBoundary panel="3d-scene">
-          <StudioCanvas dpr={dpr} frameloop={frameloop} shadows={profile.shadows}>
+          <StudioCanvas key={`${context.powerPreference} ${context.antialias}`} context={context} dpr={dpr} frameloop={frameloop} shadows={profile.shadows}>
             {adaptive && <PerformanceMonitor onIncline={onFast} onDecline={onSlow} />}
             <color attach="background" args={['#050709']} />
             <fog attach="fog" args={['#050709', 25, 60]} />

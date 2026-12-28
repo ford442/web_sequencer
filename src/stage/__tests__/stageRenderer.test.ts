@@ -59,6 +59,24 @@ describe('createStageRenderer', () => {
     renderer.dispose();
   });
 
+  it('makes the MSAA target once, and gives it back with the others or when MSAA ends', async () => {
+    const { alive, device } = countingDevice();
+    const renderer = await createStageRenderer(device, 'bgra8unorm', GLYPHS);
+    const at = (msaa: boolean) => renderer.render(TL, 1, target(640, 360), OPTIONS, { hdr: false, msaa });
+    expect(() => at(true)).toThrow('prepared');
+    await renderer.prepare('msaa');
+    at(false);
+    const without = alive.size;
+    at(true);
+    at(true);
+    expect(alive.size).toBe(without + 1);
+    at(false);
+    expect(alive.size).toBe(without);
+    at(true);
+    renderer.dispose();
+    expect(alive.size).toBe(0);
+  });
+
   it('keeps nothing when a pipeline cannot be built', async () => {
     const { alive, device, pipelines } = countingDevice();
     pipelines.mockRejectedValueOnce(new Error('lost'));
