@@ -32,6 +32,8 @@ export interface BakedRbsArrangement {
   trackStorage: Record<BakedTrack, (PartSequence | null)[]>;
   /** One row per measure; the tracks of a device select the same slot. */
   songStructure: Array<Record<TrackKey, number | null>>;
+  /** Steps of the arrangement each written measure plays. */
+  measureStepCounts: number[];
   warnings: string[];
 }
 
@@ -101,5 +103,5 @@ export function bakeArrangementForRbs(
     songStructure.push(row);
     from += rows;
   }
-  return { trackStorage: baked, songStructure, warnings };
+  return { trackStorage: baked, songStructure, measureStepCounts: timeline.measureStepCounts.slice(0, songStructure.length), warnings };
 }

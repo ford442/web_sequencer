@@ -5,13 +5,13 @@
  */
 
 import type { HyphonAutomationLane, HyphonSong, RbsTrakEvent } from './types';
-import type { Note, PartSequence, ResolvedTrakEvent, SavedSongData, UnifiedAutomationLane } from '../../types';
+import type { DrumKitType, Note, PartSequence, ResolvedTrakEvent, SavedSongData, UnifiedAutomationLane } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
 import { isTrakPatternSelectEvent, resolveTrakEventKind } from './trakControllers';
 import { bakeArrangementForRbs } from './arrangementBake';
 import { normalizeArrangement } from '../../arrangement/model';
 import { MAX_TRACK_PATTERN_SLOTS } from '../../constants';
-import { buildIffRbsFile } from './iffBuilder';
+import { buildIffRbsFile, type Tb303DeviceParams } from './iffBuilder';
 import { swingPercentToRbsShuffle } from './shuffle';
 import {
   chooseTb303Tune,
@@ -22,7 +22,7 @@ import {
   type Tb303ExportReport,
 } from './tb303Export';
 import { MIXR_PCF_DEVICE_ID } from './devlLayout';
-import { semitonesToTune } from './rebirthFormat';
+import { PCF_DEFAULTS, semitonesToTune } from './rebirthFormat';
 import { resolveSongMeter } from '../../utils/songMeter';
 import { summarizeInvalidNoteNames } from '../../utils/musicTheory';
 import {
@@ -45,6 +45,8 @@ import {
   type RbsExportResult,
 } from './exporter-types';
 import { lockWarnings, type LockedTb303 } from './lockEvents';
+import { allLanesLost, laneTrakEvents, mixerRestValue, type LaneExportContext } from './laneExport';
+import { unexportedSettings } from './coverage';
 import { TRAK_TRACK_INDEX, type Tb303Step, type DrumPattern } from './types';
 
 interface Tb303Device {
@@ -71,6 +73,25 @@ function slidesIntoNextBar(
     followed = true;
   }
   return followed;
+}
+
+/** The values the device chunks hold, by TRAK controller: where a knob goes when its lane ends. */
+function restValues(
+  tb303A: Tb303DeviceParams,
+  tb303B: Tb303DeviceParams,
+  pcf: ReturnType<typeof pcfSettingsToDevlPayload>,
+): LaneExportContext['restValue'] {
+  const tb303 = (p: Tb303DeviceParams) =>
+    [undefined, undefined, p.tune, p.cutoff, p.resonance, p.envMod, p.decay, p.accent, p.waveform];
+  return (trackIndex, controllerId) => {
+    if (trackIndex === 0) return mixerRestValue(controllerId);
+    if (trackIndex === TRAK_TRACK_INDEX.TB303_1) return tb303(tb303A)[controllerId];
+    if (trackIndex === TRAK_TRACK_INDEX.TB303_2) return tb303(tb303B)[controllerId];
+    if (trackIndex === TRAK_TRACK_INDEX.PCF) {
+      return [undefined, pcf.cutoff, pcf.resonance, pcf.envAmount][controllerId] ?? PCF_DEFAULTS[controllerId];
+    }
+    return undefined;
+  };
 }
 
 /** `Array.isArray` narrows a single sequence to `PartSequence & any[]`; this keeps the element type. */
@@ -273,8 +294,27 @@ export class RbsExporter {
       bars: arrangement!.songStructure.map((row) => row[column]),
       knobs,
     });
+    const source = song.exportSource;
+    let laneEvents: RbsTrakEvent[] | undefined;
+    if (source && isSongExport) {
+      const lanes = laneTrakEvents(source.lanes, {
+        secondTb303: include303B ? (opts.tb303BSource === 'bass2' ? 'bass2' : 'synthB') : null,
+        halve: collapse,
+        restValue: restValues(tb303AParams, tb303BParams, pcfPayload),
+        preserved: [...(arrangement.trakEvents ?? []), ...(arrangement.trakParamEvents ?? [])],
+      });
+      laneEvents = lanes.events;
+      warnings.push(...lanes.warnings);
+      if (pcfRoute === MIXR_PCF_DEVICE_ID.OFF && laneEvents.some((ev) => ev.trackIndex === TRAK_TRACK_INDEX.PCF)) {
+        warnings.push("Automation not heard: MASTER PCF moves are written, but ReBirth's PCF is not switched to a device.");
+      }
+    } else if (source) {
+      warnings.push(...allLanesLost(source.lanes, 'a ReBirth pattern holds no knob moves; export in Song Mode'));
+    }
+
     const trakTracks = isSongExport
       ? buildSongModeTrakTracks(song, {
+        laneEvents,
         tb303BSource: opts.tb303BSource,
         slotsInUse: countUsedPatternSlots(arrangement.trackStorage),
         locks: {
@@ -292,6 +332,19 @@ export class RbsExporter {
       [opts.tb303ASource, ...(include303B ? [opts.tb303BSource] : [])],
       isSongExport,
     ));
+
+    if (source) {
+      const parts: TrackKey[] = [opts.tb303ASource, ...(include303B ? [opts.tb303BSource] : []), 'kick', 'snare', 'closedHat', 'openHat'];
+      const storage = isSongExport ? arrangement.trackStorage : undefined;
+      warnings.push(...unexportedSettings(source.data, {
+        parts,
+        sequences: (part) => (part === 'sampler' ? [] : storage ? storage[part] : [song.pattern[part]]),
+        songMode: isSongExport,
+        drumKit: source.drumKit,
+        stepCount: stepCount ?? song.pattern.partA.steps.length,
+        collapse32: collapse,
+      }));
+    }
 
     if (isSongExport && arrangement?.trakEvents?.length) {
       const usage = summarizePatternSelectUsage(arrangement.trakEvents);
@@ -453,6 +506,8 @@ export function shouldExportRbsSongMode(
 export interface HyphonSongFromSavedExtras {
   trakEvents?: ResolvedTrakEvent[] | null;
   isSongModeActive?: boolean;
+  /** The kit Hyphon is playing. */
+  drumKit?: DrumKitType;
 }
 
 /** Build a HyphonSong from saved project data for export (includes arrangement when present). */
@@ -501,13 +556,22 @@ export function hyphonSongFromSavedData(
 
   // The song is the arrangement timeline (#1494): bake it, so trims, gaps
   // and one-shot tails export as they play, rather than the projection.
-  const timeline = isSong ? normalizeArrangement(data.arrangement) : null;
+  const linear = normalizeArrangement(data.arrangement);
+  const timeline = isSong ? linear : null;
+  const lanes: NonNullable<HyphonSong['exportSource']>['lanes'] = {
+    lanes: data.automationLanes ?? [],
+    arrangement: linear,
+    stepCount: meter.stepCount,
+    measureStepCounts: structure.map(() => meter.stepCount),
+  };
+  song.exportSource = { data, lanes, drumKit: extras.drumKit ?? '808' };
   if (ts && timeline && timeline.clips.length > 0) {
     const baked = bakeArrangementForRbs(timeline, ts as Parameters<typeof bakeArrangementForRbs>[1], {
       stepCount: meter.stepCount,
       trackLengths: meter.trackLengths,
     });
     const measures = baked.songStructure.length;
+    lanes.measureStepCounts = baked.measureStepCounts;
     // Pattern selects in preserved TRAK events name the old slots; the baked
     // structure supplies its own. Knob moves are kept.
     const paramEvents = trakEvents?.filter(

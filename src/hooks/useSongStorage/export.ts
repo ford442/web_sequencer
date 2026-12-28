@@ -5,7 +5,7 @@
  * buttons and the agent render hook produce the same bytes.
  */
 
-import type { ResolvedTrakEvent, SavedSongData } from '@/types';
+import type { DrumKitType, ResolvedTrakEvent, SavedSongData } from '@/types';
 
 /** A file built in memory for a download button (or the agent render hook). */
 export type FileExportResult =
@@ -36,7 +36,7 @@ export function songJsonFile(song: SavedSongData): { blob: Blob; filename: strin
 /** The `.rbs` file the "Export RBS" button downloads. */
 export async function buildRbsFile(
     song: SavedSongData,
-    options: { isSongModeActive?: boolean; trakEvents?: ResolvedTrakEvent[] | null },
+    options: { isSongModeActive?: boolean; trakEvents?: ResolvedTrakEvent[] | null; drumKit?: DrumKitType },
 ): Promise<FileExportResult> {
     // Dynamically imported so the ~9K-line RBS import/export surface never
     // lands in the entry chunk — only an actual "Export RBS" click does.
@@ -44,6 +44,7 @@ export async function buildRbsFile(
     const hyphonSong = hyphonSongFromSavedData(song, {
         trakEvents: options.trakEvents ?? undefined,
         isSongModeActive: options.isSongModeActive,
+        drumKit: options.drumKit,
     });
     const mode = shouldExportRbsSongMode(song, options.isSongModeActive) ? 'song' : 'pattern';
     const second303 = pickTb303BSource(hyphonSong);

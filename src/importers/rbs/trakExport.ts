@@ -15,6 +15,7 @@ import {
   type TrakEventKind,
 } from './trakControllers';
 import { withLockEvents, type LockedTb303 } from './lockEvents';
+import { overlayLaneEvents } from './laneExport';
 import { MAX_TRACK_PATTERN_SLOTS } from '../../constants';
 import type { TrackKey } from '../../constants/appDefaults';
 
@@ -151,6 +152,8 @@ export interface TrakExportLayout {
   slotsInUse?: number;
   /** The TB-303s whose parameter locks become knob moves, and whether 32-step patterns are halved. */
   locks?: { devices: readonly LockedTb303[]; halve: boolean };
+  /** The song's lanes, already resolved to knob moves (`laneExport.ts`); they replace `song.automation`. */
+  laneEvents?: readonly RbsTrakEvent[];
 }
 
 function synthesizeArrangementEvents(song: HyphonSong, layout: TrakExportLayout): RbsTrakEvent[] {
@@ -215,7 +218,7 @@ function synthesizeArrangementEvents(song: HyphonSong, layout: TrakExportLayout)
   const hasParamChange = collected.some((ev) =>
     isTrakParamAutomationEvent(ev.trackIndex, ev.controllerId, ev.eventKind),
   );
-  if (!hasParamChange && lanes.length) {
+  if (!layout.laneEvents && !hasParamChange && lanes.length) {
     collected.push(...trakEventsFromAutomationLanes(lanes));
   }
 
@@ -243,7 +246,8 @@ export function buildSongModeTrakTracks(
   if (!arrangement) return emptyTrakTracks();
 
   const preserved = arrangement.trakEvents ?? [];
-  const events = (preserved.length > 0 ? preserved : synthesizeArrangementEvents(song, layout)).filter((ev) => !isTuneEvent(ev));
+  const base = preserved.length > 0 ? preserved : synthesizeArrangementEvents(song, layout);
+  const events = overlayLaneEvents(base.filter((ev) => !isTuneEvent(ev)), layout.laneEvents ?? []);
   return groupEventsByTrack(layout.locks ? withLockEvents(events, layout.locks.devices, layout.locks.halve) : events);
 }
 

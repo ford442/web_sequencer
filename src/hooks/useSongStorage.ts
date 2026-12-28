@@ -21,6 +21,7 @@ import type { AISongData } from '../importers/ai-song';
 import type { TrackKey } from '../constants/appDefaults';
 import { applyPcfFilterToEffect, convert303Waveform } from '../importers/rbs/applyImportedEngineState';
 import { instrumentStore } from '../stores/instrumentStore';
+import { uiModalsStore } from '../stores/uiModalsStore';
 import { patternStore } from '../stores/patternStore';
 import { samplerBanksStore } from '../stores/samplerBanksStore';
 import type { RbsArrangementExtras } from './appState/useSongModeState';
@@ -174,6 +175,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
     const buildRbsExport = useCallback(async () => buildRbsFile(await getSongData(), {
         isSongModeActive,
         trakEvents: trakEventsRef?.current,
+        drumKit: instrumentStore.drumKitRef.current,
     }), [getSongData, isSongModeActive, trakEventsRef]);
 
     const buildSmfExport = useCallback(async () => buildSmfFile(await getSongData(), { isSongModeActive }), [getSongData, isSongModeActive]);
@@ -181,7 +183,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
     const exportWith = useCallback(async (
         build: () => Promise<FileExportResult>,
         setBusy: (busy: boolean) => void,
-        what: { ext: string; ok: string; label: string },
+        what: { ext: string; ok: string; label: string; reportTitle?: string },
     ) => {
         setBusy(true);
         try {
@@ -192,6 +194,9 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
             }
             if (result.warnings.length > 0) console.warn(`[${what.label} Export warnings]`, result.warnings);
             downloadFile(result.blob, result.filename);
+            if (what.reportTitle && result.warnings.length > 0) {
+                uiModalsStore.setExportReport({ title: what.reportTitle, warnings: result.warnings });
+            }
             showToast(
                 result.warnings.length > 0 ? `Exported ${what.ext} (${result.warnings.length} compatibility warning(s))` : what.ok,
                 result.warnings.length > 0 ? 'info' : 'success',
@@ -205,7 +210,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
     }, [showToast]);
 
     const exportRbsToFile = useCallback(
-        () => exportWith(buildRbsExport, setIsExportingRbs, { ext: '.rbs', ok: 'Exported ReBirth .rbs file!', label: 'RBS' }),
+        () => exportWith(buildRbsExport, setIsExportingRbs, { ext: '.rbs', ok: 'Exported ReBirth .rbs file!', label: 'RBS', reportTitle: 'ReBirth export' }),
         [exportWith, buildRbsExport],
     );
     const exportSmfToFile = useCallback(
