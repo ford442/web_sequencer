@@ -72,6 +72,9 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
+  // Outside Chromium every test is skipped, so beforeAll never ran: there is no report to write,
+  // and on a runner that ran no Chromium first there is no OUT_DIR to write it into.
+  if (!context) return;
   const report = {
     baseUrl: BASE_URL,
     mode: DEPLOY_URL ? 'deployed' : 'preview',
