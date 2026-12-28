@@ -14,12 +14,12 @@ import { RoomButton } from './RoomButton';
 import { HelpTip } from './help/HelpTip'
 import { TransportSyncControls } from './TransportSyncControls'
 import { MeterControls } from './transport/MeterControls'
+import { BpmReadout } from './transport/BpmReadout'
 import { MetronomeControls } from './transport/MetronomeControls'
 
 interface TransportToolbarProps {
     songStorage: (SongSnapshot | null)[]
     activeSongSlot: number | null
-    tempo: number
     isRecording: boolean
     isPlaying: boolean
     isSongModeOpen: boolean
@@ -55,7 +55,6 @@ interface TransportToolbarProps {
 export const TransportToolbar = memo(function TransportToolbar({
     songStorage,
     activeSongSlot,
-    tempo,
     isRecording,
     isPlaying,
     isSongModeOpen,
@@ -87,10 +86,7 @@ export const TransportToolbar = memo(function TransportToolbar({
     const { telemetry } = useTransportSyncStore();
     const isMixOpen = useValueStore(mixPanelStore);
     const recordTitle = useRecordTitle(isRecording);
-    const displayTempo =
-        tempoLocked && telemetry.measuredBpm != null
-            ? Math.round(telemetry.measuredBpm)
-            : tempo;
+    const slaveTempo = tempoLocked && telemetry.measuredBpm != null ? Math.round(telemetry.measuredBpm) : null;
 
     const handleSongSlotKeyDown = (e: React.KeyboardEvent, slot: number, isSaved: boolean) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -199,14 +195,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                         >
                             <span aria-hidden="true">−</span>
                         </button>
-                        <span 
-                            className="w-12 text-center font-mono text-cyan-300 text-sm font-semibold" 
-                            role="status" 
-                            aria-live="polite" 
-                            aria-label={`Tempo: ${displayTempo} BPM`}
-                        >
-                            {displayTempo}
-                        </span>
+                        <BpmReadout external={slaveTempo} className="w-12 text-center font-mono text-cyan-300 text-sm font-semibold" />
                         <button type="button"
                             onMouseDown={() => !tempoLocked && handleTempoHoldStart(1)}
                             onMouseUp={handleTempoHoldEnd}

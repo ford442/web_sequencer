@@ -1,11 +1,12 @@
 import { memo } from 'react';
 import { useRecordTitle } from '../hooks/useRecordTitle';
+import { useSongTempoMap } from '../stores/tempoMapStore';
+import { useTransportTempo } from '../stores/transportTempo';
 import { TapTempoButton } from './transport/TapTempoButton';
 
 interface MobileTransportDockProps {
     isPlaying: boolean;
     isRecording: boolean;
-    tempo: number;
     isSongModeOpen: boolean;
     isSessionOpen?: boolean;
     onPlayToggle: () => void;
@@ -21,7 +22,6 @@ interface MobileTransportDockProps {
 export const MobileTransportDock = memo(function MobileTransportDock({
     isPlaying,
     isRecording,
-    tempo,
     isSongModeOpen,
     isSessionOpen = false,
     onPlayToggle,
@@ -33,6 +33,8 @@ export const MobileTransportDock = memo(function MobileTransportDock({
     onPanic,
 }: MobileTransportDockProps) {
     const recordTitle = useRecordTitle(isRecording);
+    const tempo = useTransportTempo();
+    const { hasTempoEvents } = useSongTempoMap();
     return (
         <div
             className="mobile-transport-dock fixed left-0 right-0 bottom-[var(--hyphon-bottom-bar-h,2.5rem)] z-50 flex items-center justify-between gap-2 px-3 py-2 bg-[#0b0d10]/95 border-t border-cyan-900/40 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.55)] sm:hidden"
@@ -85,7 +87,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                     label={`Tap tempo, now ${tempo} BPM`}
                     className="w-12 h-11 text-center font-mono text-cyan-200 text-sm touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                 >
-                    <span aria-live="polite">{tempo}</span>
+                    <span aria-live={hasTempoEvents ? 'off' : 'polite'}>{tempo}</span>
                 </TapTempoButton>
                 <button
                     type="button"

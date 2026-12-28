@@ -205,7 +205,7 @@ export function useAppState() {
 
     const transport = useTransportHandlers({
         isInitialized: boot.isInitialized, isReady, initializeAudio, setIsInitialized: boot.setIsInitialized,
-        audioEngine, setSchedPlaying, setTempo: mix.setTempo,
+        audioEngine, setSchedPlaying,
         activeKeyboardNotesRef,
     })
 

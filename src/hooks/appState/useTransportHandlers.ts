@@ -4,6 +4,7 @@ import { nudgePatternLength } from '../../utils/meterActions'
 import { ensureRunning } from '../../audio/runtime/AudioRuntime'
 import { redoHuman, undoHuman } from '../../collab/liveProject'
 import { midiNoteOut } from '../../midi/noteOut'
+import { setTransportTempo } from '../../stores/transportTempo'
 
 export function useTransportHandlers(deps: {
     isInitialized: boolean;
@@ -12,12 +13,11 @@ export function useTransportHandlers(deps: {
     setIsInitialized: React.Dispatch<React.SetStateAction<boolean>>;
     audioEngine: AudioEngine | null;
     setSchedPlaying: React.Dispatch<React.SetStateAction<boolean>>;
-    setTempo: React.Dispatch<React.SetStateAction<number>>;
     activeKeyboardNotesRef: React.MutableRefObject<Map<string, number>>;
 }) {
     const {
         isInitialized, isReady, initializeAudio, setIsInitialized,
-        audioEngine, setSchedPlaying, setTempo,
+        audioEngine, setSchedPlaying,
         activeKeyboardNotesRef,
     } = deps;
 
@@ -25,8 +25,8 @@ export function useTransportHandlers(deps: {
     const tempoHoldTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const adjustTempo = useCallback((direction: number) => {
-        setTempo(t => Math.max(30, Math.min(300, t + direction)));
-    }, [setTempo]);
+        setTransportTempo((bpm) => bpm + direction);
+    }, []);
 
     const handleTempoHoldStart = useCallback((direction: number) => {
         adjustTempo(direction);

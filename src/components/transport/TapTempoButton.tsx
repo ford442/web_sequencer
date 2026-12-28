@@ -1,5 +1,5 @@
 import { memo, useState, type ReactNode } from 'react'
-import { transportMixStore } from '../../stores/transportMixStore'
+import { setTransportTempo } from '../../stores/transportTempo'
 import { TapTempo } from '../../utils/tapTempo'
 
 interface TapTempoButtonProps {
@@ -11,7 +11,7 @@ interface TapTempoButtonProps {
 }
 
 /**
- * Sets the song tempo from taps. It counts on the press, not the click, and by
+ * Sets the tempo at the playhead from taps. It counts on the press, not the click, and by
  * the event's own time, so a slow frame does not bend the tempo.
  */
 export const TapTempoButton = memo(function TapTempoButton({
@@ -20,7 +20,7 @@ export const TapTempoButton = memo(function TapTempoButton({
     const [taps] = useState(() => new TapTempo())
     const tap = (ms: number) => {
         const bpm = taps.tap(ms)
-        if (bpm !== null) transportMixStore.setTempo(bpm)
+        if (bpm !== null) setTransportTempo(bpm)
     }
     return (
         <button

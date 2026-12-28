@@ -48,7 +48,8 @@ export interface AudioTrackLanesProps {
     pxPerStep: number;
     /** The song clock: where a fade, measured in frames, ends on the grid. */
     clock: StepClock;
-    barPx: number;
+    /** The lane's background: `barLines`. */
+    barLines: React.CSSProperties;
     loopEnd: number;
     handlers: AudioClipHandlers;
     importing: boolean;
@@ -74,7 +75,7 @@ function mediaName(media: Readonly<Record<string, MediaRef>>, id: string): strin
 const HANDLE = 'absolute top-0 z-[1] rounded-b-sm bg-white/90 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] transition-opacity';
 
 export const AudioTrackLanes = memo(function AudioTrackLanes({
-    tracks, media, clipsByTrack, selectedId, rowHeight, headerWidth, laneWidth, pxPerStep, clock, barPx, loopEnd, handlers, importing,
+    tracks, media, clipsByTrack, selectedId, rowHeight, headerWidth, laneWidth, pxPerStep, clock, barLines, loopEnd, handlers, importing,
     collapsed, onToggleTakes, snap, range, onEdit,
 }: AudioTrackLanesProps) {
     const { muted, soloed } = useTrackMuteSolo();
@@ -109,7 +110,7 @@ export const AudioTrackLanes = memo(function AudioTrackLanes({
                             data-audio-track={track.id}
                             style={{
                                 width: laneWidth,
-                                backgroundImage: `repeating-linear-gradient(to right, rgba(255,255,255,0.05) 0 1px, transparent 1px ${barPx}px)`,
+                                ...barLines,
                             }}
                             onPointerDown={handlers.onLanePointerDown}
                         >

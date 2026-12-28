@@ -13,6 +13,8 @@ import type { Arrangement, AudioTrackKey, MediaRef } from '../../types';
 import { addClip } from '../../arrangement/model';
 import { addAudioTrack, registerMedia } from '../../arrangement/audioTracks';
 import { audioTrackStore } from '../../stores/audioTrackStore';
+import { songTempoMap } from '../../stores/tempoMapStore';
+import { STEPS_PER_BEAT } from '../../arrangement/tempoMap';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { liveProject } from '../../collab/liveProject';
 import { importAudioFile } from '../../audio/media/importAudioFile';
@@ -27,6 +29,14 @@ export interface AudioImportStatus {
 export function mediaLengthSteps(ref: Pick<MediaRef, 'frames' | 'sampleRate'>, tempo: number): number {
     const stepSeconds = 60 / (Math.max(1, tempo) * 4);
     return Math.max(1, Math.ceil(ref.frames / ref.sampleRate / stepSeconds - 1e-9));
+}
+
+/** The same for media placed at `startStep`, where the song's tempo may change under it (#1828). */
+function lengthFrom(ref: MediaRef, startStep: number): number {
+    const map = songTempoMap();
+    if (!map.hasTempoEvents) return mediaLengthSteps(ref, transportMixStore.getSnapshot().tempo);
+    const end = map.secondsToBeat(map.beatToSeconds(startStep / STEPS_PER_BEAT) + ref.frames / ref.sampleRate) * STEPS_PER_BEAT;
+    return Math.max(1, Math.ceil(end - startStep - 1e-9));
 }
 
 /** Files a drop or a picker offers that look like audio. */
@@ -65,7 +75,7 @@ export function placeImportedMedia(
                 track: lane,
                 mediaId: media.mediaId,
                 startStep: Math.max(0, Math.round(startStep)),
-                lengthSteps: mediaLengthSteps(media.ref, transportMixStore.getSnapshot().tempo),
+                lengthSteps: lengthFrom(media.ref, Math.max(0, Math.round(startStep))),
                 offsetFrames: 0,
                 gainDb: 0,
                 warp: 'off',
