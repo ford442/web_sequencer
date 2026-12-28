@@ -328,7 +328,7 @@ export const useAudioEngine = (pyodide: unknown) => {
                 nextSamplerNoteId,
                 activeSamplerNotes,
             };
-            const playSamplerVoice = createPlaySamplerVoice(context, playingTempo.get, samplerPlaybackRefs, getLiveVowelHybrid);
+            const playSamplerVoice = createPlaySamplerVoice(context, () => playingTempo.get(), samplerPlaybackRefs, getLiveVowelHybrid);
             const playSampler = createPlaySampler(playSamplerVoice, samplerPlaybackRefs);
             const noteOnSampler = createNoteOnSampler(context, samplerPlaybackRefs);
             const noteOffSampler = createNoteOffSampler(context, samplerPlaybackRefs);

@@ -62,14 +62,14 @@ export interface TempoMap {
     /** False: every tempo is `baseBpm`, and timing keeps its constant-tempo path. */
     readonly hasTempoEvents: boolean;
     readonly hasMeterEvents: boolean;
-    beatToSeconds(beat: number): number;
-    secondsToBeat(seconds: number): number;
-    bpmAt(beat: number): number;
-    barBeatAt(beat: number): BarBeat;
+    beatToSeconds: (beat: number) => number;
+    secondsToBeat: (seconds: number) => number;
+    bpmAt: (beat: number) => number;
+    barBeatAt: (beat: number) => BarBeat;
     /** The grid of the bar that holds `step`. */
-    gridAt(step: number): BarGrid;
+    gridAt: (step: number) => BarGrid;
     /** First step of a bar. */
-    barStartStep(bar: number): number;
+    barStartStep: (bar: number) => number;
 }
 
 interface TempoSegment {

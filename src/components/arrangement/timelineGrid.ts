@@ -22,7 +22,7 @@ export interface TimelineGrid {
     /** Steps a drag moves by. Every bar line is on it. */
     snap: number;
     /** A song step as "bar.beat.sixteenth". */
-    position(step: number): string;
+    position: (step: number) => string;
     /** A length from `start`: in bars when it is whole ones, else in steps. */
     length(steps: number, start?: number): string;
     /** First step of the bar after `step`'s, and of the one before it (or its own, inside it). */
