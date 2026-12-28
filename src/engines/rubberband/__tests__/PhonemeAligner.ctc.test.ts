@@ -24,7 +24,7 @@ function inferPeakedAtBoundary(boundarySec: number, hopSeconds: number) {
   const idH = vocab.indexOf('A');
   const idE = vocab.indexOf('E');
   const blank = 0;
-  return async (audio16k: Float32Array) => {
+  return (audio16k: Float32Array) => {
     const duration = audio16k.length / 16000;
     const timeSteps = Math.max(8, Math.round(duration / hopSeconds));
     const logProbs = new Float32Array(timeSteps * vocabSize).fill(-10);
@@ -34,7 +34,7 @@ function inferPeakedAtBoundary(boundarySec: number, hopSeconds: number) {
       logProbs[t * vocabSize + id] = 0;
       logProbs[t * vocabSize + blank] = -4;
     }
-    return { logProbs, timeSteps, vocabSize };
+    return Promise.resolve({ logProbs, timeSteps, vocabSize });
   };
 }
 

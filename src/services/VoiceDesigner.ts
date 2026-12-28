@@ -15,7 +15,7 @@ export class VoiceDesigner {
 
     constructor() {
         this.gpu = new WebGpuBackend();
-        this.gpu.init(); // Fire and forget
+        void this.gpu.init(); // Fire and forget
     }
 
     setCanvas(canvas: HTMLCanvasElement) {
@@ -146,7 +146,7 @@ export class VoiceDesigner {
 
     // --- Operations ---
 
-    async mirrorX() {
+    mirrorX() {
         if (!this.currentTtl) return;
         const rows = this.ttlDims[1];
         const cols = this.ttlDims[2];
@@ -160,7 +160,7 @@ export class VoiceDesigner {
         this.renderHeatmap();
     }
 
-    async mirrorY() {
+    mirrorY() {
         if (!this.currentTtl) return;
         const rows = this.ttlDims[1];
         const cols = this.ttlDims[2];
@@ -195,7 +195,7 @@ export class VoiceDesigner {
         ]);
     }
 
-    async randomShift() {
+    randomShift() {
         if (!this.currentTtl) return;
         const rows = this.ttlDims[1];
         const cols = this.ttlDims[2];

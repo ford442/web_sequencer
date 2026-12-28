@@ -52,7 +52,7 @@ describe('WasmOscillator', () => {
         expect(oscillator.isReady).toBe(true);
     });
 
-    it('should call generate on the WASM instance', async () => {
+    it('should call generate on the WASM instance', () => {
         // Setup fully mocked instance
         const mockGenerate = vi.fn(() => 128);
         const mockMemory = new WebAssembly.Memory({ initial: 1 });

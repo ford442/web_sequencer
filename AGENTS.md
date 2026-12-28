@@ -14,7 +14,7 @@
 - **Sampler with 8 independent banks** and Supertonic TTS integration
 - **Real-time voice designer** with GPU-accelerated DSP (sharpen, echo, tremolo, jitter, geometric transforms)
 - **Harmonizer** for layered vocal harmonies
-- **Song mode** for pattern arrangement across 8 pattern slots per track
+- **Song mode** for pattern arrangement across 32 pattern slots per track
 - **Piano roll** (lazy, WebGPU with Canvas2D fallback) over the melodic tracks' steps, and a per-track **note FX chain** (arp / ratchet / chord / euclid / humanize) that plays identically live and offline — see [docs/piano-roll.md](docs/piano-roll.md), [docs/note-fx.md](docs/note-fx.md)
 - **3D studio visualization** (React Three Fiber), toggleable from the UI
 - **Cloud storage** integration for songs, patterns, banks, and samples
@@ -217,7 +217,7 @@ npx tsc -b
 # Lint (default — gradual safety rules)
 pnpm run lint
 
-# Lint with full type-safety rule set (for CI gating once all areas are clean)
+# Lint with the full type-safety rule set (required in CI)
 pnpm run lint:strict
 ```
 
@@ -537,33 +537,25 @@ The project uses `typescript-eslint` with the flat config format (`eslint.config
 
 #### Gradual type-safety ratchet (`eslint.config.js`)
 
-Nine high-value safety rules live in `gradualTypeRules` and are **off globally** so `pnpm lint` stays green while each surface is cleaned up:
+Four rules live in `gradualTypeRules`: **off** in the default config, **on** project-wide in `lint:strict`, and all at 0 violations:
 
 | Rule | Purpose |
 |------|---------|
 | `@typescript-eslint/no-floating-promises` | Catch un-awaited promises (audio/engine paths) |
-| `@typescript-eslint/no-unsafe-assignment` | Block `any` flowing into typed variables |
-| `@typescript-eslint/no-unsafe-member-access` | Block property access on `any` |
-| `@typescript-eslint/no-unsafe-call` | Block calling `any` values |
-| `@typescript-eslint/no-unsafe-return` | Block returning `any` from typed functions |
-| `@typescript-eslint/no-unsafe-argument` | Block passing `any` to typed parameters |
 | `@typescript-eslint/no-misused-promises` | Catch promises in non-async contexts |
 | `@typescript-eslint/require-await` | Flag async functions with no `await` |
 | `@typescript-eslint/no-redundant-type-constituents` | Simplify redundant union/intersection members |
 
-**Rollout order** (enable per-directory overrides in `eslint.config.js` as each area is fixed):
-
-1. `src/utils/**` + `src/engines/**` — **done** (`no-floating-promises` + `no-unsafe-assignment`)
-2. `src/hooks/**` — **done** (`no-floating-promises` + `no-unsafe-assignment`)
-3. `src/stores/**` — **done** (`no-floating-promises` + `no-unsafe-assignment`)
-4. `src/components/**` — **done** (`no-floating-promises` + `no-unsafe-assignment`)
+The `no-unsafe-*` rules are enforced everywhere by `recommendedTypeChecked`. `src/utils`, `src/engines`, `src/hooks`, `src/stores` and `src/components` also have `no-floating-promises` on in `pnpm lint`.
 
 **Commands:**
 
 | Command | Behaviour |
 |---------|-----------|
-| `pnpm run lint` | Default lint; gradual rules off except in cleaned directories |
-| `pnpm run lint:strict` | Sets `ESLINT_STRICT=1` — enables the full `gradualTypeRules` set project-wide. Runs as a non-blocking `lint-strict` CI job (`continue-on-error: true`) so ratchet progress is visible without gating merges |
+| `pnpm run lint` | Default lint; the four rules off except as above |
+| `pnpm run lint:strict` | Sets `ESLINT_STRICT=1` — the four rules on project-wide. The `Lint (strict)` CI job, which must pass |
+
+A handler that returns a promise goes to a `() => void` prop as `() => void handler()` (in a `useCallback` when the child is memoised). A function that has to return a promise without awaiting returns one (`Promise.resolve`, or `new Promise` when it can throw and callers expect a rejection).
 
 **Contributor / agent expectations when fixing violations:**
 
@@ -839,7 +831,7 @@ Re-run `pnpm run build:native:changed` after changing `assembly/`, `rust-audio/`
 | Unit tests | `CI=true pnpm run test:unit` |
 | Integration tests | `CI=true pnpm run test:integration` (after `build:wasm` + `build:emcc`) |
 | Lint | `pnpm run lint` |
-| Lint (strict / future CI gate) | `pnpm run lint:strict` |
+| Lint (strict, required in CI) | `pnpm run lint:strict` |
 | Production build | `pnpm run build` |
 
 Only the **Vite dev server on port 5173** is required for interactive development. The FastAPI cloud API (`app.py`, port 7860) and remote storage are optional.

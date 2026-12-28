@@ -2,7 +2,8 @@ import { expect } from 'vitest';
 import { engineTelemetry } from '@/utils/engineTelemetry';
 import { engineDegradationStore } from '@/stores/engineDegradationStore';
 
-type BackendKind = 'wasm' | 'js-fallback' | 'webgpu' | 'rust-wasm' | string;
+/** 'wasm', 'js-fallback', 'webgpu', 'rust-wasm', or whatever else a subsystem reports. */
+type BackendKind = string;
 
 /**
  * Assert the telemetry resolution for a subsystem matches the expected backend.

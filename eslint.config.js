@@ -17,7 +17,7 @@ const gradualTypeRules = {
   '@typescript-eslint/no-redundant-type-constituents': 'off',
 }
 
-/** Full safety set for `lint:strict` / future CI gating. */
+/** Full safety set for `lint:strict`, which CI requires. */
 const strictTypeRules = Object.fromEntries(
   Object.keys(gradualTypeRules).map((rule) => [rule, 'error']),
 )

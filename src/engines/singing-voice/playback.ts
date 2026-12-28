@@ -172,15 +172,19 @@ export const PlaybackMixin = {
    * @param endSample Optional end sample index for slicing
    * @returns Promise that resolves when processing is complete
    */
-  async process(
+  process(
     this: SingingVoiceHost,
     audio: Float32Array,
     startSample?: number,
     endSample?: number,
     reverse: boolean = false,
   ): Promise<void> {
-    this.loadBuffer(audio);
-    this.play(startSample, endSample, 1.0, reverse);
+    // Rejects, rather than throws, when the worklet is not there.
+    return new Promise((resolve) => {
+      this.loadBuffer(audio);
+      this.play(startSample, endSample, 1.0, reverse);
+      resolve();
+    });
   },
 
   /**

@@ -522,7 +522,7 @@ export const ExportModal = React.memo(function ExportModal({
                             </button>
                             <button
                                 type="button"
-                                onClick={handleExport}
+                                onClick={() => void handleExport()}
                                 className="px-4 py-2 text-xs font-bold rounded-lg bg-gradient-to-r from-cyan-900/60 to-cyan-800/60 text-cyan-300 border border-cyan-700/50 hover:from-cyan-800/80 hover:to-cyan-700/80"
                             >
                                 Download ZIP

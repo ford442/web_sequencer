@@ -116,22 +116,23 @@ describe('loadHyphonWasmExportMap', () => {
     glue?: string | null;
     glueOk?: boolean;
   }): void {
-    vi.mocked(global.fetch).mockImplementation(async (input: RequestInfo | URL) => {
+    const respond = (input: RequestInfo | URL): Response => {
       const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (href.includes('hyphon_wasm_export_map.json')) {
         if (opts.jsonOk === false) {
           return { ok: false, status: 404 } as Response;
         }
-        return { ok: true, json: async () => opts.json ?? {} } as Response;
+        return { ok: true, json: () => Promise.resolve(opts.json ?? {}) } as Response;
       }
       if (href.includes('hyphon_native.js')) {
         if (opts.glueOk === false) {
           return { ok: false, status: 404 } as Response;
         }
-        return { ok: true, text: async () => opts.glue ?? '' } as Response;
+        return { ok: true, text: () => Promise.resolve(opts.glue ?? '') } as Response;
       }
       return { ok: false, status: 404 } as Response;
-    });
+    };
+    vi.mocked(global.fetch).mockImplementation((input: RequestInfo | URL) => Promise.resolve(respond(input)));
   }
 
   beforeEach(() => {

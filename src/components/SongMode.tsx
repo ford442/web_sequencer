@@ -490,7 +490,7 @@ export const SongMode = memo(forwardRef<SongModeHandle, SongModeProps & { is3D?:
                         <span aria-hidden="true">{isSongModeActive ? 'LOOP SONG' : 'LOOP PATT'}</span>
                     </button>
                     <button type="button"
-                        onClick={async () => {
+                        onClick={() => void (async () => {
                             if (isExporting) return;
                             setIsExporting(true);
                             try {
@@ -498,7 +498,7 @@ export const SongMode = memo(forwardRef<SongModeHandle, SongModeProps & { is3D?:
                             } finally {
                                 setIsExporting(false);
                             }
-                        }}
+                        })()}
                         disabled={isExporting}
                         aria-label="Export as XM file"
                         title={isExporting ? "Exporting XM file..." : "Export as XM file"}

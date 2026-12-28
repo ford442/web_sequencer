@@ -88,7 +88,7 @@ describe('SingingVoice Slice Triggering', () => {
     /** The `setValueAtTime` spy of the mock worklet's AudioParam `name`. */
     const param = (name: string) => mockWorkletNode.parameters.get(name)!.setValueAtTime;
 
-    beforeEach(async () => {
+    beforeEach(() => {
         audioContext = new MockAudioContext() as unknown as AudioContext;
         voice = new SingingVoice(audioContext, { enablePhonemeStretching: true });
 

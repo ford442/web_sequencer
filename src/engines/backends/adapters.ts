@@ -509,21 +509,21 @@ export class WavPcmBackend extends BaseBackend {
         return this.capabilities.shapes.some((s) => !!this.buffers[s]);
     }
 
-    async init(_ctx?: AudioContext): Promise<InitResult> {
-        return this.isSupported ? this.ok('pcm-tables-loaded') : this.fail('no WAV tables decoded');
+    init(_ctx?: AudioContext): Promise<InitResult> {
+        return Promise.resolve(this.isSupported ? this.ok('pcm-tables-loaded') : this.fail('no WAV tables decoded'));
     }
 
     supportsShape(shape: WaveShape): boolean {
         return this.capabilities.shapes.includes(shape) && !!this.buffers[shape];
     }
 
-    async generate(req: GenerateRequest): Promise<Float32Array | null> {
-        if (!this.isReady || !this.supportsShape(req.shape)) return null;
+    generate(req: GenerateRequest): Promise<Float32Array | null> {
+        if (!this.isReady || !this.supportsShape(req.shape)) return Promise.resolve(null);
         const buf = this.buffers[req.shape];
-        if (!buf) return null;
+        if (!buf) return Promise.resolve(null);
         // PCM tables are fixed-rate assets; hand back the raw channel data and
         // let the caller resample via playbackRate (as Voice already does).
-        return buf.getChannelData(0).slice();
+        return Promise.resolve(buf.getChannelData(0).slice());
     }
 
     renderLoop(_ctx: BaseAudioContext, req: GenerateRequest): LoopRender | null {
@@ -644,8 +644,8 @@ export class JsOscillatorBackend extends BaseBackend {
         return true;
     }
 
-    async init(_ctx?: AudioContext): Promise<InitResult> {
-        return this.ok('always-available');
+    init(_ctx?: AudioContext): Promise<InitResult> {
+        return Promise.resolve(this.ok('always-available'));
     }
 
     /** Native Web Audio type for the shape — used when driving an OscillatorNode. */
@@ -653,7 +653,7 @@ export class JsOscillatorBackend extends BaseBackend {
         return shapeToOscillatorType(shape);
     }
 
-    async generate(req: GenerateRequest): Promise<Float32Array | null> {
+    generate(req: GenerateRequest): Promise<Float32Array | null> {
         const n = Math.max(1, Math.ceil(req.sampleRate * req.duration));
         const out = new Float32Array(n);
         const inc = req.frequency / req.sampleRate;
@@ -663,7 +663,7 @@ export class JsOscillatorBackend extends BaseBackend {
             phase += inc;
             if (phase >= 1) phase -= 1;
         }
-        return out;
+        return Promise.resolve(out);
     }
 }
 

@@ -20,7 +20,7 @@ vi.mock('../patternRenderer', () => ({
 }));
 
 vi.mock('../audioExport', () => ({
-    audioBufferToWav: vi.fn(() => Promise.resolve({ arrayBuffer: async () => new ArrayBuffer(0) })),
+    audioBufferToWav: vi.fn(() => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) })),
 }));
 
 vi.mock('../zipStore', () => ({

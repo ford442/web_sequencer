@@ -51,18 +51,18 @@ class StubBackend implements OscillatorBackend {
 
     capabilities: BackendCapabilities;
 
-    async init(): Promise<InitResult> {
-        return { ok: this.isReady, backendId: this.id };
+    init(): Promise<InitResult> {
+        return Promise.resolve({ ok: this.isReady, backendId: this.id });
     }
 
     supportsShape(shape: WaveShape): boolean {
         return this.capabilities.shapes.includes(shape);
     }
 
-    async generate(_req: GenerateRequest): Promise<Float32Array | null> {
+    generate(_req: GenerateRequest): Promise<Float32Array | null> {
         this.generateCalls++;
-        if (this.throwOnGenerate) throw new Error('boom');
-        return this.generateResult;
+        if (this.throwOnGenerate) return Promise.reject(new Error('boom'));
+        return Promise.resolve(this.generateResult);
     }
 
     renderLoopCalls = 0;

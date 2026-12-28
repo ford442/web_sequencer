@@ -50,10 +50,10 @@ function makeContext(overrides: Record<string, unknown> = {}) {
 }
 
 function stubFetch(body: Uint8Array | null, status = 200) {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
         ok: status === 200 && body !== null,
         status,
-        arrayBuffer: async () => (body ?? new Uint8Array()).buffer.slice(0),
+        arrayBuffer: () => Promise.resolve((body ?? new Uint8Array()).buffer.slice(0)),
     })));
 }
 
@@ -157,7 +157,7 @@ describe('WamFilter.init', () => {
     });
 
     it('fails with the worklet reason when addModule rejects', async () => {
-        const ctx = makeContext({ audioWorklet: { addModule: vi.fn(async () => { throw new Error('404 worklet'); }) } });
+        const ctx = makeContext({ audioWorklet: { addModule: vi.fn(() => Promise.reject(new Error('404 worklet'))) } });
         const result = await new WamFilter('broken.js', 'f.wasm').init(ctx);
         expect(result.ok).toBe(false);
         expect(result.reason).toMatch(/AudioWorklet\.addModule failed: 404 worklet/);

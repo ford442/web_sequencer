@@ -39,7 +39,7 @@ Only these markdown files may live at the repository root. `pnpm run check:root`
 | [docs/BUILD_HEALTH.md](docs/BUILD_HEALTH.md) | Which checks a merge needs, how E2E runs, and the dated CI/build health log |
 | [docs/deployment/RELEASE_BUILD.md](docs/deployment/RELEASE_BUILD.md) | Fresh-checkout release build, native artifacts without emsdk, justified build warnings, staging deploy + header check |
 | [docs/deployment/VISUAL_REGRESSION.md](docs/deployment/VISUAL_REGRESSION.md) | Viewport x state visual-regression matrix, baselines, State of the App report |
-| [docs/weekly_plan.md](docs/weekly_plan.md) | Weekly planning log (last run 2026-11-09); open work is on the GitHub issue board |
+| [docs/weekly_plan.md](docs/weekly_plan.md) | **History, not current:** the weekly planning log, last run 2026-11-09. Open work is on the GitHub issue board |
 | [docs/features-implementation.md](docs/features-implementation.md) | Feature implementation tracking notes |
 | [docs/automation.md](docs/automation.md) | Automation scheduler + RBS import architecture |
 | [docs/ai-song-format.md](docs/ai-song-format.md) | AI song JSON schema (`AISongData` v1.0 / v1.1 song mode): required fields, patterns + song rows, ignored fields, examples |

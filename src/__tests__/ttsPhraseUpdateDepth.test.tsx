@@ -48,11 +48,11 @@ vi.mock('../hooks/usePyodideEngine', () => ({
 
 /**
  * How long the mounted app may take to show the deck. Mounting the whole app in
- * StrictMode on happy-dom is 6-10 s of CPU with this file alone on four cores
- * (development JSX, DOM nodes, GC) and more than 30 s beside the rest of the
- * unit tier, which is what failed on CI (#1811). The app was never stuck: it
- * renders in slices and gets there. The assertions below are what this test
- * checks; this only says how long to wait for the page.
+ * StrictMode on happy-dom is a few seconds of CPU with this file alone on four
+ * cores (development JSX, DOM nodes, GC) and several times that beside the rest
+ * of the unit tier. A mount that never arrives is not slowness: the transport
+ * sync store's 250 ms poll used to restart the lazy chunks' render for ever
+ * (stores/__tests__/transportSyncStore.test.tsx).
  */
 const MOUNT_WAIT_MS = 120_000;
 

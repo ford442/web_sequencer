@@ -50,7 +50,7 @@ const SamplerPanelComponent: React.FC<SamplerPanelProps> = React.memo(({
       className="flex flex-col h-full bg-[#1a1d24] text-white overflow-hidden select-none relative"
       onDragOver={fileLoading.handleDragOver}
       onDragLeave={fileLoading.handleDragLeave}
-      onDrop={(e) => fileLoading.handleDrop(e, state.setStatus)}
+      onDrop={(e) => void fileLoading.handleDrop(e, state.setStatus)}
     >
       <SamplerDragOverlay isDragging={fileLoading.isDragging} activeBankIdx={activeBankIdx} />
 
@@ -87,14 +87,14 @@ const SamplerPanelComponent: React.FC<SamplerPanelProps> = React.memo(({
 
         <SamplerToolbar
           fileInputRef={fileInputRef}
-          handleFileChange={(e) => fileLoading.handleFileChange(e, state.setStatus)}
+          handleFileChange={(e) => void fileLoading.handleFileChange(e, state.setStatus)}
           isRecording={isRecording}
-          toggleRecording={() => toggleRecording(state.setStatus)}
+          toggleRecording={() => void toggleRecording(state.setStatus)}
           currentTtsText={state.currentTtsText}
           setCurrentTtsText={state.setCurrentTtsText}
           ttsReady={state.ttsReady}
           isGenerating={state.isGenerating}
-          handleTTS={state.handleTTS}
+          handleTTS={() => void state.handleTTS()}
           vocalBankCount={onGenerateVocals ? ttsPhrases.filter(hasVocalPhrase).length : 0}
           handleGenerateVocals={onGenerateVocals ? handleGenerateVocals : undefined}
           onOpenEditor={onOpenEditor}
@@ -102,7 +102,7 @@ const SamplerPanelComponent: React.FC<SamplerPanelProps> = React.memo(({
           chordType={state.chordType}
           setChordType={state.setChordType}
           isProcessingHarmonize={state.isProcessingHarmonize}
-          handleHarmonizeClick={state.handleHarmonizeClick}
+          handleHarmonizeClick={() => void state.handleHarmonizeClick()}
           onHarmonize={!!onHarmonize}
           harmonyMix={state.harmonyMix}
           setHarmonyMix={state.setHarmonyMix}

@@ -172,7 +172,7 @@ describe('RbsImporter song mode', () => {
     expect(arrangement.activeTrackSlots?.partA).toBe(0);
   });
 
-  it('does not populate songArrangement for legacy single-pattern files', async () => {
+  it('does not populate songArrangement for legacy single-pattern files', () => {
     // Create a non-IFF file (legacy path)
     const parser = new RbsParser();
     const mockData = parser.generateMockData('legacy.rbs');

@@ -81,7 +81,7 @@ describe('VoiceEditor', () => {
         await screen.findByText(/Applied: mirrorX/i);
     });
 
-    it('shows loading state and calls apply on "APPLY TO ENGINE" click', async () => {
+    it('shows loading state and calls apply on "APPLY TO ENGINE" click', () => {
         render(<VoiceEditor {...defaultProps} />);
 
         const applyBtn = screen.getByText('APPLY TO ENGINE');
@@ -91,7 +91,7 @@ describe('VoiceEditor', () => {
         expect(screen.getByRole('status')).toHaveTextContent(/Style Applied to Engine!/i);
     });
 
-    it('calls onClose after applying', async () => {
+    it('calls onClose after applying', () => {
         vi.useFakeTimers();
         render(<VoiceEditor {...defaultProps} />);
 

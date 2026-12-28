@@ -438,11 +438,12 @@ export function useHardwarePanels(deps: {
                     audioEngine?.setAlignment?.(activeSamplerBank, newAlignment);
                     setActiveAlignment(newAlignment);
                 }}
-                onHarmonize={async (_bank, chordType, mix) => {
+                onHarmonize={(_bank, chordType, mix) => {
                     const preset = HARMONIZE_PRESETS.layers();
                     preset.customIntervals = layersIntervalsForChord(chordType);
                     if (typeof mix === 'number') preset.busGain = mix;
                     handleHarmonizerConfigChange(preset, true);
+                    return Promise.resolve();
                 }}
             />
         </div>

@@ -120,18 +120,19 @@ describe('Open303Oscillator.init export map wiring', () => {
     });
 
     const suffix = threading === 'st' ? '.st' : '';
-    const fetchMock = vi.fn(async (url: string) => {
+    const respond = (url: string) => {
       if (url.endsWith(`hyphon_native${suffix}.wasm`)) {
-        return { ok: true, arrayBuffer: async () => new ArrayBuffer(64) };
+        return { ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(64)) };
       }
       if (url.endsWith(`hyphon_wasm_export_map${suffix}.json`)) {
-        return { ok: true, json: async () => exportMap };
+        return { ok: true, json: () => Promise.resolve(exportMap) };
       }
       if (url.endsWith(`hyphon_native${suffix}.js`)) {
-        return { ok: true, text: async () => glue };
+        return { ok: true, text: () => Promise.resolve(glue) };
       }
       return { ok: false, status: 404 };
-    });
+    };
+    const fetchMock = vi.fn((url: string) => Promise.resolve(respond(url)));
     vi.stubGlobal('fetch', fetchMock);
 
     const mockModule = {} as WebAssembly.Module;

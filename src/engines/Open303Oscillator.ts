@@ -488,7 +488,7 @@ export class Open303Oscillator {
      * worklet falls back to plain engine-family switching, so stock voices
      * always work.
      */
-    setModel303(model: TB303ModelId | string): void {
+    setModel303(model: string): void {
         const requested = typeof model === 'string' ? model.trim() : model;
         // Persist the catalog id when known; AudioWorklet only receives realtime-safe voices.
         const persisted = normalizeTB303Model(requested);

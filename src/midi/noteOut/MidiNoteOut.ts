@@ -7,8 +7,10 @@
  *    taken back, so every forced note-off is stamped after it.
  *  - A note-off stays in this class's table until just before it is due, so a
  *    slide, a tie, a mute or a stop can still move it.
- *  - Every note-on has an entry in the table until its note-off is on its way.
- *    A port that vanishes keeps its owed note-offs until it comes back.
+ *  - A note-off handed to the browser with a later timestamp is not delivered
+ *    yet: unplugging the port drops it. Every note is remembered until its
+ *    note-off is due, and a port that vanishes before then is owed it until it
+ *    comes back.
  *
  * Slide (TB-303): the slid note's note-on goes out before the previous
  * note-off, so the two overlap. A slide to the same pitch is a tie: no new
@@ -98,10 +100,16 @@ const parseChannelKey = (key: string) => {
 export class MidiNoteOut {
   private readonly deps: MidiNoteOutDeps;
   private readonly notes = new Set<Sounding>();
+  /** Notes ended early (mute, stop, pattern or route change) whose note-off is queued but not yet due. */
+  private readonly released = new Set<Sounding>();
   /** Port channels that got a note since the last stop. */
   private readonly used = new Set<string>();
-  /** Note-offs owed to ports that are gone, by port key: `channel * 128 + pitch`. */
-  private readonly orphans = new Map<string, Set<number>>();
+  /**
+   * Note-offs owed to ports that are gone, by port key: `channel * 128 + pitch`,
+   * one for each note-on. The same pitch can be in it twice (a panic, then the
+   * pitch again, before the first note-off was delivered).
+   */
+  private readonly orphans = new Map<string, number[]>();
   private readonly ccs = new Map<string, CcState>();
   private readonly sources = new Map<TrackKey, string>();
   private readonly routeSignatures = new Map<TrackKey, string>();
@@ -288,7 +296,8 @@ export class MidiNoteOut {
 
   /** The tab is closing: nothing sent with a later timestamp may arrive. */
   unload(): void {
-    const owed = [...this.notes];
+    this.dropDelivered(performance.now());
+    const owed = [...this.notes, ...this.released];
     this.stopAll();
     for (const note of owed) this.deps.send(note.portId, [0x80 | note.channel, note.pitch, 0x40]);
   }
@@ -319,6 +328,12 @@ export class MidiNoteOut {
       this.orphan(note);
       this.notes.delete(note);
     }
+    this.dropDelivered(performance.now());
+    for (const note of this.released) {
+      if (ports.has(note.portKey)) continue;
+      this.orphan(note);
+      this.released.delete(note);
+    }
     // A device that comes back has forgotten its controller values.
     for (const [key, state] of this.ccs) if (!ports.has(state.portKey)) this.ccs.delete(key);
     this.flushOrphans();
@@ -328,6 +343,7 @@ export class MidiNoteOut {
   pump(): void {
     const now = performance.now();
     const horizon = this.horizon();
+    this.dropDelivered(now);
     for (const note of this.notes) {
       if (!note.offSent && note.offAt - now <= horizon) {
         if (!this.sendOff(note, note.offAt)) {
@@ -373,12 +389,20 @@ export class MidiNoteOut {
         note.naturalOffAt = note.offAt;
         continue;
       }
-      this.sendOff(note, at);
       this.notes.delete(note);
+      if (this.sendOff(note, at)) {
+        note.offAt = at;
+        this.released.add(note);
+      }
       const key = channelKey(note.portKey, note.channel);
       channels.set(key, Math.max(at, channels.get(key) ?? 0));
     }
     return channels;
+  }
+
+  /** Forget the released notes whose note-off has reached the port. */
+  private dropDelivered(now: number): void {
+    for (const note of this.released) if (note.offAt <= now) this.released.delete(note);
   }
 
   private sendOff(note: Sounding, at: number): boolean {
@@ -403,8 +427,8 @@ export class MidiNoteOut {
 
   private orphan(note: Sounding): void {
     let owed = this.orphans.get(note.portKey);
-    if (!owed) this.orphans.set(note.portKey, (owed = new Set()));
-    owed.add(note.channel * 128 + note.pitch);
+    if (!owed) this.orphans.set(note.portKey, (owed = []));
+    owed.push(note.channel * 128 + note.pitch);
   }
 
   private flushOrphans(): void {

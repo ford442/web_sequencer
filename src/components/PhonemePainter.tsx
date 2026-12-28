@@ -250,7 +250,7 @@ export const PhonemePainter: React.FC<PhonemePainterProps> = React.memo(({
   }, []);
 
   // Auto-align using PhonemeAligner
-  const handleAutoAlign = useCallback(async () => {
+  const handleAutoAlign = useCallback(() => {
     if (!audioBuffer || !alignment) return;
 
     setIsAutoAligning(true);

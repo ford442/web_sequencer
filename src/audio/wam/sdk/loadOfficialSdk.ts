@@ -8,8 +8,8 @@ export interface OfficialWamSdkLoad {
   packageName: typeof OFFICIAL_WAM_SDK_PACKAGE;
   version: typeof OFFICIAL_WAM_SDK_VERSION;
   license: typeof OFFICIAL_WAM_SDK_LICENSE;
-  /** Present only when the SDK could actually be evaluated in this context. */
-  module: unknown | null;
+  /** The SDK module when it could be evaluated in this context, else null. */
+  module: unknown;
   unavailableReason?: string;
 }
 
@@ -18,7 +18,7 @@ const REQUIRED_SDK_EXPORTS = ['WebAudioModule', 'WamNode', 'addFunctionModule'] 
 
 let cached: OfficialWamSdkLoad | null = null;
 
-function result(module: unknown | null, unavailableReason?: string): OfficialWamSdkLoad {
+function result(module: unknown, unavailableReason?: string): OfficialWamSdkLoad {
   return {
     packageName: OFFICIAL_WAM_SDK_PACKAGE,
     version: OFFICIAL_WAM_SDK_VERSION,

@@ -69,10 +69,9 @@ jobs:
         run: pnpm run lint:ratchet
 
   lint-strict:
-    name: Lint (strict ratchet, informational)
+    name: Lint (strict)
     needs: source-integrity
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,11 +87,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Full gradualTypeRules set project-wide (see AGENTS.md's rollout tracker).
-      # Non-blocking: utils/engines/hooks/stores/components have only the first
-      # two rules (no-floating-promises + no-unsafe-assignment) on, so the other
-      # seven are expected to fail until that ratchet finishes — this job exists
-      # so the ratchet's progress is visible in CI without gating merges.
+      # The gradualTypeRules set project-wide (see AGENTS.md, "ESLint"). All four
+      # are at 0 and stay there; `pnpm lint` has them on only in the directories
+      # eslint.config.js lists.
       - name: Lint (ESLint, full strict rule set)
         run: pnpm run lint:strict
 

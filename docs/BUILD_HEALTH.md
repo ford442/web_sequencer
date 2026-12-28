@@ -1,7 +1,18 @@
 # BUILD_HEALTH.md — web_sequencer pipeline hygiene pass
 
-> **Current state (2026-12-28, #1816).** This file is a dated log; the sections below
+> **Current state (2026-12-28, #1827).** This file is a dated log; the sections below
 > "What a merge needs" describe the tree on their own dates. Today:
+> - **`ci.yml`:** no job is informational any more. `Lint (strict)` blocks, with its four
+>   rules at 0. The unit tier's two intermittent failures (a stuck MIDI note, the app
+>   mount) were product bugs and are fixed.
+> - **`Playwright E2E` is red on `main`.** The last completed run (`de3f5c5`, run
+>   52357831485) has 11 failed: `stage.spec.ts` HDR display and
+>   `timeline-recording.spec.ts` 1 ms grid (Chromium), `collab-webrtc.spec.ts:215`,
+>   `collab-undo.spec.ts:45` (WebKit), `param-locks.spec.ts` mouse (Firefox) and six
+>   `visual-showcase.spec.ts` shots (Firefox). Later runs had not finished.
+> - **Owed from closed issues:** STAGE HDR has not been seen on a real HDR display and
+>   its MSAA cost is not measured on a real GPU (#1814, merged as #1826). #1811 asked
+>   for three green pushes in a row of both workflows; E2E has not had one (#1823).
 > - **Emscripten pin: 6.0.13**, recorded in `emscripten/toolchain.json` and nowhere
 >   else. Every em++ script refuses any other `emcc` (`emscripten/toolchain_env.sh`),
 >   and every CI workflow reads the same field.
@@ -19,6 +30,7 @@
 |---|---|---|
 | `Source Integrity (fail-fast)` | `ci.yml` | `tsc -b` |
 | `Lint` | `ci.yml` | `pnpm lint` and the lint ratchet |
+| `Lint (strict)` | `ci.yml` | the four gradual type-safety rules on the whole tree |
 | `Unit tests (Vitest)` | `ci.yml` | the unit tier, no WASM build |
 | `Integration + native tests` | `ci.yml` | native build, export map, bundle budgets, integration tier, offline 303 |
 | `Budget ratchet (dist-budget.json raises need their own PR)` | `ci.yml` | pull requests only |
@@ -26,9 +38,8 @@
 
 Require all of them on `main` (repository settings, Branches). Require every `ci.yml`
 job, not only the later ones: a job skipped because an earlier one failed counts as
-passed. Not required: `Lint (strict ratchet, informational)`, the perf tier and the
-single `E2E (…)` jobs (`E2E summary` covers them, and their names change with the
-shard matrix).
+passed. Not required: the perf tier and the single `E2E (…)` jobs (`E2E summary`
+covers them, and their names change with the shard matrix).
 
 ### How E2E runs
 
@@ -359,3 +370,14 @@ Still red, not changed here:
 - "Lint (strict ratchet, informational)" fails by design (`continue-on-error`) until the gradual rules are on everywhere.
 
 Baselines are refreshed from the `visual-report` artifact the E2E workflow now uploads on every run, after review; a developer's machine has other fonts (5–40 % of pixels differ).
+
+## 2026-12-28 unit tier and strict lint (#1827)
+
+| Symptom | Cause | Wrong side | Fix |
+|---|---|---|---|
+| `MidiNoteOut.property.test.ts`, seed -731967199: play, mute, unplug leaves a note on | a note-off handed to the browser with a later timestamp was forgotten at once; unplugging drops what is queued | product | remembered until due; one owed note-off per note-on; fixed seeds beside the random run |
+| `ttsPhraseUpdateDepth.test.tsx`: project runtime not attached after 120 s | `transportSyncStore` notified every 250 ms with nothing changed. Each update restarts a lazy chunk's render, which never expires, so a render over 250 ms never finished. In Chromium at 6× CPU throttling the chassis did not mount in 60 s | product | notify on change only; `useAppState` reads the sync mode alone |
+| strict lint red on every push | 90 violations of four rules | product and tests | fixed; the job now blocks |
+
+The 2026-12-27 entry above says of the mount test that "nothing was stuck". It was.
+

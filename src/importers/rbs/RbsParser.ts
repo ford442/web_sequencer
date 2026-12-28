@@ -52,10 +52,18 @@ export class RbsParser {
    * Parse raw bytes (test / programmatic entry point).
    * Never throws — all failures are returned as `{ success: false, error }`.
    */
-  async parseBytes(
+  parseBytes(
     bytes: Uint8Array,
     options: { filename?: string; requireExtension?: boolean } = {},
   ): Promise<RbsParserResult> {
+    // A throwing `onProgress` rejects.
+    return new Promise((resolve) => resolve(this.parseNow(bytes, options)));
+  }
+
+  private parseNow(
+    bytes: Uint8Array,
+    options: { filename?: string; requireExtension?: boolean },
+  ): RbsParserResult {
     const filename = options.filename ?? 'input.rbs';
     const requireExtension = options.requireExtension ?? true;
 

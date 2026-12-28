@@ -129,7 +129,7 @@ export const ChassisVoiceDeck = memo(({
                 />
                 <div className="flex items-center gap-2">
                     <LoadingButton
-                        onClick={handleGenerate}
+                        onClick={() => void handleGenerate()}
                         disabled={!ttsReady}
                         isLoading={isGenerating}
                         loadingText="GEN"
