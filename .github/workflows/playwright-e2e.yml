@@ -1,20 +1,34 @@
 name: Playwright E2E
 
+# One job builds, a matrix of jobs tests that build, and `E2E summary` merges their reports.
+# `E2E summary` is the check to require on main (docs/BUILD_HEALTH.md#what-a-merge-needs).
+
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
 
+# A newer push to a pull request cancels the run it replaces. Each push to main gets a group
+# of its own, so nothing on main is cancelled or waits behind another run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  e2e:
+  build:
+    name: Build
     # Pinned: ubuntu-latest is now ubuntu-26.04, where Playwright 1.57 cannot install its
     # browsers ("Playwright does not support chromium on ubuntu26.04-x64"). Move back once
     # @playwright/test supports 26.04.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,7 +39,6 @@ jobs:
         with:
           node-version: 22
           cache: 'pnpm'
-
 
       - name: Read Emscripten pin
         # The one pin (BUILD_NOTES#toolchain-pin); build scripts refuse any other emcc.
@@ -68,8 +81,63 @@ jobs:
           key: native-${{ runner.os }}-emcc${{ steps.emsdk-pin.outputs.version }}-${{ hashFiles('assembly/**', 'emscripten/**', 'rubberband/src/**', 'third_party/open303/**', 'third_party/eurorack/plaits/**', 'third_party/stmlib/**', 'tools/plaits_*.mjs', 'rust-audio/**', 'dwgs-audio/**', 'package.json') }}
       - name: Build
         run: pnpm run build:release:changed
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps
+
+      # What a fresh checkout lacks: the bundle that `vite preview` serves, and the generated
+      # modules that some specs bundle from source (tests/mixer-parity.spec.ts).
+      - name: Upload the build for the test jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-build
+          path: |
+            dist/
+            src/wasm/
+            public/hyphon_native*
+            public/hyphon_wasm_export_map*.json
+            public/*.wasm
+            openrb338/pkg/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  test:
+    name: E2E (${{ matrix.name }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # `select` is what one job runs of its browser's project. The shards of a browser must
+        # add up to the whole project: `E2E summary` fails if any listed test did not report.
+        include:
+          # The STAGE specs draw on a software GPU and take as long as the rest of Chromium.
+          # Playwright runs them last (they set their own launch options), so --shard would put
+          # them all in one shard. They get a job each, and the shards leave them out.
+          - { name: chromium-stage,        project: chromium, select: 'tests/stage.spec.ts' }
+          - { name: chromium-stage-export, project: chromium, select: 'tests/stage-export.spec.ts' }
+          - { name: chromium-1, project: chromium, select: '--grep-invert=stage(-export)?\.spec\.ts --shard=1/2' }
+          - { name: chromium-2, project: chromium, select: '--grep-invert=stage(-export)?\.spec\.ts --shard=2/2' }
+          - { name: firefox-1,  project: firefox,  select: '--shard=1/2' }
+          - { name: firefox-2,  project: firefox,  select: '--shard=2/2' }
+          - { name: webkit-1,   project: webkit,   select: '--shard=1/3' }
+          - { name: webkit-2,   project: webkit,   select: '--shard=2/3' }
+          - { name: webkit-3,   project: webkit,   select: '--shard=3/3' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Download the build
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps ${{ matrix.project }}
       # Headless Firefox needs an audio sink: without one AudioContext.resume()
       # never settles and the transport clock never ticks (#1372). The null sink
       # that tests/global-setup.ts starts comes from this package.
@@ -79,30 +147,106 @@ jobs:
       # Do not background preview in a separate step — GHA kills that process group
       # when the step ends, then Playwright falls back to Vite *dev*, which cannot
       # load public/hyphon_native.js.
-      # One worker: two AudioContexts + pthread WASM abort Chromium/WebKit.
+      # One worker per job: two AudioContexts + pthread WASM abort Chromium/WebKit, and the
+      # audio tests need the machine to themselves. --fully-parallel only lets --shard cut
+      # between tests rather than between files; with one worker nothing runs side by side,
+      # and serial groups stay together.
       - name: Run Playwright tests
-        run: pnpm exec playwright test --workers=1 --reporter=github
+        env:
+          SELECT: ${{ matrix.select }}
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: ${{ matrix.name }}.zip
+        run: |
+          set -f # $SELECT holds a regular expression, not a file pattern
+          pnpm exec playwright test --project=${{ matrix.project }} $SELECT --workers=1 --fully-parallel --reporter=list,blob
 
-      # What every state looked like on this commit, on the runner that compares
-      # pixels (tests/visual-showcase.spec.ts writes it on every run). The visual
-      # baselines in tests/__screenshots__/ are taken from here after review, not
-      # rendered on a developer's machine, where the fonts differ (#1811).
+      # Results, traces (retain-on-failure) and attachments of this job, for the merged report.
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-${{ matrix.name }}
+          path: blob-report/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
       - name: Upload rendered states
-        if: always()
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report-${{ matrix.name }}
+          path: visual-report/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 3
+
+  summary:
+    name: E2E summary
+    needs: [ build, test ]
+    # Never skipped: GitHub counts a skipped job as passing a required check, so this one
+    # also runs, and fails, when the build or a shard failed or was cancelled.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download the shard reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      - name: Merge the reports
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-results.json
+          PLAYWRIGHT_HTML_OPEN: never
+        run: pnpm exec playwright merge-reports --reporter=github,html,json ./all-blob-reports
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+      # What every state looked like on this commit, on the runner that compares pixels
+      # (tests/visual-showcase.spec.ts writes it on every run). The visual baselines in
+      # tests/__screenshots__/ are taken from here after review, not rendered on a
+      # developer's machine, where the fonts differ (#1811).
+      - name: Download rendered states
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: visual-report-*
+          path: visual-report-shards
+      - name: Join rendered states
+        if: ${{ !cancelled() }}
+        run: node scripts/merge-visual-reports.mjs visual-report-shards visual-report
+      - name: Upload rendered states
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: visual-report
           path: visual-report/
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 14
 
-      # Traces are retain-on-failure (playwright.config.ts). Without this,
-      # a red run leaves only the truncated GitHub-reporter log to debug from.
-      - name: Upload Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: test-results/
-          if-no-files-found: ignore
-          retention-days: 7
+      - name: Every job passed and every test reported
+        if: always()
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+        run: node scripts/check-e2e-results.mjs e2e-results.json

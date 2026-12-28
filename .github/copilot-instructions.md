@@ -100,15 +100,4 @@ License & contact
 
 ## Playwright CI (configured)
 
-A GitHub Actions workflow has been added: `.github/workflows/playwright-e2e.yml`. It runs the full Playwright E2E suite on push to `main` and on pull requests to `main`. Steps performed by the workflow:
-
-- checkout
-- npm ci
-- npm run build
-- install Playwright browsers (npx playwright install)
-- serve `dist/` on port 5173 using `npx http-server`
-- run `npx playwright test`
-
-Warning: This workflow runs the full E2E suite and is resource-heavy; consider switching to a smoke subset for frequent PRs.
-
-(End of copilot-instructions.md)
+`.github/workflows/playwright-e2e.yml` runs the full Playwright suite on push and pull requests to `main`: one job builds the release bundle, a matrix of jobs tests it in three browsers, and `E2E summary` merges the reports. See `docs/BUILD_HEALTH.md#what-a-merge-needs`.
