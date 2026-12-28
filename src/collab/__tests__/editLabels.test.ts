@@ -54,6 +54,21 @@ describe('clip labels', () => {
         expect(label(before, { arrangement: arrangement(clip('c1', { offsetFrames: 1200 })) })).toBe('slip clip');
     });
 
+    it('names what is done with takes, and the loop braces (#1812)', () => {
+        const take = (id: string, offsetFrames = 0) => ({ id, name: id, mediaId: 'm', atStep: 0, offsetFrames });
+        const stack = (takes: unknown[], comp: unknown[], patch = {}) => ({ arrangement: arrangement(clip('c1', { takes, comp, ...patch })) });
+        const before = stack([take('a'), take('b')], [{ fromStep: 0, take: 'a' }]);
+        expect(label(before, stack([take('a'), take('b')], [{ fromStep: 0, take: 'b' }]))).toBe('comp takes');
+        expect(label(before, stack([take('b')], [{ fromStep: 0, take: 'b' }], { mediaId: 'n' }))).toBe('delete take');
+        expect(label(before, stack([take('a', 9), take('b', 9)], [{ fromStep: 0, take: 'a' }], { offsetFrames: 9 }))).toBe('slip clip');
+        const ranged = (range?: unknown) => ({ arrangement: { ...arrangement(clip('c1')), ...(range ? { range } : {}) } });
+        const loop = ranged({ startStep: 0, endStep: 16, mode: 'loop' });
+        expect(label(ranged(), loop)).toBe('loop range on');
+        expect(label(loop, ranged({ startStep: 0, endStep: 32, mode: 'loop' }))).toBe('move the loop range');
+        expect(label(loop, ranged({ startStep: 0, endStep: 16, mode: 'punch' }))).toBe('punch range on');
+        expect(label(loop, ranged({ startStep: 0, endStep: 16, mode: 'off' }))).toBe('loop range off');
+    });
+
     it('calls a head trim a resize and a drag along the lane a move', () => {
         const before = { arrangement: arrangement(clip('c1', { startStep: 4, lengthSteps: 12 })) };
         expect(label(before, { arrangement: arrangement(clip('c1', { startStep: 8, lengthSteps: 8, offsetSteps: 4 })) }))

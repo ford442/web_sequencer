@@ -11,6 +11,8 @@
  *                 `stopAll` on transport stop.
  *   strips        fader, pan, mute and solo (`audioTrackStore`,
  *                 `trackMuteSoloStore`) go to the worklet as strip gains.
+ *   primed        while stopped, the player holds the first page of what PLAY
+ *                 starts with; edits, a new tempo or loop bring it up to date.
  *   pager         a timer keeps every voice's feed a page ahead while any plays.
  *
  * Feeds are SAB rings on a crossOriginIsolated page, posted pages otherwise.
@@ -23,7 +25,7 @@ import { findEngineVoice } from '@/audio/graph/engineVoices';
 import { loadWorkletModule } from '@/audio/runtime/workletRegistry';
 import { mediaStore } from '@/audio/media/MediaStore';
 import { AUDIO_CLIP_PROCESSOR_NAME, SabClipRing, ringBytes, stripGains } from '@/shared/rt/audioClipVoice';
-import { arrangementEnd } from '@/arrangement/model';
+import { songRunStart, type SongWrap } from '@/arrangement/songPosition';
 import { referencedMedia } from '@/arrangement/audioTracks';
 import { arrangementStore } from '@/stores/songRecordStore';
 import { audioTrackStore } from '@/stores/audioTrackStore';
@@ -31,12 +33,16 @@ import { trackMuteSoloStore } from '@/stores/trackMuteSoloStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { engineDegradationStore } from '@/stores/engineDegradationStore';
 import { swingPercentToClock } from '@/utils/musicTheory';
+import { transportGrid } from '@/utils/songMeter';
+import type { StepClock } from './clipTiming';
 import { AudioClipPlayer, hasAudioClips, type MediaFormat } from './AudioClipPlayer';
 
 const VOICES = 24;
 /** Frames per voice feed: ~0.68 s at 48 kHz, refilled every `PUMP_MS`. */
 const CAPACITY = 32768;
 const PUMP_MS = 50;
+/** After the last of a burst of edits (a drag, a tempo sweep). */
+const PRIME_MS = 60;
 
 function sharedMemory(): boolean {
     return typeof SharedArrayBuffer !== 'undefined'
@@ -50,6 +56,7 @@ class AudioClipHost {
     private player: AudioClipPlayer | null = null;
     private loading: Promise<void> | null = null;
     private timer: ReturnType<typeof setInterval> | null = null;
+    private primeTimer: ReturnType<typeof setTimeout> | undefined;
     private offs: (() => void)[] = [];
     private readonly formats = new Map<string, MediaFormat>();
     private readonly lookedUp = new Set<string>();
@@ -65,7 +72,9 @@ class AudioClipHost {
             const arrangement = arrangementStore.getSnapshot();
             this.lookUpMedia(arrangement);
             if (hasAudioClips(arrangement)) void this.ensure();
+            this.primeSoon();
         };
+        this.offs.push(transportMixStore.subscribe(() => this.primeSoon()));
         this.offs.push(arrangementStore.subscribe(onArrangement));
         this.offs.push(audioTrackStore.subscribe(() => this.pushStrips()));
         this.offs.push(trackMuteSoloStore.subscribe(() => this.pushStrips()));
@@ -77,6 +86,7 @@ class AudioClipHost {
         this.offs.splice(0).forEach((off) => off());
         if (this.timer) clearInterval(this.timer);
         this.timer = null;
+        clearTimeout(this.primeTimer);
         try {
             this.node?.disconnect();
             this.node?.port.close();
@@ -95,7 +105,9 @@ class AudioClipHost {
             if (this.lookedUp.has(id)) continue;
             this.lookedUp.add(id);
             void mediaStore.info(id).then((info) => {
-                if (info) this.formats.set(id, { sampleRate: info.sampleRate, frames: info.frames });
+                if (!info) return;
+                this.formats.set(id, { sampleRate: info.sampleRate, frames: info.frames });
+                this.primeSoon();
             });
         }
     }
@@ -158,6 +170,7 @@ class AudioClipHost {
             });
             this.strips.length = 0;
             this.pushStrips();
+            this.primeSoon();
         })().catch((err: unknown) => {
             // loadWorkletModule reports a failed module; anything else is logged here.
             console.warn('[audio clips] player unavailable:', err);
@@ -181,6 +194,21 @@ class AudioClipHost {
         });
     }
 
+    /** Have the audio a PLAY pressed now would start with. */
+    private primeSoon(): void {
+        clearTimeout(this.primeTimer);
+        this.primeTimer = setTimeout(() => {
+            const arrangement = arrangementStore.getSnapshot();
+            const { stepsPerBar } = transportGrid(transportMixStore.meterRef.current);
+            const { absStep } = songRunStart(arrangement, { punchIn: false, countInBars: 0, stepsPerBar });
+            void this.player?.prime(arrangement, absStep, this.clock(transportMixStore.tempoRef.current));
+        }, PRIME_MS);
+    }
+
+    private clock(tempo: number): StepClock {
+        return { tempo, swing: swingPercentToClock(transportMixStore.meterRef.current.swing) };
+    }
+
     private keepPumping(): void {
         if (this.timer) return;
         this.timer = setInterval(() => {
@@ -195,7 +223,7 @@ class AudioClipHost {
     }
 
     /** The linear player reached song step `pos`, sounding at context time `time`. */
-    onSongStep(arrangement: Arrangement, pos: number, time: number, absStep: number, tempo: number): void {
+    onSongStep(arrangement: Arrangement, pos: number, time: number, absStep: number, tempo: number, wrap: SongWrap): void {
         const context = this.context;
         if (!context) return;
         if (!hasAudioClips(arrangement)) {
@@ -211,8 +239,8 @@ class AudioClipHost {
             pos,
             frame: Math.round(time * context.sampleRate),
             absStep,
-            clock: { tempo, swing: swingPercentToClock(transportMixStore.meterRef.current.swing) },
-            loopLength: arrangementEnd(arrangement),
+            clock: this.clock(tempo),
+            wrap,
         });
         if (this.player.busy()) this.keepPumping();
     }

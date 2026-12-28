@@ -1,5 +1,6 @@
 import React, { memo, useRef } from 'react'
 import { useHeaderHeightVar } from '../hooks/useHeaderHeightVar'
+import { useRecordTitle } from '../hooks/useRecordTitle'
 import { CloudStatus } from './CloudStatus'
 import { ScaleSelector } from './ScaleSelector'
 import type { ScaleDefinition } from '../utils/musicTheory'
@@ -82,6 +83,7 @@ export const TransportToolbar = memo(function TransportToolbar({
 }: TransportToolbarProps) {
     const { learnMode, inputAvailable } = useMidiMapStore();
     const { telemetry } = useTransportSyncStore();
+    const recordTitle = useRecordTitle(isRecording);
     const displayTempo =
         tempoLocked && telemetry.measuredBpm != null
             ? Math.round(telemetry.measuredBpm)
@@ -169,7 +171,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                     onClick={() => setIsRecording(!isRecording)}
                     aria-pressed={isRecording} 
                     aria-label="Toggle Recording" 
-                    title={isRecording ? "Stop Recording" : "Toggle Recording"}
+                    title={recordTitle}
                     className={`h-8 w-10 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${isRecording ? 'bg-red-600 text-white animate-pulse shadow-[0_0_15px_rgba(220,38,38,0.6)] border border-red-400' : 'bg-zinc-800 hover:bg-zinc-700 text-red-500 border border-zinc-700 hover:border-red-900/50'}`}
                 >
                     REC

@@ -44,7 +44,7 @@ function scene(clips: AudioClip[], patch: Partial<WaveformSceneInput> = {}, peak
     const media: Record<string, MediaRef> = { [MEDIA]: { name: 'a.wav', sampleRate: RATE, channels: 1, frames: RATE * 3 } };
     return quads(buildWaveformScene({
         width: 400, height: 68, scrollLeft: 0, pxPerStep: 4, rowHeight: 34, insetTop: 3, insetBottom: 4,
-        tracks: ['audio-1', 'audio-2'], clips, media, peaks: () => peaks, clock: CLOCK, selectedId: null, ...patch,
+        rows: ['audio-1', 'audio-2'], clips, media, peaks: () => peaks, clock: CLOCK, selectedId: null, ...patch,
     }));
 }
 

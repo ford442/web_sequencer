@@ -29,6 +29,7 @@ import {
     type ClipPatch,
 } from '../arrangement/model';
 import { addAudioTrack, updateAudioTrack } from '../arrangement/audioTracks';
+import { clipParts } from '../arrangement/takes';
 import { audioTrackStore } from '../stores/audioTrackStore';
 import { useValueStore } from '../stores/valueStore';
 import { useTransportMixStore } from '../stores/transportMixStore';
@@ -38,6 +39,8 @@ import { AudioWaveformCanvas } from './arrangement/AudioWaveformCanvas';
 import {
     CLICK_SLOP_PX, clipDragPatch, clipDragPreview, keyboardSplitStep, splitStepNear, type ClipDragMode,
 } from './arrangement/clipDrag';
+import { RangeBar, RangeModeButtons } from './arrangement/RangeBar';
+import { RecordStatus } from './arrangement/RecordLane';
 import { audioFilesOf, useAudioImport } from './arrangement/useAudioImport';
 import { arrangementPlayhead } from '../arrangement/playhead';
 import { trackLoopLength, transportGrid, type SongMeter } from '../utils/songMeter';
@@ -314,7 +317,8 @@ export const ArrangementView = memo(function ArrangementView({
         }
         return { patternClips: pattern, audioClips: audioByTrack };
     }, [arrangement.clips, drag]);
-    const shownAudioClips = useMemo(() => [...audioClips.values()].flat(), [audioClips]);
+    const waveClips = useMemo(() => [...audioClips.values()].flat().flatMap(clipParts), [audioClips]);
+    const waveRows = useMemo(() => audio.tracks.map((t) => t.id), [audio.tracks]);
 
     const audioHandlers = useMemo<AudioClipHandlers>(() => ({
         onPointerDown: onClipPointerDown,
@@ -327,6 +331,8 @@ export const ArrangementView = memo(function ArrangementView({
         describe: (clip) => `at ${position(clip.startStep, stepsPerBar, stepsPerBeat)}, ${bars(clip.lengthSteps, stepsPerBar)}`,
     }), [onClipKeyDown, onClipPointerDown, onClipPointerMove, onClipPointerUp, stepsPerBar, stepsPerBeat]);
     const laneRows = SONG_MODE_TRACKS.length + audio.tracks.length + (audio.tracks.length < 8 ? 1 : 0);
+
+    const positionOf = useCallback((step: number) => position(step, stepsPerBar, stepsPerBeat), [stepsPerBar, stepsPerBeat]);
 
     const btn = 'px-2.5 py-1 text-[10px] font-bold rounded-md border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500';
     const idle = 'bg-zinc-800 text-gray-400 border-zinc-700 hover:bg-zinc-700 hover:text-gray-200';
@@ -401,6 +407,14 @@ export const ArrangementView = memo(function ArrangementView({
                         {importStatus.text}
                     </span>
                 )}
+                <RangeModeButtons
+                    range={arrangement.range}
+                    fallback={selected ? { startStep: selected.startStep, endStep: clipEnd(selected) } : { startStep: 0, endStep: 4 * stepsPerBar }}
+                    onEdit={onEdit}
+                    buttonClass={btn}
+                    idleClass={idle}
+                />
+                <RecordStatus tracks={audio.tracks} />
                 <div className="flex-1" />
                 <button type="button" onClick={onUndo} disabled={!canUndo} aria-label="Undo your last edit (Ctrl/Cmd+Z)" className={`${btn} ${idle} disabled:opacity-40`}><span aria-hidden="true">UNDO</span></button>
                 <button type="button" onClick={onRedo} disabled={!canRedo} aria-label="Redo your last undone edit (Ctrl/Cmd+Shift+Z)" className={`${btn} ${idle} disabled:opacity-40`}><span aria-hidden="true">REDO</span></button>
@@ -439,6 +453,9 @@ export const ArrangementView = memo(function ArrangementView({
                                 {zoom === 'bar' || b % 4 === 0 ? b + 1 : ''}
                             </div>
                         ))}
+                        <div className="absolute inset-y-0" style={{ left: HEADER_WIDTH, width: laneWidth }}>
+                            <RangeBar range={arrangement.range} pxPerStep={pxPerStep} snap={snap} position={positionOf} onEdit={onEdit} />
+                        </div>
                     </div>
 
                     {/* Lanes */}
@@ -535,8 +552,8 @@ export const ArrangementView = memo(function ArrangementView({
                             headerWidth={HEADER_WIDTH}
                             laneWidth={laneWidth}
                             rowHeight={ROW_HEIGHT}
-                            tracks={audio.tracks}
-                            clips={shownAudioClips}
+                            rows={waveRows}
+                            clips={waveClips}
                             media={audio.media}
                             pxPerStep={pxPerStep}
                             clock={clock}

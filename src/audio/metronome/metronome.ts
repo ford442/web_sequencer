@@ -9,7 +9,7 @@
  * plugs in once there is one.
  */
 import { transportClockController } from '@/midi/clock/TransportClockController';
-import type { ClockStart, StartRequest } from '@/midi/clock/types';
+import type { ClockStart } from '@/midi/clock/types';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { transportGrid } from '@/utils/songMeter';
 import { clicksForStep, countInClicks, countInSeconds, type Click } from './clicks';
@@ -85,12 +85,14 @@ export class Metronome {
         else this.recorders.delete(who);
     }
 
-    startRequest = (): StartRequest => ({ absStep: 0, leadInSec: this.leadInSeconds() });
+    /** Bars counted in before a PLAY pressed now: only a recording has any. */
+    get countInBars(): number {
+        return this.recorders.size > 0 ? metronomeSettings.getSnapshot().countInBars : 0;
+    }
 
-    /** The count-in a PLAY pressed now begins with: only a recording has one. */
-    leadInSeconds(): number {
-        const { countInBars } = metronomeSettings.getSnapshot();
-        if (this.recorders.size === 0 || countInBars === 0) return 0;
+    /** How long that takes at the song's tempo and meter. */
+    leadInSeconds(countInBars = this.countInBars): number {
+        if (countInBars === 0) return 0;
         return countInSeconds(countInBars, transportGrid(transportMixStore.meterRef.current), transportMixStore.tempoRef.current);
     }
 

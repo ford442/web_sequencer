@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { useRecordTitle } from '../hooks/useRecordTitle';
 import { TapTempoButton } from './transport/TapTempoButton';
 
 interface MobileTransportDockProps {
@@ -31,6 +32,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
     onSessionToggle,
     onPanic,
 }: MobileTransportDockProps) {
+    const recordTitle = useRecordTitle(isRecording);
     return (
         <div
             className="mobile-transport-dock fixed left-0 right-0 bottom-[var(--hyphon-bottom-bar-h,2.5rem)] z-50 flex items-center justify-between gap-2 px-3 py-2 bg-[#0b0d10]/95 border-t border-cyan-900/40 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.55)] sm:hidden"
@@ -57,7 +59,7 @@ export const MobileTransportDock = memo(function MobileTransportDock({
                 onClick={onRecordToggle}
                 aria-pressed={isRecording}
                 aria-label="Toggle recording"
-                title="Toggle recording"
+                title={recordTitle}
                 className={`mobile-tap-target w-11 h-11 rounded-lg font-orbitron text-xs font-bold touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10] ${
                     isRecording
                         ? 'bg-red-600 text-white animate-pulse border border-red-400'

@@ -201,6 +201,12 @@ function arrangementSteps(value: unknown): number | null {
         if (!int(0, MAX_NUMBER)(item.startStep) || !int(0, MAX_NUMBER)(item.lengthSteps)) return null;
         end = Math.max(end, (item.startStep as number) + (item.lengthSteps as number));
     }
+    // The loop braces are drawn, and a recording can follow them past the song's end.
+    if (value.range !== undefined) {
+        const { range } = value;
+        if (!plain(range) || !isObject(range) || !int(0, MAX_NUMBER)(range.startStep) || !int(0, MAX_NUMBER)(range.endStep)) return null;
+        end = Math.max(end, range.endStep as number);
+    }
     return end;
 }
 

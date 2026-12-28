@@ -9,16 +9,24 @@
  * leaves a valid WAV up to the last flush, and its `state: 'recording'` meta
  * file tells the next load to offer it (`scan` / `recover`).
  *
+ * `import` copies a finished take into the media store (#1812), here rather than
+ * on the page for the same reason: nothing on the main thread holds the audio.
+ *
  * Loaded via `?worker&url` from src/audio/recording/takeRecorder.ts.
  */
 import { TakeFileWriter, recoverTakeFile } from '@/audio/recording/takeFileWriter';
+import { scanTake, writeTakeMedia } from '@/audio/recording/takeImport';
 import { framesInFile } from '@/audio/recording/wavTakeFile';
+import { MEDIA_ROOT, mediaPath, peaksPath } from '@/audio/media/MediaStore';
+import { MEDIA_HEADER_PROBE_BYTES, parseMediaHeader } from '@/audio/media/mediaFile';
+import { encodePeakFile } from '@/audio/media/peaks';
 import {
     TAKES_DIR,
     TAKE_ID_PATTERN,
     parseTakeMeta,
     takeMetaName,
     takeWavName,
+    type ImportedTake,
     type TakeMeta,
     type TakeWorkerReply,
     type TakeWorkerRequest,
@@ -243,7 +251,10 @@ async function abort(id: string): Promise<void> {
     await remove(await takesDir(), id);
 }
 
-/** Takes a dead tab left mid-recording. A take another tab is still writing is locked and skipped. */
+/**
+ * Takes a dead tab left mid-recording, and finished ones that never got onto
+ * the timeline. A take another tab is still writing is locked and skipped.
+ */
 async function scan(): Promise<TakeMeta[]> {
     let dir: FileSystemDirectoryHandle;
     try {
@@ -257,12 +268,17 @@ async function scan(): Promise<TakeMeta[]> {
         const id = name.slice(0, -'.json'.length);
         if (!TAKE_ID_PATTERN.test(id) || active.has(id)) continue;
         const meta = await readMeta(dir, id);
-        if (!meta || meta.state !== 'recording') continue;
+        if (!meta || !(meta.state === 'recording' || (meta.state === 'complete' && meta.purpose === 'take'))) continue;
         let file: FileSystemSyncAccessHandle;
         try {
             file = await openSync(dir, takeWavName(id), false);
         } catch {
             continue; // locked by a live recorder, or the audio is gone
+        }
+        if (meta.purpose === 'calibration') {
+            file.close();
+            await remove(dir, id); // test clicks: nothing to recover
+            continue;
         }
         try {
             const format = { sampleRate: meta.sampleRate, channels: meta.channels };
@@ -294,6 +310,40 @@ async function recover(id: string): Promise<TakeMeta> {
     return recovered;
 }
 
+/** The take as media: written once however often the same audio is imported. The take stays until it is discarded. */
+async function importTake(id: string): Promise<ImportedTake> {
+    if (!TAKE_ID_PATTERN.test(id)) throw new Error(`bad take id ${id}`);
+    if (active.has(id)) throw new Error(`take ${id} is still recording`);
+    const take = await openSync(await takesDir(), takeWavName(id), false);
+    try {
+        const scanned = scanTake(take);
+        const { mediaId, header } = scanned;
+        const peaks = encodePeakFile(scanned.peaks);
+        const root = await (navigator.storage as StorageManager & { getDirectory(): Promise<FileSystemDirectoryHandle> }).getDirectory();
+        const dir = await root.getDirectoryHandle(MEDIA_ROOT, { create: true });
+        const nameOf = (path: string) => path.slice(MEDIA_ROOT.length + 1);
+        const media = await openSync(dir, nameOf(mediaPath(mediaId)), true);
+        try {
+            const head = new Uint8Array(MEDIA_HEADER_PROBE_BYTES);
+            // A header there means a whole file (it is written last), and the name says which audio.
+            if (!parseMediaHeader(head.subarray(0, media.read(head, { at: 0 })))) writeTakeMedia(take, scanned, media);
+        } finally {
+            media.close();
+        }
+        const file = await openSync(dir, nameOf(peaksPath(mediaId)), true);
+        try {
+            file.truncate(0);
+            file.write(peaks, { at: 0 });
+            file.flush();
+        } finally {
+            file.close();
+        }
+        return { mediaId, sampleRate: header.sampleRate, channels: header.channels, frames: header.frames, peaks };
+    } finally {
+        take.close();
+    }
+}
+
 async function handle(msg: TakeWorkerRequest): Promise<Omit<Extract<TakeWorkerReply, { ok: true }>, 't' | 'rid' | 'ok'>> {
     switch (msg.t) {
         case 'begin': return { meta: await begin(msg.meta, msg.ring, msg.port) };
@@ -301,6 +351,7 @@ async function handle(msg: TakeWorkerRequest): Promise<Omit<Extract<TakeWorkerRe
         case 'abort': await abort(msg.id); return {};
         case 'scan': return { takes: await scan() };
         case 'recover': return { meta: await recover(msg.id) };
+        case 'import': return { media: await importTake(msg.id) };
         case 'discard':
             if (!TAKE_ID_PATTERN.test(msg.id)) throw new Error(`bad take id ${msg.id}`);
             if (active.has(msg.id)) throw new Error(`take ${msg.id} is still recording`);

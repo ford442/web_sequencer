@@ -1,6 +1,6 @@
 /**
  * The audio lanes' waveforms (#1629 P2): one canvas behind the clip blocks,
- * as wide as the lanes in view and as tall as all audio lanes, drawn with the
+ * as wide as the lanes in view and as tall as all audio lanes (take lanes too), drawn with the
  * piano roll's quad renderers (WebGPU, Canvas2D fallback).
  *
  * The canvases sit in a `position: sticky` box, so they stay over the visible part of
@@ -11,11 +11,12 @@
  * `WaveformPainter` (`waveformPainter.ts`) holds what is drawn outside React.
  */
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import type { AudioClip, AudioTrack, MediaRef } from '@/types/song';
+import type { MediaRef } from '@/types/song';
 import type { StepClock } from '@/audio/audioTracks/clipTiming';
 import { peakCache } from '@/audio/media/peakCache';
 import { useQuadCanvas } from '../piano-roll/render/useQuadCanvas';
 import { WaveformPainter } from './waveformPainter';
+import type { WaveClip } from './waveformScene';
 
 export interface AudioWaveformCanvasProps {
     /** The timeline's scroll container. */
@@ -26,8 +27,9 @@ export interface AudioWaveformCanvasProps {
     headerWidth: number;
     laneWidth: number;
     rowHeight: number;
-    tracks: readonly AudioTrack[];
-    clips: readonly AudioClip[];
+    /** What each row shows, top to bottom: a track's id, or a take lane's key. */
+    rows: readonly string[];
+    clips: readonly WaveClip[];
     media: Readonly<Record<string, MediaRef>>;
     pxPerStep: number;
     clock: StepClock;
@@ -39,7 +41,7 @@ const INSET_TOP = 3;
 const INSET_BOTTOM = 4;
 
 export const AudioWaveformCanvas = memo(function AudioWaveformCanvas({
-    scrollRef, top, headerWidth, laneWidth, rowHeight, tracks, clips, media, pxPerStep, clock, selectedId,
+    scrollRef, top, headerWidth, laneWidth, rowHeight, rows, clips, media, pxPerStep, clock, selectedId,
 }: AudioWaveformCanvasProps) {
     const gpuRef = useRef<HTMLCanvasElement>(null);
     const cpuRef = useRef<HTMLCanvasElement>(null);
@@ -50,7 +52,7 @@ export const AudioWaveformCanvas = memo(function AudioWaveformCanvas({
         transparent: true,
     });
     const [viewport, setViewport] = useState(0);
-    const height = tracks.length * rowHeight;
+    const height = rows.length * rowHeight;
     const width = Math.max(0, Math.min(laneWidth, viewport - headerWidth));
 
     useLayoutEffect(() => {
@@ -79,13 +81,13 @@ export const AudioWaveformCanvas = memo(function AudioWaveformCanvas({
             rowHeight,
             insetTop: INSET_TOP,
             insetBottom: INSET_BOTTOM,
-            tracks: tracks.map((t) => t.id),
+            rows,
             clips,
             media,
             clock,
             selectedId,
         });
-    }, [clips, clock, media, painter, pxPerStep, rowHeight, selectedId, tracks]);
+    }, [clips, clock, media, painter, pxPerStep, rowHeight, rows, selectedId]);
 
     useEffect(() => {
         peakCache.request(new Set(clips.filter((c) => media[c.mediaId]).map((c) => c.mediaId)));

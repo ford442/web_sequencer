@@ -53,6 +53,12 @@ export interface ClockStart {
 export interface StartRequest {
   absStep: number;
   leadInSec: number;
+  /**
+   * Begin late enough that the first step is posted its whole lookahead before it
+   * sounds. Otherwise a run from step 0 begins in the next block, and what is
+   * scheduled on it is already late.
+   */
+  onTime?: boolean;
 }
 
 /**

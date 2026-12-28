@@ -82,6 +82,34 @@ export interface AudioClip extends ClipBase {
   warp: AudioClipWarp;
   /** Tempo the source was played at (a `stretch` / `repitch` clip needs it). */
   sourceBpm?: number;
+  /**
+   * The takes stacked in the clip (v8, #1812), oldest first. With takes, `comp`
+   * says which one plays where, and `mediaId` / `offsetFrames` repeat the first
+   * take's for a reader that knows one source per clip.
+   */
+  takes?: AudioTake[];
+  /** The comp: sorted, first entry at 0. An entry plays until the next one. */
+  comp?: CompEntry[];
+}
+
+/** One recording stacked in an audio clip (v8, #1812). */
+export interface AudioTake {
+  id: string;
+  name: string;
+  mediaId: string;
+  /** Where the take is anchored, in steps from the clip's anchor. */
+  atStep: number;
+  /**
+   * Source frame that sounds at `atStep`: the recording latency is in here, never
+   * cut from the file. Negative: the file begins after `atStep`.
+   */
+  offsetFrames: number;
+}
+
+/** From `fromStep` (steps from the clip's anchor) on, the comp plays `take`. */
+export interface CompEntry {
+  fromStep: number;
+  take: string;
 }
 
 /** A clip on the arrangement timeline, discriminated on `kind`. */
@@ -155,6 +183,18 @@ export interface Arrangement {
   clips: ArrangementClip[];
   /** Loop point of the song in 16th steps (at least the last clip's end). */
   lengthSteps: number;
+  /** The braces on the ruler (v8, #1812). Absent = none drawn. */
+  range?: ArrangementRange;
+}
+
+/** `loop`: playback repeats the range. `punch`: an audio recording begins and ends with it. */
+export type ArrangementRangeMode = 'off' | 'loop' | 'punch';
+
+/** Steps `[startStep, endStep)` of the song between the braces. Exports ignore it. */
+export interface ArrangementRange {
+  startStep: number;
+  endStep: number;
+  mode: ArrangementRangeMode;
 }
 
 export interface SavedSongData {
@@ -167,6 +207,8 @@ export interface SavedSongData {
    *     is a valid v6 song with no audio tracks (the migration is the identity).
    * 7 = `mixer` (channel strips, mute and solo, #1796); a v6 song gets neutral
    *     strips, which add nothing to the signal path.
+   * 8 = takes and comps in audio clips, and the arrangement's `range` (#1812);
+   *     a v7 song has neither (the migration is the identity).
    */
   version?: number;
   pattern: Pattern;

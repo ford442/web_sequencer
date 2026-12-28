@@ -20,6 +20,8 @@ import { createEmptyMeasure } from '@/utils/songModeEditing';
 import { MAX_TRACK_PATTERN_SLOT_INDEX } from '@/utils/trackStorageUtils';
 import type { UnifiedAutomationLane } from '@/types/automation';
 import { normalizeClipLanes, shiftClipLanes } from './clipLanes';
+import { normalizeRange } from './range';
+import { normalizeTakes, slipTakes } from './takeFields';
 
 /** Measures a new song's Song Mode grid starts with. */
 export const DEFAULT_ARRANGEMENT_MEASURES = 16;
@@ -186,6 +188,7 @@ export function placeClip(arrangement: Arrangement, clip: ArrangementClip): Arra
     const clips = cutTrackRange(others, clip.track, clip.startStep, clipEnd(clip), nextId);
     clips.push(clip);
     return {
+        ...arrangement,
         clips: sortClips(clips),
         lengthSteps: Math.max(arrangement.lengthSteps, clipEnd(clip)),
     };
@@ -219,12 +222,16 @@ export function updateClip(
 ): Arrangement {
     const clip = arrangement.clips.find((c) => c.id === id);
     if (!clip) return arrangement;
-    const next = { ...clip, ...patch } as ArrangementClip;
+    let next = { ...clip, ...patch } as ArrangementClip;
     // A clip stays on a track of its own kind.
     if (isAudioClip(clip) !== isAudioTrackKey(next.track)) return arrangement;
     next.startStep = Math.max(0, Math.round(next.startStep));
     next.lengthSteps = Math.max(1, Math.round(next.lengthSteps));
-    if (isAudioClip(next)) tidyAudioEdit(next);
+    if (isAudioClip(next)) {
+        // A slip moves every take under the clip.
+        if (isAudioClip(clip) && next.offsetFrames !== clip.offsetFrames) next = slipTakes(next, next.offsetFrames - clip.offsetFrames);
+        tidyAudioEdit(next);
+    }
     // A head trim moves `offsetSteps` and the lane origin together (#1494),
     // unless the patch brings its own lanes.
     const headShift = (next.offsetSteps ?? 0) - (clip.offsetSteps ?? 0);
@@ -373,7 +380,7 @@ export function liftStructureEdit(
         ? Math.max(1, next.length) * spm
         : arrangement.lengthSteps;
     if (!changed && lengthSteps === arrangement.lengthSteps) return arrangement;
-    return { clips: sortClips(clips), lengthSteps };
+    return { ...arrangement, clips: sortClips(clips), lengthSteps };
 }
 
 // ---------------------------------------------------------------------------
@@ -422,6 +429,7 @@ function normalizeAudioClip(c: Record<string, unknown>, startStep: number, lengt
     const sourceBpm = typeof c.sourceBpm === 'number' && Number.isFinite(c.sourceBpm) && c.sourceBpm > 0
         ? c.sourceBpm
         : null;
+    const stack = normalizeTakes(c.takes, c.comp);
     return {
         kind: 'audio',
         id: typeof c.id === 'string' && c.id ? c.id : '',
@@ -436,6 +444,7 @@ function normalizeAudioClip(c: Record<string, unknown>, startStep: number, lengt
         ...(fadeOut ? { fadeOutFrames: fadeOut } : {}),
         warp,
         ...(sourceBpm !== null ? { sourceBpm } : {}),
+        ...(stack ? { ...stack, mediaId: stack.takes[0].mediaId, offsetFrames: stack.takes[0].offsetFrames } : {}),
     };
 }
 
@@ -447,7 +456,7 @@ function normalizeAudioClip(c: Record<string, unknown>, startStep: number, lengt
  */
 export function normalizeArrangement(raw: unknown): Arrangement | null {
     if (!raw || typeof raw !== 'object') return null;
-    const obj = raw as { clips?: unknown; lengthSteps?: unknown };
+    const obj = raw as { clips?: unknown; lengthSteps?: unknown; range?: unknown };
     if (!Array.isArray(obj.clips)) return null;
     const valid: ArrangementClip[] = [];
     for (const item of obj.clips as unknown[]) {
@@ -472,5 +481,6 @@ export function normalizeArrangement(raw: unknown): Arrangement | null {
     valid.sort((a, b) => a.startStep - b.startStep);
     let arrangement = createArrangement(nonNegInt(obj.lengthSteps) ?? 1);
     for (const clip of valid) arrangement = placeClip(arrangement, clip);
-    return arrangement;
+    const range = normalizeRange(obj.range);
+    return range ? { ...arrangement, range } : arrangement;
 }

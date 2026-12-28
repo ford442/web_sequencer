@@ -80,6 +80,7 @@ describe('fitsSongField', () => {
         ['ttsPhrases', 'ttsPhrases.0', 5],
         ['arrangement', 'arrangement.lengthSteps', 1e7],
         ['arrangement', 'arrangement.clips', 'none'],
+        ['arrangement', 'arrangement.range', { startStep: 0, endStep: 1e9, mode: 'loop' }],
         ['arrangement', 'arrangement.clips', [{ startStep: 1e7, lengthSteps: 1 }]],
         ['mixer', 'mixer', 'loud'],
         ['mixer', 'mixer.kick', 7],

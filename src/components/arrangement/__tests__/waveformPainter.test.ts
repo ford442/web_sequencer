@@ -18,7 +18,7 @@ function setup() {
     const renderer: RollRenderer = { kind: 'canvas2d', draw: (f) => frames.push(f), dispose: vi.fn() };
     painter.setRenderer(renderer);
     painter.setInput({
-        pxPerStep: 4, rowHeight: 34, insetTop: 3, insetBottom: 4, tracks: ['audio-1'],
+        pxPerStep: 4, rowHeight: 34, insetTop: 3, insetBottom: 4, rows: ['audio-1'],
         clips: [{ kind: 'audio', id: 'clip-1', track: 'audio-1', mediaId: MEDIA, startStep: 0, lengthSteps: 16, offsetFrames: 0, gainDb: 0, warp: 'off' }],
         media: { [MEDIA]: { name: 'a.wav', sampleRate: 48000, channels: 1, frames: 48000 } },
         clock: { tempo: 120, swing: 0 },

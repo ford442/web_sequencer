@@ -43,7 +43,8 @@ interface HeaderJson {
 
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
-function headerBytes(sampleRate: number, channels: number, frames: number): Uint8Array {
+/** Everything before the audio: the magic, the header's length and the header. */
+export function mediaPreamble(sampleRate: number, channels: number, frames: number): Uint8Array {
     const json: HeaderJson = {
         format: 'hyphon-media',
         version: MEDIA_FORMAT_VERSION,
@@ -54,8 +55,10 @@ function headerBytes(sampleRate: number, channels: number, frames: number): Uint
     };
     const text = new TextEncoder().encode(JSON.stringify(json));
     const padded = Math.ceil((PREAMBLE_BYTES + text.length) / DATA_ALIGN) * DATA_ALIGN - PREAMBLE_BYTES;
-    const out = new Uint8Array(padded).fill(0x20);
-    out.set(text);
+    const out = new Uint8Array(PREAMBLE_BYTES + padded).fill(0x20);
+    out.set(new TextEncoder().encode(MEDIA_MAGIC), 0);
+    new DataView(out.buffer).setUint32(4, padded, true);
+    out.set(text, PREAMBLE_BYTES);
     return out;
 }
 
@@ -67,13 +70,10 @@ export function encodeMediaFile(planar: readonly Float32Array[], sampleRate: num
     const frames = planar[0].length;
     if (planar.some((ch) => ch.length !== frames)) throw new Error('Media channels differ in length');
     if (!Number.isInteger(sampleRate) || sampleRate < 1) throw new Error(`Bad sample rate ${sampleRate}`);
-    const header = headerBytes(sampleRate, channels, frames);
-    const dataOffset = PREAMBLE_BYTES + header.length;
-    const out = new Uint8Array(dataOffset + channels * frames * 4);
-    out.set(new TextEncoder().encode(MEDIA_MAGIC), 0);
-    new DataView(out.buffer).setUint32(4, header.length, true);
-    out.set(header, PREAMBLE_BYTES);
-    const data = new Float32Array(out.buffer, dataOffset, channels * frames);
+    const preamble = mediaPreamble(sampleRate, channels, frames);
+    const out = new Uint8Array(preamble.length + channels * frames * 4);
+    out.set(preamble);
+    const data = new Float32Array(out.buffer, preamble.length, channels * frames);
     for (let c = 0; c < channels; c++) data.set(planar[c], c * frames);
     return out;
 }

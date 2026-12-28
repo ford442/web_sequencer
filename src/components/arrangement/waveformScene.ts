@@ -12,7 +12,8 @@
  * full scale is drawn hot. A fade shades the part of the clip above its ramp
  * and draws the ramp. Quads are clipped to their clip and to the canvas.
  */
-import type { AudioClip, AudioTrackKey, MediaRef } from '@/types/song';
+import type { MediaRef } from '@/types/song';
+import type { PlayedClip } from '@/arrangement/takes';
 import { peakRange, type PeakPyramid } from '@/audio/media/peaks';
 import { clipSourceFrameAt, songStepSeconds, type StepClock } from '@/audio/audioTracks/clipTiming';
 import { QuadWriter, type Rgba, type RollScene } from '../piano-roll/render/rollScene';
@@ -38,6 +39,12 @@ export const DEFAULT_WAVEFORM_THEME: WaveformTheme = {
     fadeLine: [1, 1, 1, 0.85],
 };
 
+/** A clip, or a part of a comp, as the lanes draw it. */
+export interface WaveClip extends PlayedClip {
+    /** The row it is drawn in, when that is not its track's (a take lane). */
+    row?: string;
+}
+
 export interface WaveformSceneInput {
     /** Canvas size, CSS pixels. */
     width: number;
@@ -49,9 +56,9 @@ export interface WaveformSceneInput {
     /** Gap between a row's top and its clips' tops, and between their bottoms and the next row. */
     insetTop: number;
     insetBottom: number;
-    /** Audio tracks in lane order: a clip is drawn in its track's row. */
-    tracks: readonly AudioTrackKey[];
-    clips: readonly AudioClip[];
+    /** The rows from top to bottom: audio tracks by id, and the take lanes under them. */
+    rows: readonly string[];
+    clips: readonly WaveClip[];
     media: Readonly<Record<string, MediaRef>>;
     peaks: (mediaId: string) => PeakPyramid | null;
     clock: StepClock;
@@ -71,12 +78,12 @@ export function buildWaveformScene(input: WaveformSceneInput): RollScene {
     const { width, height, scrollLeft, pxPerStep, rowHeight, clock } = input;
     const out = new QuadWriter(1024);
     if (width <= 0 || height <= 0 || pxPerStep <= 0) return out.finish();
-    const rows = new Map(input.tracks.map((t, i) => [t, i]));
+    const rows = new Map(input.rows.map((key, i) => [key, i]));
     const range = new Float32Array(2);
     const clipHeight = rowHeight - input.insetTop - input.insetBottom;
 
     for (const clip of input.clips) {
-        const row = rows.get(clip.track);
+        const row = rows.get(clip.row ?? clip.track);
         const ref = input.media[clip.mediaId];
         // A clip of missing media is hatched by its block; nothing to draw.
         if (row === undefined || !ref || clipHeight <= 2) continue;
@@ -97,11 +104,13 @@ export function buildWaveformScene(input: WaveformSceneInput): RollScene {
         out.push(region, region.x, Math.floor(mid), region.w, 1, theme.centre);
 
         const peaks = input.peaks(clip.mediaId);
-        const color = clip.id === input.selectedId ? theme.waveSelected : theme.wave;
+        const { part } = clip;
+        const color = (part?.clipId ?? clip.id) === input.selectedId ? theme.waveSelected : theme.wave;
         const gain = clipGainLinear(clip.gainDb);
         const rate = ref.sampleRate;
-        const startSec = songStepSeconds(clip.startStep, clock);
-        const endSec = songStepSeconds(end, clock);
+        // A part's fades are its clip's.
+        const startSec = songStepSeconds(part?.clipStart ?? clip.startStep, clock);
+        const endSec = songStepSeconds(part?.clipEnd ?? end, clock);
         const fadeIn = (clip.fadeInFrames ?? 0) / rate;
         const fadeOut = (clip.fadeOutFrames ?? 0) / rate;
         let lineY = -1;

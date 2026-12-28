@@ -84,11 +84,12 @@ describe('Metronome', () => {
 
     it('asks for a count-in only before a recording, also with the click off', () => {
         updateMetronome({ mode: 'off', countInBars: 2 });
-        expect(metronome.startRequest()).toEqual({ absStep: 0, leadInSec: 0 });
+        expect(metronome.leadInSeconds()).toBe(0);
         metronome.setRecording('audio', true);
-        expect(metronome.startRequest()).toEqual({ absStep: 0, leadInSec: 4 });
+        expect(metronome.leadInSeconds()).toBe(4);
+        expect(metronome.leadInSeconds(1)).toBe(2);
         updateMetronome({ countInBars: 0 });
-        expect(metronome.startRequest().leadInSec).toBe(0);
+        expect(metronome.leadInSeconds()).toBe(0);
     });
 
     it('counts the bars before a planned start, and stops counting on STOP', () => {
@@ -114,6 +115,18 @@ describe('the start request', () => {
         controller.setContext(fake.context);
         controller.start();
         expect(planned(controller, fake.context)).toBeNull();
+        controller.dispose();
+    });
+
+    it('leaves the first step its lookahead when what plays cannot start late', () => {
+        const controller = new TransportClockController();
+        controller.setContext(fake.context);
+        controller.setStartRequester(() => ({ absStep: 0, leadInSec: 0, onTime: true }));
+        controller.start();
+        const start = planned(controller, fake.context)!;
+        expect(start.absStep).toBe(0);
+        expect(start.audioTime).toBeGreaterThan(1.04);
+        expect(start.audioTime).toBeLessThan(1.2);
         controller.dispose();
     });
 

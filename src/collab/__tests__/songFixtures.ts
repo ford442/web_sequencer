@@ -188,8 +188,14 @@ export function kitchenSinkSong(base: SavedSongData): SavedSongData {
                     fadeInFrames: 480,
                     warp: 'off',
                     sourceBpm: 96,
+                    takes: [
+                        { id: 'take-1', name: 'Take 1', mediaId: 'ab'.repeat(32), atStep: 0, offsetFrames: 1234 },
+                        { id: 'take-2', name: 'Take 2', mediaId: 'cd'.repeat(32), atStep: 4, offsetFrames: -96 },
+                    ],
+                    comp: [{ fromStep: 0, take: 'take-1' }, { fromStep: 12, take: 'take-2' }],
                 },
             ],
+            range: { startStep: 16, endStep: 48, mode: 'loop' },
         },
         audioTracks: [
             { id: 'audio-1', name: 'Vox', gainDb: 0, pan: 0 },

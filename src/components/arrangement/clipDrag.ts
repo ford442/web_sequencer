@@ -18,6 +18,7 @@
 import type { ArrangementClip, AudioClip, MediaRef } from '@/types/song';
 import { AUDIO_CLIP_GAIN_DB_RANGE, clipEnd, isAudioClip, type ClipPatch } from '@/arrangement/model';
 import { clipAnchorStep, songStepAtSeconds, songStepSeconds, type StepClock } from '@/audio/audioTracks/clipTiming';
+import { slipTakes } from '@/arrangement/takeFields';
 import { clamp } from '@/utils/math';
 
 export type ClipDragMode = 'move' | 'start' | 'end' | 'fadeIn' | 'fadeOut' | 'gain' | 'alt';
@@ -72,7 +73,9 @@ function slip(clip: AudioClip, steps: number, grid: DragGrid): AudioClip {
     if (!media || steps === 0) return clip;
     const anchor = clipAnchorStep(clip);
     const seconds = songStepSeconds(anchor + steps, grid.clock) - songStepSeconds(anchor, grid.clock);
-    return { ...clip, offsetFrames: clamp(Math.round(clip.offsetFrames - seconds * media.sampleRate), 0, media.frames) };
+    // A take can begin after its anchor (a negative offset); a slip goes no further that way.
+    const offsetFrames = clamp(Math.round(clip.offsetFrames - seconds * media.sampleRate), Math.min(0, clip.offsetFrames), media.frames);
+    return clip.takes ? slipTakes(clip, offsetFrames - clip.offsetFrames) : { ...clip, offsetFrames };
 }
 
 /** What the clip looks like with the pointer at (`x`, `y`). */

@@ -29,6 +29,7 @@ import {
     TAKE_ID_PATTERN,
     newTakeId,
     takeWavName,
+    type ImportedTake,
     type TakeMeta,
     type TakePurpose,
     type TakeWorkerReply,
@@ -267,6 +268,13 @@ export async function recoverTake(id: string): Promise<TakeMeta> {
     const { meta } = await worker().request({ t: 'recover', id });
     if (!meta) throw new Error(`take ${id}: the writer returned no metadata`);
     return meta;
+}
+
+/** Copy a finished take into the media store, in the worker. The take's own file stays until `discardTake`. */
+export async function importTake(id: string): Promise<ImportedTake> {
+    const { media } = await worker().request({ t: 'import', id });
+    if (!media) throw new Error(`take ${id}: the writer returned no media`);
+    return media;
 }
 
 export async function discardTake(id: string): Promise<void> {

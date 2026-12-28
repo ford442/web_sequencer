@@ -16,6 +16,9 @@ import type {
 
 const AT_ONCE: StartRequest = { absStep: 0, leadInSec: 0 };
 
+/** Whether a start is more than "step 0 in the next block". */
+const needsPlan = ({ absStep, leadInSec, onTime }: StartRequest) => absStep > 0 || leadInSec > 0 || onTime === true;
+
 export class TransportClockController {
   private context: AudioContext | null = null;
   private adapter: TransportClock | null = null;
@@ -31,7 +34,7 @@ export class TransportClockController {
   private stepListeners = new Set<StepCallback>();
   private adapterUnsub: (() => void) | null = null;
   private onExternalStop: (() => void) | null = null;
-  private stopListeners = new Set<() => void>();
+  private stopListeners = new Set<(wasPlaying: boolean) => void>();
   private startPlanner: StartPlanner | null = null;
   private startRequester: (() => StartRequest) | null = null;
   private request = AT_ONCE;
@@ -42,8 +45,11 @@ export class TransportClockController {
     this.onExternalStop = cb;
   }
 
-  /** Told of every stop, ours or an external clock's. */
-  onStop(cb: () => void): () => void {
+  /**
+   * Told of every stop, ours or an external clock's. `wasPlaying` is false for one
+   * that found nothing running: the app sends one of those ahead of every start.
+   */
+  onStop(cb: (wasPlaying: boolean) => void): () => void {
     this.stopListeners.add(cb);
     return () => this.stopListeners.delete(cb);
   }
@@ -150,6 +156,7 @@ export class TransportClockController {
   }
 
   stop(): void {
+    const wasPlaying = this.playing;
     this.playing = false;
     this.run++;
     this.slaveArmed = false;
@@ -157,7 +164,7 @@ export class TransportClockController {
     if (this.mode !== 'slave') {
       this.disposeAdapter();
     }
-    this.emitStop();
+    this.emitStop(wasPlaying);
   }
 
   resync(): void {
@@ -233,7 +240,7 @@ export class TransportClockController {
           this.swing,
           this.steps,
           this.outputDeviceId,
-          this.startPlanner || this.request.absStep > 0 || this.request.leadInSec > 0 ? this.planStart : null,
+          this.startPlanner || needsPlan(this.request) ? this.planStart : null,
         );
         break;
       case 'slave': {
@@ -245,10 +252,11 @@ export class TransportClockController {
           this.inputDeviceId,
         );
         slave.setOnStopExternal(() => {
+          const wasPlaying = this.playing;
           this.playing = false;
           this.run++;
           this.slaveArmed = false;
-          this.emitStop();
+          this.emitStop(wasPlaying);
           this.onExternalStop?.();
         });
         this.adapter = slave;
@@ -263,8 +271,8 @@ export class TransportClockController {
     }
   }
 
-  private emitStop(): void {
-    for (const cb of this.stopListeners) cb();
+  private emitStop(wasPlaying: boolean): void {
+    for (const cb of this.stopListeners) cb(wasPlaying);
   }
 
   private readonly planStart = (context: AudioContext): ClockStart | null => {
@@ -277,8 +285,9 @@ export class TransportClockController {
     return start;
   };
 
-  private startAsRequested(context: AudioContext, { absStep, leadInSec }: StartRequest): ClockStart | null {
-    if (absStep === 0 && leadInSec === 0) return null;
+  private startAsRequested(context: AudioContext, request: StartRequest): ClockStart | null {
+    if (!needsPlan(request)) return null;
+    const { absStep, leadInSec } = request;
     return { audioTime: earliestStartTime(context) + leadInSec, absStep, leadInSec };
   }
 
