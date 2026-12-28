@@ -18,6 +18,7 @@ import { convertHyphonLanes } from '@/stores/automationStore';
 import { normalizeSongNoteFx } from '@/sequencer/noteFx/params';
 import { normalizeArrangement, projectArrangement, songStructureToArrangement } from '@/arrangement/model';
 import { normalizeTempoMap } from '@/arrangement/tempoMap';
+import { SAVED_SONG_DATA_VERSION_WITH_TEMPO_MAP } from '@/constants/song';
 import { audioTrackStateOf } from '@/arrangement/audioTracks';
 import { normalizeMixer } from '@/audio/mixer/model';
 import { migrateSavedSongSession } from '@/session/migrate';
@@ -222,11 +223,12 @@ export function smfImportToSavedSong(
     const arrangement = song.songArrangement;
     const songStructure = arrangement ? arrangement.songStructure : defaultStructure();
     return {
-        version: SAVED_SONG_DATA_VERSION,
+        version: song.tempoMap ? SAVED_SONG_DATA_VERSION_WITH_TEMPO_MAP : SAVED_SONG_DATA_VERSION,
         pattern: song.pattern,
         tempo: song.tempo,
         stepCount: song.stepCount,
         timeSignature: song.timeSignature,
+        ...(song.tempoMap ? { tempoMap: song.tempoMap } : {}),
         ambianceUrl: '',
         backgroundImage: '',
         params,

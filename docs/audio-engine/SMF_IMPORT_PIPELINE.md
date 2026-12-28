@@ -57,12 +57,24 @@ song gets `stepCount = patternSteps` and `timeSignature = [num, den]`, so
 the pattern grid lines up with the source file's bar lines.
 
 `ImportReport.timeSignatureMismatch` is set (with a warning) only when the
-meter can't be represented:
+file's first meter can't be represented: the denominator isn't 2/4/8/16
+(e.g. 5/32), patterns fall back to 32 steps and the song is treated as 4/4, so
+bars will drift.
 
-- the denominator isn't 2/4/8/16 (e.g. 5/32) — patterns fall back to 32
-  steps and the song is treated as 4/4, so bars will drift; or
-- the file changes time signature mid-song — Hyphon has one meter per song,
-  so only the first is kept (time-signature *changes* are out of scope).
+## Tempo and time signature changes (#1828)
+
+`src/importers/smf/conductor.ts` turns the conductor events into the song's
+tempo map and back (`docs/arrangement.md`, "Tempo and meter"). The first tempo
+and time signature are the song's own, every later one an event of the map, so
+a file whose changes sit on bar lines exports back to the same conductor track.
+What a file can hold and the map cannot is a warning:
+
+- a time signature inside a bar begins on the next bar line;
+- one that can't sit on the 16th grid is left out, and the meter before it goes on;
+- tempos outside 30–300 BPM are set to the nearest end.
+
+Export writes the map in song mode. A MIDI file has no ramps: one becomes a Set
+Tempo on every 16th, each at the tempo that ends its 16th on time.
 
 The importer and exporter always use this same formula, so an SMF file
 Hyphon exported and re-imports round-trips ticks and meter exactly (see
@@ -112,8 +124,8 @@ GM-program → waveform mapping.
 `SmfExporter` writes one SMF format-1 file: a conductor track (tempo +
 time signature) plus one note track per non-empty Hyphon track (channels
 mirror the import defaults; sampler banks get their own channels). The
-conductor track carries the song's `timeSignature` (4/4 when absent), and
-every measure is the song's `stepCount` long, with per-track loop lengths
+conductor track carries the song's tempo and `timeSignature` (4/4 when absent), and
+in song mode the changes of its tempo map. Every measure is the song's `stepCount` long, with per-track loop lengths
 (`trackLengths`) tiled into each measure as they play live. Pattern
 mode exports the current pattern as one loop; song mode
 (`useSongMode: true`) walks the full arrangement via
@@ -133,6 +145,7 @@ not just the current pattern.
   arrangement.
 - `src/__tests__/SmfExporter.test.ts` — export → parse → import round trip
   (tick fidelity within one 16th note) and song-mode concatenation order.
+- `src/__tests__/smfConductor.test.ts` — tempo and time signature changes, both ways.
 - `tests/smf-roundtrip.spec.ts` (Playwright) — imports
   `test-fixtures/10_isotherms.mid` (a real SMF file — RBS's own tests use
   it as the *negative* fixture proving RBS rejects real MIDI bytes; here

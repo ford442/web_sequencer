@@ -318,7 +318,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
 
     const handleSmfImport = useCallback((song: import('../importers/smf').HyphonSmfSong) => {
         void loadCloudData(smfImportToSavedSong(song, { ...instrumentStore.getParams() }), 'song');
-        if (song.songArrangement && song.songArrangement.songStructure.length > 1) deps.setIsSongModeActive?.(true);
+        if (song.songArrangement && (song.songArrangement.songStructure.length > 1 || song.tempoMap)) deps.setIsSongModeActive?.(true);
         // The import modal stays open so the report is visible until "Done".
     }, [loadCloudData, deps]);
 
