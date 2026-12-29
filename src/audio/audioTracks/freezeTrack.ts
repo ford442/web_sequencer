@@ -30,6 +30,7 @@ import { mixTargetOf } from '@/audio/mixer/mixParams';
 import { describeOfflineVocalSupport, formatOfflineVocalWarning } from '@/audio/offline/vocalOfflineSupport';
 import type { OfflineAutomationReport } from '@/audio/offline/offlineLaneAutomation';
 import { resolveExportSampleRate } from '@/utils/audioContextPolicy';
+import { keepAwakeWhile } from '@/utils/screenWakeLock';
 import { swingPercentToClock } from '@/utils/musicTheory';
 import { SONG_MODE_TRACKS } from '@/utils/songModeEditing';
 import { prepareSongParts } from '@/utils/followerLevels';
@@ -215,7 +216,11 @@ function placeFrozen(name: string, frozen: Pick<FrozenTrack, 'startStep' | 'leng
 }
 
 /** Render `track`, store the audio and put its clip on the timeline. */
-export async function freezeTrack(request: FreezeTrackRequest, store?: MediaStore): Promise<FrozenClip> {
+export function freezeTrack(request: FreezeTrackRequest, store?: MediaStore): Promise<FrozenClip> {
+    return keepAwakeWhile(() => freezeAndPlace(request, store));
+}
+
+async function freezeAndPlace(request: FreezeTrackRequest, store?: MediaStore): Promise<FrozenClip> {
     const name = labelOf(request.track);
     const { channels, sampleRate, notes, ...span } = await renderFrozenTrack(request);
     const media = await storeAudio(channels, sampleRate, `${name} (frozen)`, store);

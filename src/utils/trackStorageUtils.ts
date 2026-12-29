@@ -49,6 +49,18 @@ export function migrateTrackStorage(
   return result;
 }
 
+/**
+ * The nearest slot before or after `current` in which any track holds
+ * something, wrapping round; null when there is no other.
+ */
+export function adjacentPatternSlot(storage: TrackStorageMap, current: number, direction: 1 | -1): number | null {
+  const others = TRACK_PATTERN_SLOT_INDICES.filter(
+    (slot) => slot !== current && TRACK_KEYS.some((key) => storage[key][slot] != null),
+  );
+  if (direction < 0) others.reverse();
+  return others.find((slot) => (slot - current) * direction > 0) ?? others[0] ?? null;
+}
+
 /** Default active slots (all zero). */
 export function defaultActiveTrackSlots(): Record<TrackKey, number> {
   return {

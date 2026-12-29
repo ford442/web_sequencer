@@ -15,6 +15,8 @@ import { LoadingButton } from './LoadingButton'
 import { historyPanelStore } from '../stores/historyPanelStore'
 import { setPanelStore } from '../stores/setPanelStore'
 import { stageStore } from '../stores/stageStore';
+import { useValueStore } from '../stores/valueStore';
+import { keepAwakeSetting, setKeepScreenAwake, supportsScreenWakeLock } from '../utils/screenWakeLock';
 
 interface BottomBarProps {
     viewMode: 'notes' | 'automation'
@@ -112,6 +114,7 @@ export const BottomBar = memo(function BottomBar({
     const { mappings, activeControls } = useMidiMapStore();
     const { showHardwareAutomation } = useAutomationStore();
     const { texture, cycleTexture } = useSurfaceTexture();
+    const keepAwake = useValueStore(keepAwakeSetting);
 
     const textureLabel: Record<SurfaceTexture, string> = {
         off: 'TX OFF',
@@ -534,6 +537,22 @@ export const BottomBar = memo(function BottomBar({
                 >
                     ?
                 </button>
+
+                {supportsScreenWakeLock() && (
+                    <button type="button"
+                        onClick={() => setKeepScreenAwake(!keepAwake)}
+                        aria-pressed={keepAwake}
+                        aria-label="Keep screen awake while playing, on STAGE, recording or rendering"
+                        title={keepAwake ? 'The screen stays on while playing, on STAGE, recording or rendering' : 'The screen may sleep while the song plays'}
+                        className={`h-6 px-2 text-[9px] font-mono font-bold border transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded hover:scale-105 active:scale-95 ${
+                            keepAwake
+                                ? 'bg-cyan-950/50 text-cyan-300 border-cyan-800/60'
+                                : 'bg-zinc-800 text-gray-500 border-zinc-700'
+                        }`}
+                    >
+                        AWAKE
+                    </button>
+                )}
             </div>
         </div>
     );

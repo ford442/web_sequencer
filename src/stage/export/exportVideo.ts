@@ -5,6 +5,7 @@
  * from the same input, so the two share one time axis whatever the speed.
  */
 import { loadStemExport } from '@/utils/loadStemExport';
+import { keepAwakeWhile } from '@/utils/screenWakeLock';
 import type { StemExportInput } from '@/utils/stemExportTypes';
 import { probeWebGPU } from '@/engines/backends/webgpuProbe';
 import { gpuDspActive } from '@/webgpu/gpuDspGate';
@@ -187,7 +188,11 @@ async function renderSound(input: StemExportInput, from: number, to: number, who
 }
 
 /** Export the arrangement of `input` (for a pattern, `patternAsSong` it first). */
-export async function exportVideo(input: StemExportInput, o: VideoExportOptions): Promise<VideoExportResult> {
+export function exportVideo(input: StemExportInput, o: VideoExportOptions): Promise<VideoExportResult> {
+  return keepAwakeWhile(() => encodeVideo(input, o));
+}
+
+async function encodeVideo(input: StemExportInput, o: VideoExportOptions): Promise<VideoExportResult> {
   const gap = videoExportGap();
   if (gap) throw new Error(gap);
   const videoChoice = await chooseVideoCodec(o.width, o.height, o.fps);

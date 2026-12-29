@@ -24,6 +24,7 @@ import { instrumentStore } from '../stores/instrumentStore';
 import { uiModalsStore } from '../stores/uiModalsStore';
 import { patternStore } from '../stores/patternStore';
 import { samplerBanksStore } from '../stores/samplerBanksStore';
+import { songTitleStore } from '../stores/songTitleStore';
 import type { RbsArrangementExtras } from './appState/useSongModeState';
 import { buildSongData, buildSongSnapshot } from './useSongStorage/save';
 import { loadBankData, loadPatternData, loadSongData, loadSongSnapshot } from './useSongStorage/load';
@@ -66,7 +67,8 @@ export interface SongStorageReturn {
     importSongFromFile: () => void;
     handleSaveSong: (slot: number) => Promise<void>;
     loadSong: (slot: number) => void;
-    loadCloudData: (data: unknown, type: CloudItemType) => Promise<void>;
+    /** `name`: what the song is called where it came from (library entry, file). */
+    loadCloudData: (data: unknown, type: CloudItemType, name?: string) => Promise<void>;
     handleAISongImport: (song: SavedSongData, aiData: AISongData) => Promise<void>;
     /** The AI import's load step alone: no cloud upload, no progress overlay. */
     loadImportedAISong: (song: SavedSongData) => Promise<void>;
@@ -84,6 +86,13 @@ export interface SongStorageReturn {
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The name a song file gives itself, or ''. */
+function songNameIn(data: unknown): string {
+    const { name, metadata } = (data ?? {}) as { name?: unknown; metadata?: { name?: unknown } };
+    const found = name ?? metadata?.name;
+    return typeof found === 'string' ? found : '';
+}
 
 function aiImportErrorMessage(error: unknown): string {
     if (!(error instanceof Error)) return 'Import failed: Unknown error';
@@ -129,7 +138,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
     const getBankData = useCallback(() => ({ type: 'bank', trackStorage: samplerBanksStore.getSnapshot().trackStorage }), []);
     const getPatternData = useCallback(() => ({ type: 'pattern', pattern: patternStore.getSnapshot() }), []);
 
-    const loadCloudData = useCallback(async (data: unknown, type: CloudItemType) => {
+    const loadCloudData = useCallback(async (data: unknown, type: CloudItemType, name?: string) => {
         if (type === 'song') {
             await loadSongData(data as SavedSongData, {
                 audioEngine,
@@ -137,6 +146,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
                 rbsExtrasRef: rbsArrangementExtrasRef,
                 trakEventsRef,
             });
+            songTitleStore.set(name || songNameIn(data));
             showToast('Song loaded!', 'success');
         } else if (type === 'bank') {
             const { trackStorage } = data as { trackStorage?: Parameters<typeof loadBankData>[0] };
@@ -164,6 +174,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
         const snapshot = samplerBanksStore.getSnapshot().songStorage[slot];
         if (!snapshot) return;
         loadSongSnapshot(snapshot);
+        songTitleStore.set('');
         samplerBanksStore.setActiveSongSlot(slot);
     }, []);
 
@@ -226,7 +237,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
             const file = (e.target as HTMLInputElement).files?.[0];
             if (!file) return;
             try {
-                await loadCloudData(JSON.parse(await file.text()) as unknown, 'song');
+                await loadCloudData(JSON.parse(await file.text()) as unknown, 'song', file.name.replace(/\.json$/i, ''));
             } catch (err) {
                 console.error('Failed to load song:', err);
                 showToast('Failed to load song file.', 'error');
@@ -268,6 +279,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
             setAiImportProgress(90);
             await pause(200);
             await loadImportedAISong(song);
+            songTitleStore.set(aiData.meta.title);
             setAiImportProgress(100);
             setAiImportStage('complete');
             showToast(`✨ Imported "${aiData.meta.title}" by ${aiData.meta.author}`, 'success');
@@ -297,7 +309,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
     const handleRbsImport = useCallback((song: import('../importers/rbs').HyphonSong) => {
         // The kit first: it resets the drum patches, which the song then sets.
         if (song.params.drumKit && deps.setDrumKit) deps.setDrumKit(song.params.drumKit);
-        void loadCloudData(rbsImportToSavedSong(song), 'song');
+        void loadCloudData(rbsImportToSavedSong(song), 'song', song.metadata.name);
         const arrangement = song.songArrangement;
         if (arrangement?.mode === 'song') deps.setIsSongModeActive?.(true);
         // Param-only TRAK events, for sub-step automation scheduling.
@@ -317,7 +329,7 @@ export function useSongStorage(deps: SongStorageDeps): SongStorageReturn {
     }, [loadCloudData, audioEngine, deps, trakEventsRef]);
 
     const handleSmfImport = useCallback((song: import('../importers/smf').HyphonSmfSong) => {
-        void loadCloudData(smfImportToSavedSong(song, { ...instrumentStore.getParams() }), 'song');
+        void loadCloudData(smfImportToSavedSong(song, { ...instrumentStore.getParams() }), 'song', song.metadata.name);
         if (song.songArrangement && (song.songArrangement.songStructure.length > 1 || song.tempoMap)) deps.setIsSongModeActive?.(true);
         // The import modal stays open so the report is visible until "Done".
     }, [loadCloudData, deps]);

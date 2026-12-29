@@ -7,6 +7,7 @@ import { hasActiveModulation } from '../../audio/modulation/model'
 import { modulationStore } from '../../stores/modulationStore'
 import { tempoMapStore } from '../../stores/tempoMapStore'
 import { transportMixStore } from '../../stores/transportMixStore'
+import { keepAwakeWhile } from '../../utils/screenWakeLock'
 
 export function useSongHandlers(deps: {
     songStructure: ({ [key in TrackKey]: number | null })[];
@@ -71,7 +72,8 @@ export function useSongHandlers(deps: {
         // Dynamically imported so the XM writer (xm_save_lib) never lands in the
         // entry chunk — only an actual "Export XM" click does.
         const { buildSongXM } = await import('../../utils/xmExport');
-        return buildSongXM(
+        // Renders every instrument offline: the screen must not lock on it.
+        return keepAwakeWhile(() => buildSongXM(
             songStructureRef.current,
             trackStorageRef.current,
             {
@@ -93,7 +95,7 @@ export function useSongHandlers(deps: {
                 trackLengths: transportMixStore.meterRef.current.trackLengths,
                 arrangement: arrangementRef.current,
             },
-        );
+        ));
     }, [audioEngine, pyodide, sampleBuffers, songStructureRef, arrangementRef, trackStorageRef, tempoRef, patternRef, synthARef, synthBRef, bass2Ref, kickRef, snareRef, closedHatRef, openHatRef, samplerRef]);
 
     const handleExportXM = useCallback(() => {

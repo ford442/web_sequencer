@@ -419,6 +419,16 @@ export const HELP_TOPICS: HelpTopic[] = [
     category: 'general',
   },
   {
+    id: 'media-keys-awake',
+    title: 'Media keys, lock screen and keeping the screen on',
+    summary: 'Play and pause from your keyboard, headphones or lock screen; the screen stays on while the song plays.',
+    body:
+      'The play / pause / stop keys of a keyboard, headphones, Bluetooth controller or the system media panel press the transport button. Previous / next switch every track to the neighbouring pattern slot that holds something (not in song mode, where the arrangement picks the patterns). The panel shows the song\'s name once something has named it. The controls appear after the first PLAY.\n\n' +
+      'The screen is kept on while the transport plays, STAGE is open, a take is being recorded, or a render or video export is running. AWAKE in the bottom toolbar turns this off; the button is missing where the browser cannot do it.',
+    keywords: ['media', 'keys', 'lock screen', 'headphones', 'bluetooth', 'play', 'pause', 'wake', 'awake', 'screen', 'sleep', 'dim'],
+    category: 'general',
+  },
+  {
     id: 'shortcuts-overview',
     title: 'Keyboard shortcuts',
     summary: 'Press ? or click Help in the bottom bar. Space = play, Ctrl+C/V = copy/paste steps.',

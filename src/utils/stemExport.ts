@@ -29,6 +29,7 @@ import {
     throwIfAborted,
     type StemId,
 } from './stemExportBuffers';
+import { keepAwakeWhile } from './screenWakeLock';
 import { renderAudioTrackStems } from './stemExportAudioTracks';
 import { createStem303Renderer, mergeRoutedAutomation, type Stem303Track } from './stemExport303';
 import {
@@ -118,10 +119,15 @@ const STEM_RENDER_ORDER: Array<{ id: StemId; label: string }> = [
  * `exportStemsToZip` zips these; the agent render hook (`window.__HYPHON_AGENT__`)
  * hands them back as bytes.
  */
-export async function renderStemFiles(
+export function renderStemFiles(
     input: StemExportInput,
     options: StemExportOptions = {},
 ): Promise<StemFiles> {
+    // A device that dims and locks would stall the render.
+    return keepAwakeWhile(() => renderStems(input, options));
+}
+
+async function renderStems(input: StemExportInput, options: StemExportOptions): Promise<StemFiles> {
     const {
         bitDepth = 16,
         useSongMode = true,

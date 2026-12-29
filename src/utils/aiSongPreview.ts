@@ -25,6 +25,7 @@ import {
     type PatternRenderEngines,
 } from './patternRenderer';
 import { resolveSongMeter, transportGrid } from './songMeter';
+import { keepAwakeWhile } from './screenWakeLock';
 import { resolveArrangementTimeline, stepDurationSeconds } from './songTimeline';
 import {
     bounceBuffersThroughOfflineGraph,
@@ -178,10 +179,18 @@ export interface PreviewSamplerBank {
  * one-shot tails and clip-local lanes (#1494) included — exactly as live
  * playback and stem export walk it. Otherwise the primary pattern loops.
  */
-export async function renderSongPreview(
+export function renderSongPreview(
     song: SavedSongData,
     options: AISongPreviewOptions = {},
     samplerBanks: readonly PreviewSamplerBank[] = [],
+): Promise<AISongPreviewResult> {
+    return keepAwakeWhile(() => renderPreview(song, options, samplerBanks));
+}
+
+async function renderPreview(
+    song: SavedSongData,
+    options: AISongPreviewOptions,
+    samplerBanks: readonly PreviewSamplerBank[],
 ): Promise<AISongPreviewResult> {
     const pattern: Pattern = song.pattern;
     const tempo = song.tempo;
