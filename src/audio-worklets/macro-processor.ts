@@ -29,6 +29,8 @@ interface MacroMessageData {
     value?: number;
     /** set-params: flat [id, value, id, value, …]. */
     params?: number[];
+    /** set-param-points: flat [audioTime, value, …] of `paramId`, in time order. */
+    points?: readonly number[];
 }
 
 interface MacroInitData {
@@ -109,6 +111,13 @@ class MacroProcessor extends NativeVoiceProcessor {
             case 'set-param':
                 if (d.paramId !== undefined && d.value !== undefined) {
                     this.pushEvent(voice, this.frameAt(d.audioTime), VoiceEvent.Param, d.paramId, d.value);
+                }
+                break;
+            case 'set-param-points':
+                if (d.paramId !== undefined && d.points) {
+                    for (let i = 0; i + 1 < d.points.length; i += 2) {
+                        this.pushEvent(voice, this.frameAt(d.points[i]), VoiceEvent.Param, d.paramId, d.points[i + 1]);
+                    }
                 }
                 break;
             case 'set-params-now':

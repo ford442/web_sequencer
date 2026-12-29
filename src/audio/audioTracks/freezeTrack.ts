@@ -32,7 +32,8 @@ import type { OfflineAutomationReport } from '@/audio/offline/offlineLaneAutomat
 import { resolveExportSampleRate } from '@/utils/audioContextPolicy';
 import { swingPercentToClock } from '@/utils/musicTheory';
 import { SONG_MODE_TRACKS } from '@/utils/songModeEditing';
-import { createSongParts, isSynthPart, type SongParts } from '@/utils/songParts';
+import { prepareSongParts } from '@/utils/followerLevels';
+import { isSynthPart, type SongParts } from '@/utils/songParts';
 import { mergeRoutedAutomation, type Stem303Track } from '@/utils/stemExport303';
 import type { Stem303PartReport, StemExportInput } from '@/utils/stemExportTypes';
 import { freezeThroughPatch } from '@/utils/trackFreezer';
@@ -160,7 +161,7 @@ export async function renderFrozenTrack(request: FreezeTrackRequest): Promise<Fr
     const input: StemExportInput = { ...request.input, engines: { ...request.input.engines, pyodide: undefined } };
     const label = labelOf(track);
     const sampleRate = resolveExportSampleRate();
-    const parts = createSongParts(input, {
+    const parts = await prepareSongParts(input, {
         sampleRate, useSongMode: songMode, liveMaster: false, placedAtStep: placedStep(request),
     });
     const { totalSteps, sequences } = parts.timeline;

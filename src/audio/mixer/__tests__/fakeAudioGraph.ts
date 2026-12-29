@@ -2,6 +2,7 @@
 
 export interface FakeNode {
     kind: string;
+    context: unknown;
     outs: Set<FakeNode>;
     connect(dest: FakeNode): void;
     disconnect(dest?: FakeNode): void;
@@ -32,6 +33,7 @@ export function fakeAudioContext(): { context: AudioContext; created: FakeNode[]
     const make = (kind: string, extra: Record<string, unknown> = {}): FakeNode => {
         const node: FakeNode = {
             kind,
+            context,
             outs: new Set(),
             connect: (dest) => void node.outs.add(dest),
             disconnect: (dest) => {
@@ -43,7 +45,8 @@ export function fakeAudioContext(): { context: AudioContext; created: FakeNode[]
         created.push(node);
         return node;
     };
-    const context = {
+    const context: Record<string, unknown> = {};
+    Object.assign(context, {
         currentTime: 0,
         sampleRate: 48000,
         destination: make('destination'),
@@ -56,7 +59,7 @@ export function fakeAudioContext(): { context: AudioContext; created: FakeNode[]
         createAnalyser: () => make('analyser', { fftSize: 256, smoothingTimeConstant: 0.5 }),
         createConvolver: () => make('convolver', { buffer: null }),
         createDelay: () => make('delay', { delayTime: param(0) }),
-    };
+    });
     return { context: context as unknown as AudioContext, created };
 }
 

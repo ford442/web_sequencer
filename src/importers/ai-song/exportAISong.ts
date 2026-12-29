@@ -609,7 +609,7 @@ export function exportAISong(song: SavedSongData, options: AISongExportOptions =
     out = exportSongBlock(song, rows, steps, globals, options, ex, exportedSlots, slotContent, lanes);
   }
   unplayedSlotLosses(song, exportedSlots, ex);
-  return { song: out, losses: ex.losses };
+  return { song: song.modulation ? { ...out, modulation: song.modulation } : out, losses: ex.losses };
 }
 
 function exportSongBlock(

@@ -20,6 +20,7 @@ import { logWaveformSubstitution } from '../utils/engineTelemetry';
 import type { SynthParams, Waveform } from '../types';
 import { getPitchOffsetSemitones } from '../utils/pitchOffset';
 import {
+    MACRO_AUTOMATION_PARAMS,
     MACRO_AUTOMATION_TARGETS,
     MacroParam,
     macroControlValue,
@@ -163,14 +164,22 @@ export class MacroManager {
 
     /**
      * The same patch as {@link applyParams}, in effect now: what a knob move
-     * or a model switch on the panel calls. Changed values only.
+     * or a model switch on the panel calls. Changed values only, and none of
+     * the knobs `held` names: a modulator is moving those, and picks the new
+     * position up on the next step.
      */
-    applyParamsNow(part: MacroPart, params: SynthParams, engine: MacroEngineInfo): void {
+    applyParamsNow(part: MacroPart, params: SynthParams, engine: MacroEngineInfo, held?: (param: MacroAutomationParam) => boolean): void {
         const osc = this.osc(part);
         if (!osc?.isReady) return;
+        const skip = new Set<number>(held ? MACRO_AUTOMATION_PARAMS.filter(held).map((param) => MACRO_AUTOMATION_TARGETS[param].paramId) : []);
         const native = macroNativeParams(engine, resolveMacroParams(params.macro), params.volume);
         native.push([MacroParam.TRANSPOSE, getPitchOffsetSemitones(params)]);
-        osc.setParamsNow(native);
+        osc.setParamsNow(skip.size > 0 ? native.filter(([id]) => !skip.has(id)) : native);
+    }
+
+    /** A modulated knob's values (0–1) through a step, each at its AudioContext time. */
+    scheduleParamPoints(part: MacroPart, param: MacroAutomationParam, points: ReadonlyArray<{ time: number; value: number }>): void {
+        this.osc(part)?.setParamPoints(MACRO_AUTOMATION_TARGETS[param].paramId, points.flatMap(({ time, value }) => [time, macroControlValue(param, value)]));
     }
 
     /** Automation lane value (normalized 0–1) at an AudioContext time — lands on its frame. */

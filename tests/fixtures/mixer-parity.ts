@@ -13,6 +13,7 @@ import type { AudioGraphConfig, CompiledAudioGraph } from '../../src/audio/graph
 import { MixerHost, STRIP_SETTLE_MS, liveStripProvider, type StripEntryListener } from '../../src/audio/mixer/MixerHost';
 import { mixLaneTarget, mixLaneValue } from '../../src/audio/mixer/mixParams';
 import { MIX_TRACK_KEYS, NEUTRAL_MIXER, withStrip } from '../../src/audio/mixer/model';
+import { uniformStepTiming } from '../../src/arrangement/stepTiming';
 import { OfflineMixer } from '../../src/audio/mixer/renderStrip';
 import { bounceBuffersThroughOfflineGraph } from '../../src/audio/offline/compileOfflineGraph';
 import { createReverbImpulseResponse } from '../../src/audio/impulseResponses';
@@ -208,7 +209,7 @@ async function liveAgainstBounce(automated: boolean): Promise<{ diff: number; pe
     const offline = new OfflineMixer({
         mixer, lanes,
         timeline: { totalSteps: STEPS, stepCount: STEPS, songMode: false },
-        stepSeconds: STEP_S, sampleRate: RATE, reverbType: 'plate', sends: true,
+        timing: uniformStepTiming(STEP_S, 120), sampleRate: RATE, reverbType: 'plate', sends: true,
     });
     const scratch = new OfflineAudioContext(2, 1, RATE);
     const stem = await offline.apply('partA', testSignal(scratch, 7));

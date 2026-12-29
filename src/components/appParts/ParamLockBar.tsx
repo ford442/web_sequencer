@@ -1,17 +1,10 @@
 import { memo, useSyncExternalStore } from 'react'
 import { usePatternStore } from '../../stores/patternStore'
-import type { TrackKey } from '../../types'
 import { clearHeldLocks, clearParamLocks, clearPatternLocks, heldLocks, toggleLockSmooth } from '../../sequencer/paramLocks/knobCapture'
+import { TRACK_INSTRUMENT } from '../../sequencer/paramLocks/knobScale'
+import { paramLabel, targetLabel } from '../../utils/paramLabels'
 import { OverlayPortal } from '../OverlayPortal'
 import { stepHold } from '../../sequencer/paramLocks/stepHold'
-
-const TRACK_LABELS: Record<TrackKey, string> = {
-  partA: 'SYNTH A', partB: 'SYNTH B', bass2: 'BASS 2', kick: 'KICK', snare: 'SNARE',
-  closedHat: 'CL HAT', openHat: 'OP HAT', sampler: 'SAMPLER',
-}
-
-/** `filterCutoff` → `FILTER CUTOFF`. */
-const paramLabel = (param: string) => param.replace(/([A-Z])/g, ' $1').toUpperCase()
 
 const BUTTON = 'px-2 min-h-[28px] [@media(pointer:coarse)]:min-h-[44px] rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400'
 
@@ -41,7 +34,7 @@ function HeldStepLocks() {
         <span className="font-bold whitespace-nowrap">LOCK · STEP {steps}</span>
         {locks.length === 0 && <span className="text-zinc-400">turn a knob to lock it</span>}
         {locks.map(({ track, param, value, smooth }) => {
-          const name = `${TRACK_LABELS[track]} ${paramLabel(param)}`
+          const name = `${targetLabel(TRACK_INSTRUMENT[track])} ${paramLabel(param)}`
           return (
             <span key={`${track}:${param}`} data-testid={`param-lock-${track}-${param}`} className="flex items-center gap-1 whitespace-nowrap">
               <span>{name} {Math.round(value * 100)}</span>

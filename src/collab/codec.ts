@@ -83,6 +83,10 @@ export const SONG_SHAPE_RULES = createShapeRules({
     audioTracks: 'list',
     automationLanes: 'list',
     'automationLanes.*.points': 'list',
+    // Modulators, matched by id. A drawn shape is one value: half of one and half of another is neither.
+    'modulation.sources': 'list',
+    'modulation.sources.*.destinations': 'list',
+    'modulation.sources.*.customLfoShape': 'atom',
     'session.scenes': 'list',
     'session.columns.*.clips': 'list',
     midiMappings: 'list',

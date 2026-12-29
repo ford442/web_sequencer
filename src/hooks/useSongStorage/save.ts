@@ -97,6 +97,7 @@ export async function buildSongData(sources: SaveSources): Promise<SavedSongData
         embeddedSamples,
         ttsPhrases: bound.ttsPhrases,
         ...optional('automationLanes', bound.automationLanes as SavedSongData['automationLanes']),
+        ...optional('modulation', bound.modulation as SavedSongData['modulation']),
         ...optional('noteFx', bound.noteFx as SavedSongData['noteFx']),
         ...optional('midiMappings', exportedMidi.length > 0 ? exportedMidi : undefined),
         ...optional('midiOutHints', hintsForSong(midiOutStore.getSnapshot().routes)),

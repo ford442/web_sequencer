@@ -22,6 +22,9 @@ import { createGenerator } from 'ts-json-schema-generator';
 import {
   VALID_PARAMETERS_BY_TARGET,
 } from '../src/importers/ai-song/automationParameters';
+import {
+  FOLLOWER_GAIN_RANGE, FOLLOWER_TIME_RANGE_MS, LFO_RATE_RANGE, MAX_MOD_DESTINATIONS, MAX_MOD_SOURCES,
+} from '../src/audio/modulation/model';
 import { AI_LOCK_PARAMETERS } from '../src/importers/ai-song/locks';
 import { AI_SONG_FORMAT_VERSIONS } from '../src/importers/ai-song/versioning';
 import { NOTE_NAME_SOURCE } from '../src/utils/musicTheory';
@@ -157,6 +160,19 @@ function refine(defs: Json): void {
     })),
     { if: { properties: { bank: true }, required: ['bank'] }, then: { properties: { target: { const: 'sampler' } } } },
   ];
+
+  // modulators — the ranges `normalizeModulation()` clamps to.
+  Object.assign(sub(defs, 'SongModulation', 'properties', 'seed'), { type: 'integer', minimum: 0, maximum: 0xffffffff });
+  Object.assign(sub(defs, 'SongModulation', 'properties', 'sources'), { minItems: 1, maxItems: MAX_MOD_SOURCES });
+  Object.assign(sub(defs, 'ModDestination', 'properties', 'depth'), { minimum: -1, maximum: 1 });
+  const range = ([minimum, maximum]: readonly [number, number]) => ({ minimum, maximum });
+  const sources = { LfoSource: { rateHz: LFO_RATE_RANGE, phase: [0, 1] }, RandomSource: { smooth: [0, 1] }, FollowerSource: { gain: FOLLOWER_GAIN_RANGE, attackMs: FOLLOWER_TIME_RANGE_MS, releaseMs: FOLLOWER_TIME_RANGE_MS } } as const;
+  for (const [name, ranges] of Object.entries(sources)) {
+    Object.assign(sub(defs, name, 'properties', 'id'), { minLength: 1 });
+    Object.assign(sub(defs, name, 'properties', 'destinations'), { maxItems: MAX_MOD_DESTINATIONS });
+    for (const [field, limits] of Object.entries<readonly [number, number]>(ranges)) Object.assign(sub(defs, name, 'properties', field), range(limits));
+  }
+  Object.assign(sub(defs, 'LfoSource', 'properties', 'customLfoShape'), { minItems: 2, items: { type: 'number', minimum: 0, maximum: 1 } });
 
   // `required` only inside a schema that also lists the names (ajv strictRequired).
   const has = (...names: string[]): Json => ({

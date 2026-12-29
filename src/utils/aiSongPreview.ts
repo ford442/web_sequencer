@@ -24,6 +24,7 @@ import {
     renderSynthPattern,
     type PatternRenderEngines,
 } from './patternRenderer';
+import { resolveSongMeter, transportGrid } from './songMeter';
 import { resolveArrangementTimeline, stepDurationSeconds } from './songTimeline';
 import {
     bounceBuffersThroughOfflineGraph,
@@ -42,6 +43,7 @@ import type { Open303LaneTarget } from '../audio/automation/laneResolver';
 import { NUM_STEPS } from '../constants';
 import { layLocks } from '../sequencer/paramLocks/locks';
 import { OfflineMixer } from '../audio/mixer/renderStrip';
+import { withModulation } from '../audio/modulation/offline';
 import { isChannelAudible, normalizeMixer } from '../audio/mixer/model';
 import { transportMixStore } from '../stores/transportMixStore';
 import type { MixTrackKey } from '../types';
@@ -262,13 +264,27 @@ export async function renderSongPreview(
 
     // The song's automation lanes, as live playback plays them: pattern mode,
     // or the linear player with clip lanes over the song lanes.
-    const laneTimeline = { totalSteps: steps, stepCount: song.stepCount ?? NUM_STEPS, songMode: !!arrangement, arrangement };
     const songMixer = normalizeMixer(song.mixer);
+    const timing = uniformStepTiming(stepDurationSeconds(tempo), tempo);
+    const pcfSettings = song.pcfFilter ? pcfFilterToPcfSettings(song.pcfFilter) : null;
+    // Envelope followers stay at rest: the preview renders no track ahead of the others.
+    const laneTimeline = withModulation(
+        { totalSteps: steps, stepCount: song.stepCount ?? NUM_STEPS, songMode: !!arrangement, arrangement },
+        {
+            modulation: song.modulation,
+            timing,
+            stepsPerBar: transportGrid(resolveSongMeter(song)).stepsPerBar,
+            noteOn: (track, step) => track !== 'sampler' && !!source(track).steps[step],
+            patch: (target) => song.params[target],
+            mixer: songMixer,
+            pcf: pcfSettings,
+        },
+    );
     const mixer = new OfflineMixer({
         mixer: songMixer,
         lanes: song.automationLanes ?? [],
         timeline: laneTimeline,
-        timing: uniformStepTiming(stepDurationSeconds(tempo), tempo),
+        timing,
         sampleRate,
         reverbType: transportMixStore.getSnapshot().reverbType,
         sends: true,
@@ -344,8 +360,8 @@ export async function renderSongPreview(
         sampleRatePref: options.sampleRatePref,
         liveSampleRate: options.liveSampleRate ?? null,
         masterPcf: {
-            timeline: resolveMasterPcfTimeline(song.automationLanes ?? [], laneTimeline, uniformStepTiming(stepDurationSeconds(tempo), tempo)),
-            settings: song.pcfFilter ? pcfFilterToPcfSettings(song.pcfFilter) : null,
+            timeline: resolveMasterPcfTimeline(song.automationLanes ?? [], laneTimeline, timing),
+            settings: pcfSettings,
             tempo,
         },
     });

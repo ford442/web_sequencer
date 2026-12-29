@@ -199,6 +199,23 @@ test run beside it gave up to 18 underruns a minute whether STAGE was open or no
 The container has no sound card, so its audio device is Chrome's silent one. The laptop row is still
 owed: run the script on one and fill it in.
 
+<a id="modulators"></a>
+### Modulators: audio glitches with every source in use
+
+`pnpm run perf:stage -- --modulators` adds 8 LFOs with 4 destinations each (18 synth parameters, 14 strip
+settings) before the same measurement. On the 4-core container without a GPU, 2026-12-29, 40 s windows,
+runs with and without in turn:
+
+| Modulators | Seconds | Underruns |
+|---|---|---|
+| 8 × 4 | 320 | 0 |
+| none | 320 | 16, one burst in one window with STAGE open |
+
+An earlier build, whose moving dots repainted the synth panel on every frame (+8–10 % of a core on the main thread),
+had 4 in 320 s against 0, with a stray dev server running beside both. The dots are layers of their own now and move 30 times a
+second, for about 4 %. The audio thread's load does not measurably change (37–39 % either way). A run on a
+real machine with a sound card is still owed.
+
 <a id="stage-msaa"></a>
 ### STAGE: what 4× MSAA costs
 

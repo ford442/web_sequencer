@@ -415,6 +415,26 @@ function describeTempoMap(before: Json, after: Json): string | null {
     return parts.length > 0 ? parts.join(', ') : null;
 }
 
+/** Modulators: "add LFO", "modulator: depth 0.2 → 0.5", "edit 2 modulators". */
+function describeModulation(before: Json, after: Json): string | null {
+    const byId = (modulation: Json) => tracksById(isObj(modulation) ? modulation.sources : undefined);
+    const [a, b] = [byId(before), byId(after)];
+    const kindName = (source: Json) => (isObj(source) && source.kind === 'lfo' ? 'LFO' : `${isObj(source) ? String(source.kind) : 'modulator'} modulator`);
+    const added = [...b.entries()].filter(([id]) => !a.has(id));
+    const removed = [...a.entries()].filter(([id]) => !b.has(id));
+    const changed = [...b.entries()].filter(([id, source]) => a.has(id) && !same(a.get(id), source));
+    const total = added.length + removed.length + changed.length;
+    if (total === 0) return null;
+    if (total > 1) return `edit ${plural(total, 'modulator')}`;
+    if (added.length === 1) return `add ${kindName(added[0][1])}`;
+    if (removed.length === 1) return `remove ${kindName(removed[0][1])}`;
+    const [id, source] = changed[0];
+    const change = soleChange(a.get(id)!, source);
+    return change && typeof change[2] !== 'object'
+        ? `${kindName(source)}: ${humanizeKey(change[0])} ${formatValue(change[1])} → ${formatValue(change[2])}`
+        : `edit ${kindName(source)}`;
+}
+
 /** Field order of precedence: the first one that changed names the step. */
 const DESCRIBERS: Array<[SongField, (before: Json, after: Json) => string | null]> = [
     ['pattern', describePattern],
@@ -424,6 +444,7 @@ const DESCRIBERS: Array<[SongField, (before: Json, after: Json) => string | null
     ['mixer', describeMixer],
     ['tempoMap', describeTempoMap],
     ['automationLanes', (a, b) => (same(a ?? [], b ?? []) ? null : 'edit automation')],
+    ['modulation', describeModulation],
     ['session', (a, b) => (same(a, b) ? null : 'edit session')],
     ['audioGraph', (a, b) => (same(a, b) ? null : 'edit patch')],
     ['noteFx', (a, b) => (same(a ?? {}, b ?? {}) ? null : 'edit note FX')],

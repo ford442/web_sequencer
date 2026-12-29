@@ -105,6 +105,95 @@ locking the same knob on different steps keep both.
 host, which takes one set of knobs per part; the export report says so.
 Copying a *range of steps* (Ctrl/Cmd + C) copies notes only.
 
+## Modulators
+
+A modulator moves a knob on its own. A song has up to 8 **sources**, each with up
+to 4 **destinations** `{ target, parameter, depth }`; `target` and `parameter` are
+an automation lane's, and `depth` (−1…1) is in lane values. They are saved as the
+optional `modulation` of the song (`src/types/modulation.ts`); a song without it
+is saved, played and rendered as before. Code: `src/audio/modulation/`.
+
+### One rule
+
+```
+value = clamp(base + Σ(source × depth), 0, 1)
+```
+
+`base` is what plays the parameter on that step without modulators: the lock,
+else the clip or song lane, else a ReBirth song's TRAK event, else the knob. Modulation
+is the last layer and only reads: the knob, the lane and the lock keep their values.
+A knob turned while it is modulated is the new base from the next step on.
+Modulators play with automation playback off, as locks do. A source that is off, or
+a destination at depth 0, moves nothing and sends nothing.
+
+### Sources
+
+| Source | Output | Settings |
+|--------|--------|----------|
+| `lfo` | −1…1 | `shape`: `sine`, `triangle`, `saw`, `square`, `sh` (sample and hold), `custom` (drawn, `customLfoShape`, 0–1 with 0.5 neutral). `sync`: `division` from `1/32` to `8 bars`, or `rateHz` 0.01–40. `phase` 0–1. `reset`: `free` runs along the song, `pattern` starts over on the pattern's first step, `note` on each note of `resetTrack` |
+| `follower` | 0…1 | `track` whose mixer strip it follows, after the fader; `gain`, `attackMs`, `releaseMs` |
+| `random` | −1…1 | A new value on every step; `smooth` 0 jumps, 1 glides through the whole step |
+
+A synced LFO's phase comes from the position in the song, not from a running
+oscillator, so it is the same on every bar, after a seek and at every tempo. Swing
+and tempo changes move it with the steps. Every random value comes from the song's
+`seed`, the source's `id` and the step: the song plays the same each time, and its
+bounce is what was heard. While a pattern plays, the position counts from PLAY.
+
+### Scheduling
+
+`ModulationLayer` runs where the locks do. `AutomationScheduler.beginStep()` moves
+it to the step and `scheduleStep()` puts its values in place of the bases, as points
+inside the step, each on its own audio frame. There is no timer and nothing per sample.
+
+- **303, Prophecy, master PCF**: one point per 64 frames (at 48 kHz) at most, in the
+  engine's batched event records. A voice's ring holds 256 records, notes included,
+  and the clock runs up to 150 ms ahead, so the modulated parameters *of one voice*
+  share 160 of them: about 70 points a step for one parameter at 120 BPM, 18 each for
+  four.
+- **Macro voices**: one message per parameter and step, with all its points.
+- **Mixer strips**: a point per 10.7 ms; the strip glides over 10 ms anyway.
+- **Every other voice** takes cutoff and resonance when a note starts, as with a lane,
+  so a held note does not move.
+
+`setValueCurveAtTime` is not used: these parameters are worklet records, and on a
+strip's `AudioParam` a note or an edit inside a curve would throw.
+
+A **follower** cannot be known ahead. What it moves is left out of the step and sent
+by `FollowerPlayer` every 10 ms from a tap on the strip (`MixerHost.tap`), so it is
+10–20 ms behind the sound it follows, and coarser when the tab is in the background.
+
+Offline, `withModulation()` puts the same layer on the render's timeline, and stems,
+mix, freeze, video and AI preview play the same points. For a follower,
+`prepareSongParts()` first renders the followed track through its strip and reads its
+level every 10 ms. That pass hears the other modulators but no follower, so a follower
+of a track that another follower moves differs from live. The AI preview keeps
+followers at rest.
+
+### Setting them
+
+**MOD** in the transport opens the panel: a row per source. **ASSIGN** on a source
+folds it into a bar; then every knob, mixer fader and master PCF knob you turn is a
+destination, and how far you turn it is the depth. The knob itself stays put
+(`src/sequencer/modAssign.ts`). A control that cannot be modulated says so and does
+not move. **DONE** or **Escape** ends it. ADD in the row lists every parameter, those
+without a knob too.
+
+A modulated knob has a pink ring over the range it can reach and a dot where it is
+now (`KnobModRing`). The arc is an SVG over the knob and the dot a layer that only its
+transform moves: the knob's canvas and GPU slot are not drawn again. The frame loop runs
+only while a modulated step plays, and a knob nothing modulates mounts nothing.
+
+### What they cannot move, and where they do not go
+
+- **Not modulatable**: what has no lane that plays (drum and sampler knobs, attack,
+  sustain, pitch; use the channel's strip), note FX parameters, the 303's `slide`, WAM parameters.
+- **Not rendered offline**: what a lane is not ([below](#offline-renders-stems-ai-preview-303-freeze)),
+  and the Prophecy parameters. The export report says so.
+- **`.rbs` and `.xm`** cannot carry them; both exports warn.
+- **AI song**: optional `modulation`, in the saved form ([ai-song-format.md](ai-song-format.md#modulation)).
+- The LFOs that were there before (sampler, voice designer, engine fields) are separate and unchanged.
+
 ## TB-303 routing
 
 `RbsImportOptions.tb303ATarget` / `tb303BTarget` (defaults `partA` / `bass2`) are

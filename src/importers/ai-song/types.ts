@@ -16,6 +16,7 @@
 
 import type {
   SavedSongData,
+  SongModulation,
   SynthParams,
   SamplerBankParams,
 } from '../../types';
@@ -25,6 +26,7 @@ import type { StorageError } from '../../services/CloudStorage';
 import { isSupportedAISongVersion } from './versioning';
 import { VALID_PARAMETERS_BY_TARGET } from './automationParameters';
 import { aiLockError, type AIParamLock } from './locks';
+import { aiModulationError } from './modulation';
 import {
   AI_SONG_TRACK_NAMES,
   DEFAULT_AI_PATTERN_ID,
@@ -179,6 +181,9 @@ export interface AISongData {
 
   /** v1.1: parameter locks of the one pattern in `tracks` (named patterns carry their own) */
   locks?: AIParamLock[];
+
+  /** Optional LFOs, envelope followers and random sources that move knobs */
+  modulation?: SongModulation;
 }
 
 /** Single track data from AI */
@@ -352,6 +357,8 @@ export function validateAISongData(data: unknown): { valid: true } | { valid: fa
   if (typeof song.globals.tempo !== 'number' || song.globals.tempo < 30 || song.globals.tempo > 300) {
     return { valid: false, error: { type: 'VALIDATION_ERROR', field: 'globals.tempo', message: 'tempo must be 30-300' } };
   }
+  const badModulation = song.modulation === undefined ? null : aiModulationError(song.modulation);
+  if (badModulation) return fieldError(badModulation.field, badModulation.message);
   // timeSignature is optional at runtime (defaults to 4/4) so songs written
   // before it was applied still import, but a malformed one is an error rather
   // than something silently dropped.

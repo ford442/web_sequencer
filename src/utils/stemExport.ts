@@ -1,6 +1,6 @@
 import type { TrackKey } from '../constants/appDefaults';
 import { audioBufferToWav } from './audioExport';
-import { createSongParts } from './songParts';
+import { prepareSongParts } from './followerLevels';
 import { describeOfflineVocalSupport } from '../audio/offline/vocalOfflineSupport';
 import { createZipBlob } from './zipStore';
 import {
@@ -137,7 +137,7 @@ export async function renderStemFiles(
         options.sampleRate ?? resolveExportSampleRate(sampleRatePref, options.liveSampleRate);
 
     // Timeline, note FX, lanes, strips and the per-track renderers, shared with the track freeze.
-    const parts = createSongParts(input, {
+    const parts = await prepareSongParts(input, {
         sampleRate,
         useSongMode,
         liveMaster: masterChain === 'live-patch',

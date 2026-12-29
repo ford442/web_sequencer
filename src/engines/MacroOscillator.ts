@@ -265,6 +265,16 @@ export class MacroOscillator {
         this.workletNode.port.postMessage({ type: 'set-param', data: { paramId, value, audioTime } });
     }
 
+    /**
+     * One param through a step (the song's modulators): `points` is
+     * [audioTime, value, …] in time order, sent as one message.
+     */
+    setParamPoints(paramId: MacroParamId, points: readonly number[]): void {
+        if (!this.isReady || !this.workletNode || points.length < 2) return;
+        this.sent.set(paramId, points[points.length - 1]);
+        this.workletNode.port.postMessage({ type: 'set-param-points', data: { paramId, points } });
+    }
+
     // ── Routing ───────────────────────────────────────────────────────────────
 
     connect(dest: AudioNode): void {

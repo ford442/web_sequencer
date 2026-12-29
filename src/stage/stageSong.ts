@@ -4,6 +4,7 @@ import { NUM_STEPS, TRACK_KEYS } from '@/constants';
 import { lastClipEnd } from '@/arrangement/model';
 import { chainIsActive } from '@/sequencer/noteFx/types';
 import { automationStore } from '@/stores/automationStore';
+import { modulationStore } from '@/stores/modulationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { trackMuteSoloStore } from '@/stores/trackMuteSoloStore';
@@ -30,6 +31,7 @@ export function stageAudioInput(s: StageState): StemExportInput {
     isTrackAudible: (track: TrackKey) => trackMuteSoloStore.isAudible(track),
     noteFx: noteFxStore.exportChains(),
     automationLanes: automationStore.getState().playbackEnabled ? automationStore.exportLanes() : [],
+    modulation: modulationStore.getSnapshot(),
   };
 }
 

@@ -18,7 +18,8 @@ import type { PatchController } from '../graph/patchController';
 import type { CompiledAudioGraph, GraphNodeId } from '../graph/types';
 import { ChannelStrip, type SendBus } from './ChannelStrip';
 import { isNeutralStrip } from './model';
-import type { StripParam } from './mixParams';
+import { stripValue, type StripParam } from './mixParams';
+import { FOLLOWER_WINDOW } from '../modulation/envelope';
 import { reachableFrom, sendBusNode } from './sendBuses';
 
 /** How long a strip is neutral before it leaves the graph: far past the glide of its last edit. */
@@ -38,6 +39,13 @@ export const liveStripProvider: ChannelStripProvider = (context, { config, requi
  */
 export type StripEntryListener = (track: MixTrackKey, input: AudioNode | null) => void;
 
+/** Listens to a channel after its strip, for the envelope followers. */
+export interface StripTap {
+    /** RMS level right now. */
+    rms(): number;
+    release(): void;
+}
+
 export class MixerHost {
     private readonly controller: PatchController;
     private readonly graph: CompiledAudioGraph;
@@ -47,6 +55,8 @@ export class MixerHost {
     private readonly entered = new Set<GraphNodeId>();
     /** Channels the song's own settings have brought in: these leave again at neutral. */
     private readonly edited = new Set<MixTrackKey>();
+    /** Taps on each channel: a strip that is listened to stays in, neutral or not. */
+    private readonly taps = new Map<MixTrackKey, number>();
     private settling: ReturnType<typeof setTimeout> | undefined;
     private readonly stops: (() => void)[];
 
@@ -77,6 +87,50 @@ export class MixerHost {
         const ids = this.nodes.get(track) ?? [];
         if (ids.some((id) => this.controller.engageStrip(id))) this.reconcile();
         for (const id of ids) this.graph.ports.get(id)?.strip?.automate(param, value, time);
+    }
+
+    /** A modulator lets go of `param`: back to the song's own setting at context time `time`. */
+    releaseParam(track: MixTrackKey, param: StripParam, time: number): void {
+        const own = stripValue(mixerStore.getSnapshot()[track], param);
+        for (const id of this.nodes.get(track) ?? []) this.graph.ports.get(id)?.strip?.releaseParam(param, own, time);
+        this.settle();
+    }
+
+    /** Listen to `track` after its strip (post fader), bringing the strip in. Null when the patch has none. */
+    tap(track: MixTrackKey): StripTap | null {
+        const ids = this.nodes.get(track) ?? [];
+        this.taps.set(track, (this.taps.get(track) ?? 0) + 1);
+        this.edited.add(track);
+        let engaged = false;
+        for (const id of ids) engaged = this.controller.engageStrip(id) || engaged;
+        if (engaged) this.reconcile();
+        const strips = ids.flatMap((id) => this.graph.ports.get(id)?.strip ?? []);
+        const untap = () => {
+            const left = (this.taps.get(track) ?? 1) - 1;
+            if (left > 0) this.taps.set(track, left);
+            else this.taps.delete(track);
+            this.settle();
+        };
+        if (strips.length === 0) {
+            untap();
+            return null;
+        }
+        const analyser = strips[0].output.context.createAnalyser();
+        analyser.fftSize = FOLLOWER_WINDOW;
+        for (const strip of strips) strip.output.connect(analyser);
+        const frames = new Float32Array(analyser.fftSize);
+        return {
+            rms: () => {
+                analyser.getFloatTimeDomainData(frames);
+                let sum = 0;
+                for (let i = 0; i < frames.length; i++) sum += frames[i] * frames[i];
+                return Math.sqrt(sum / frames.length);
+            },
+            release: () => {
+                for (const strip of strips) strip.output.disconnect(analyser);
+                untap();
+            },
+        };
     }
 
     /** Transport stop: every strip returns to the song's own settings. */
@@ -113,10 +167,10 @@ export class MixerHost {
         this.settle();
     }
 
-    /** Edited strips that are neutral now and that no lane holds. */
+    /** Edited strips that are neutral now and that no lane holds and nothing listens to. */
     private idleTracks(): MixTrackKey[] {
         const mixer = mixerStore.getSnapshot();
-        return [...this.edited].filter((track) => isNeutralStrip(mixer[track])
+        return [...this.edited].filter((track) => isNeutralStrip(mixer[track]) && !this.taps.has(track)
             && (this.nodes.get(track) ?? []).every((id) => !this.graph.ports.get(id)?.strip?.isAutomated));
     }
 

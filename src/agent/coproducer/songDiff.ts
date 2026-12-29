@@ -53,7 +53,7 @@ export interface SongChange {
     measures: { changed: number[]; from: number; to: number };
     /** Arrangement clips by id (a trim inside a measure changes a clip, not a row). */
     clips: { added: string[]; removed: string[]; changed: string[] };
-    globals: Array<{ field: 'tempo' | 'stepCount' | 'timeSignature' | 'swing' | 'tempoMap'; from: unknown; to: unknown }>;
+    globals: Array<{ field: 'tempo' | 'stepCount' | 'timeSignature' | 'swing' | 'tempoMap' | 'modulation'; from: unknown; to: unknown }>;
 }
 
 export const MAX_LISTED_STEPS = 32;
@@ -241,6 +241,7 @@ function globalChanges(before: SavedSongData, after: SavedSongData): SongChange[
     if (!sameJson(ma.timeSignature, mb.timeSignature)) out.push({ field: 'timeSignature', from: ma.timeSignature, to: mb.timeSignature });
     if (ma.swing !== mb.swing) out.push({ field: 'swing', from: ma.swing, to: mb.swing });
     if (!sameJson(before.tempoMap ?? null, after.tempoMap ?? null)) out.push({ field: 'tempoMap', from: before.tempoMap ?? null, to: after.tempoMap ?? null });
+    if (!sameJson(before.modulation ?? null, after.modulation ?? null)) out.push({ field: 'modulation', from: before.modulation ?? null, to: after.modulation ?? null });
     return out;
 }
 

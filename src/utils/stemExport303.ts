@@ -352,18 +352,24 @@ export function knobsOnNoteSteps(
  * the lane (the scheduler sends it on every step); on any other note step,
  * the step's own drive, else the part's DRIVE knob (`playSynth`:
  * `noteParams.drive ?? params.drive || 0`, sent with every note); a rest step
- * keeps what was set.
+ * keeps what was set. `points` are a modulator's values inside the steps.
  */
 export function stripDriveChanges(
     steps: readonly Offline303Step[],
     sequence: PartSequence,
     params: Part303Params,
     laneDrive: ReadonlyArray<number | undefined> | undefined,
+    points: ReadonlyArray<{ step: number; amount: number }> = [],
 ): Array<{ step: number; amount: number }> {
     const knob = clamp(params.drive || 0, 0, 1);
     const changes: Array<{ step: number; amount: number }> = [];
     let current = 0; // the patch's wet gain until the first note sets it
+    let nextPoint = 0;
     for (let i = 0; i < steps.length; i++) {
+        for (; nextPoint < points.length && points[nextPoint].step < i; nextPoint++) {
+            changes.push(points[nextPoint]);
+            current = points[nextPoint].amount;
+        }
         const lane = laneDrive?.[i];
         let next: number | undefined;
         if (lane !== undefined) next = lane;
@@ -372,6 +378,7 @@ export function stripDriveChanges(
         changes.push({ step: i, amount: next });
         current = next;
     }
+    changes.push(...points.slice(nextPoint));
     return changes;
 }
 
@@ -449,13 +456,14 @@ export function createStem303Renderer(options: Stem303Options): Stem303Renderer 
             ...(options.timing ? { stepTimes: stepTimeTable(options.timing, plan.steps.length) } : {}),
             params: knobs,
             ...(paramSteps ? { paramSteps } : {}),
+            ...(lanes303.paramPoints ? { paramPoints: lanes303.paramPoints } : {}),
         };
 
         try {
             const rendered = await render303FreezeOffline(voiceFields, pattern, { sampleRate });
             throwIfAborted(signal);
             const frameOf = patternStepFrames(pattern, sampleRate);
-            const drive = stripDriveChanges(plan.steps, sequence, params, lanes303.driveSteps)
+            const drive = stripDriveChanges(plan.steps, sequence, params, lanes303.driveSteps, lanes303.drivePoints)
                 .map(({ step, amount }) => ({ frame: frameOf(step), amount }));
             applyOpen303StripDrive(rendered.buffer, drive);
             if (bufferHasNonFinite(rendered.buffer)) throw new Error('non-finite samples in the render');

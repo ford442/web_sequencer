@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { automationStore } from '../../stores/automationStore'
 import { midiKnob } from '../../midi/noteOut'
 import type { InstrumentKey } from '../../stores/instrumentStore'
+import { assignKnob } from '../../sequencer/modAssign'
 import { captureKnob } from '../../sequencer/paramLocks/knobCapture'
 import { knobToPatch } from '../../sequencer/paramLocks/knobScale'
 import type { Bass2Params, HatParams, KickParams, SamplerBankParams, SamplerParams, SnareParams, SynthParams } from '../../types'
@@ -27,11 +28,13 @@ export function useSynthParamHandlers(deps: {
     } = deps;
 
     /**
-     * One knob move, 0–1. A held step or motion record takes it as a parameter
+     * One knob move, 0–1. A modulator being assigned takes it as its depth
+     * (assignKnob). A held step or motion record takes it as a parameter
      * lock (captureKnob); otherwise it goes to the external gear and the patch,
      * and into the parameter's automation lane when that is armed.
      */
     const moveKnob = useCallback((instrument: InstrumentKey, id: string, val: number, apply: (value: number) => void) => {
+        if (assignKnob(instrument, id, val)) return;
         if (captureKnob(instrument, id, val)) return;
         midiKnob(instrument, id, val);
         apply(knobToPatch(instrument, id, val));

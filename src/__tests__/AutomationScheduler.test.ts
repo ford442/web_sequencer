@@ -853,7 +853,7 @@ function makeFullyAttachedScheduler() {
   scheduler.setProphecyManager(prophecy as never);
   scheduler.setMacroManager(macro as never);
   scheduler.setPcfEffect(pcf as unknown as PcfEffect);
-  scheduler.setMixerHost(mixer);
+  scheduler.setMixerHost(mixer as never);
   // Dispatches only: `is*Ready()` is the scheduler asking, not an engine being set.
   const dispatchers = [mgr, prophecy, macro, pcf, mixer].flatMap((engine) => Object.entries(engine))
     .filter(([name]) => !/^is[A-Z]/.test(name));

@@ -10,8 +10,10 @@
 // chassis knobs instead of range sliders, chassis keys for the buttons and a
 // dark LED well for the pattern. Every edit goes through the same `onEdit`.
 
-import React, { memo, useCallback } from 'react';
+import React, { memo, useCallback, useSyncExternalStore } from 'react';
 
+import { assignedLaneValue, assignLaneValue, modAssignStore, subscribeModAssign } from '../sequencer/modAssign';
+import { modulationStore } from '../stores/modulationStore';
 import { HardwareKnob } from './HardwareKnob';
 import { useChassisKnobMaterial } from './chassis/chassisContext';
 
@@ -26,12 +28,17 @@ import {
     type PcfNodeState,
 } from '../audio/graph';
 
-const KNOBS: readonly { key: 'cutoff' | 'resonance' | 'envAmount' | 'decay'; label: string }[] = [
-    { key: 'cutoff', label: 'Cutoff' },
-    { key: 'resonance', label: 'Reso' },
-    { key: 'envAmount', label: 'Env' },
-    { key: 'decay', label: 'Decay' },
+type PcfKnobKey = 'cutoff' | 'resonance' | 'envAmount' | 'decay';
+
+/** `lane`: the master PCF's automation parameter (its decay has none). */
+const KNOBS: readonly { key: PcfKnobKey; label: string; lane: string }[] = [
+    { key: 'cutoff', label: 'Cutoff', lane: 'pcfCutoff' },
+    { key: 'resonance', label: 'Reso', lane: 'pcfResonance' },
+    { key: 'envAmount', label: 'Env', lane: 'pcfEnvAmount' },
+    { key: 'decay', label: 'Decay', lane: 'pcfDecay' },
 ];
+
+const versionOfAssign = () => modAssignStore.getSnapshot() ?? modulationStore.getSnapshot();
 
 const TYPE_LABELS: Readonly<Record<PcfKnobs['filterType'], string>> = { lp: 'LP', bp: 'BP', hp: 'HP' };
 
@@ -122,6 +129,17 @@ export const PatchBayPcfPanel: React.FC<PatchBayPcfPanelProps> = memo(({ state, 
     // The master's knobs and pattern only exist on a running PCF.
     const songControlsDisabled = state.master && !state.live;
 
+    // While a modulator is being assigned, the master's knobs show and set its depth.
+    const target = state.master ? 'master' : null;
+    useSyncExternalStore(subscribeModAssign, versionOfAssign);
+    const knobValue = (key: PcfKnobKey, lane: string) => {
+        const assigned = assignedLaneValue(target, lane);
+        return assigned === undefined ? knobs[key] : assigned * 127;
+    };
+    const turn = (key: PcfKnobKey, lane: string, value: number) => {
+        if (!assignLaneValue(target, lane, value / 127)) onEdit({ [key]: value });
+    };
+
     const setStep = useCallback(
         (index: number, value: number) => {
             const next = [...pattern];
@@ -179,30 +197,30 @@ export const PatchBayPcfPanel: React.FC<PatchBayPcfPanelProps> = memo(({ state, 
                     inert={songControlsDisabled}
                     data-disabled={songControlsDisabled ? 'true' : undefined}
                 >
-                    {KNOBS.map(({ key, label: knobLabel }) => (
+                    {KNOBS.map(({ key, label: knobLabel, lane }) => (
                         <div key={key} className="hyphon-pcf-plate__knob">
                             <HardwareKnob
                                 mode="holographic"
                                 size={48}
                                 label={knobLabel}
-                                value={knobs[key]}
+                                value={knobValue(key, lane)}
                                 min={0}
                                 max={127}
                                 step={1}
                                 colorHex={CHASSIS_KNOB_HEX}
                                 material={chassisMaterial}
                                 testId={`pcf-knob-${key}`}
-                                onChange={(value) => onEdit({ [key]: Math.round(value) })}
+                                onChange={(value) => turn(key, lane, Math.round(value))}
                             />
                             <span className={skin.value}>
-                                {key === 'cutoff' ? formatHz(pcfKnobToHz(knobs.cutoff)) : Math.round(knobs[key])}
+                                {key === 'cutoff' ? formatHz(pcfKnobToHz(knobValue(key, lane))) : Math.round(knobValue(key, lane))}
                             </span>
                         </div>
                     ))}
                 </div>
             ) : (
             <div className="flex flex-wrap items-center gap-3">
-                {KNOBS.map(({ key, label: knobLabel }) => (
+                {KNOBS.map(({ key, label: knobLabel, lane }) => (
                     <label key={key} className={skin.label}>
                         {knobLabel}
                         <input
@@ -210,14 +228,14 @@ export const PatchBayPcfPanel: React.FC<PatchBayPcfPanelProps> = memo(({ state, 
                             min={0}
                             max={127}
                             step={1}
-                            value={knobs[key]}
+                            value={knobValue(key, lane)}
                             disabled={songControlsDisabled}
-                            onChange={(event) => onEdit({ [key]: Number(event.target.value) })}
+                            onChange={(event) => turn(key, lane, Number(event.target.value))}
                             aria-label={`Live PCF ${knobLabel}`}
                             className="w-20"
                         />
                         <span className={skin.value}>
-                            {key === 'cutoff' ? formatHz(pcfKnobToHz(knobs.cutoff)) : Math.round(knobs[key])}
+                            {key === 'cutoff' ? formatHz(pcfKnobToHz(knobValue(key, lane))) : Math.round(knobValue(key, lane))}
                         </span>
                     </label>
                 ))}

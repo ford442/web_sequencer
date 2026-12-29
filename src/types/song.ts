@@ -3,6 +3,7 @@ import type { SynthParams, Bass2Params } from './synth';
 import type { KickParams, SnareParams, HatParams } from './drums';
 import type { SamplerParams } from './sampler';
 import type { UnifiedAutomationLane, ResolvedTrakEvent } from './automation';
+import type { SongModulation } from './modulation';
 
 export interface SongStep {
   patternIndex: number;
@@ -299,6 +300,13 @@ export interface SavedSongData {
   ttsPhrases?: string[];
   /** Persisted automation lanes (from .rbs import, recordings, or AI) */
   automationLanes?: UnifiedAutomationLane[];
+  /**
+   * LFOs, envelope followers and random sources that move knobs, and the seed
+   * of their random values. Absent = none; validated on load
+   * (`normalizeModulation`). The older `*Lfo*` fields of notes and sampler
+   * banks are their own and stay where they are.
+   */
+  modulation?: SongModulation;
   /**
    * Per-track note FX chains (#1345): arp / ratchet / chord / euclid /
    * humanize. Absent = no chains; validated on load (`normalizeSongNoteFx`).

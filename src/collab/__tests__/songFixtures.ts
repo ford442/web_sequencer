@@ -6,7 +6,8 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { SavedSongData, TrackKey } from '@/types';
+import type { ModSource, SavedSongData, TrackKey } from '@/types';
+import { createModSource } from '@/audio/modulation/model';
 import { AISongImporter, parseAISongJSON } from '@/importers/ai-song';
 import { RbsImporter } from '@/importers/rbs/RbsImporter';
 import type { HyphonSong } from '@/importers/rbs';
@@ -161,6 +162,14 @@ export function kitchenSinkSong(base: SavedSongData): SavedSongData {
         embeddedSamples: { 0: 'data:audio/wav;base64,UklGRg==', 5: 'data:audio/wav;base64,AAAA' },
         ttsPhrases: ['Hello World', 'ünïcödé 🎛️ phrase', '', 'two\nlines', 'e', 'f', 'g', 'h'],
         automationLanes: [lane('lane-1'), lane('lane-2')] as SavedSongData['automationLanes'],
+        modulation: {
+            seed: 4000000000,
+            sources: [
+                { ...createModSource('lfo', 'mod-1'), shape: 'custom', customLfoShape: [0, 0.25, 1], destinations: [{ target: 'synthA', parameter: 'filterCutoff', depth: -0.25 }] } as ModSource,
+                createModSource('follower', 'mod-2'),
+                createModSource('random', 'mod-3'),
+            ],
+        },
         arrangement: {
             lengthSteps: 128,
             clips: [

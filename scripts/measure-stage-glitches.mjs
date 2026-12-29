@@ -6,6 +6,7 @@
  *
  *   --seconds=60  --pairs=2  --headless  --url=http://localhost:4173/  --quality=auto|high|low
  *   --software    use Chromium's software WebGPU adapter
+ *   --modulators  8 LFOs with 4 destinations each play (docs/automation.md, "Modulators")
  *
  * It plays the default pattern and reads `AudioContext.playbackStats` (Chrome):
  * the browser's own count of moments the audio device ran dry.
@@ -20,6 +21,27 @@ const seconds = Number(flag('seconds', 60));
 const pairs = Number(flag('pairs', 2));
 const quality = String(flag('quality', 'auto'));
 const software = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader'];
+
+/** Every source the MOD panel takes, each with every destination it takes: 32 parameters over the three synths and the strips. */
+async function addModulators(page) {
+    const synth = (target) => ['filterCutoff', 'filterResonance', 'decay', 'envMod'].map((parameter) => `${target}:${parameter}`);
+    const strips = (targets) => targets.flatMap((target) => [`${target}:mixGain`, `${target}:mixPan`]);
+    const destinations = [
+        ...['synthA', 'synthB', 'bass2'].flatMap(synth),
+        ...['synthA', 'synthB', 'bass2'].flatMap((target) => [`${target}:volume`, `${target}:drive`]),
+        ...strips(['kick', 'snare', 'closedHat', 'openHat', 'sampler', 'synthA']), 'synthB:mixPan', 'bass2:mixPan',
+    ];
+    await page.getByRole('button', { name: 'Toggle Modulators' }).click({ timeout: 120_000 });
+    for (let i = 0; i < 8; i++) {
+        await page.getByRole('button', { name: 'Add LFO' }).click();
+        for (const destination of destinations.slice(i * 4, i * 4 + 4)) {
+            await page.getByRole('combobox', { name: `Add a destination to ${i + 1} LFO` }).selectOption(destination);
+        }
+    }
+    const count = await page.getByTestId(/^mod-destination-/).count();
+    if (count !== 32) throw new Error(`expected 32 destinations, the panel has ${count}`);
+    await page.getByRole('button', { name: 'Close the modulators' }).click();
+}
 
 const browser = await chromium.launch({
     headless: Boolean(flag('headless', false)),
@@ -39,6 +61,7 @@ try {
     }, quality);
     await page.goto(new URL('?e2e=1&chassis=off', String(flag('url', 'http://localhost:4173/'))).href);
     await page.getByTestId('initialize-system').click({ timeout: 120_000 });
+    if (flag('modulators', false)) await addModulators(page);
     await page.getByRole('button', { name: 'Start Playback', exact: true }).click({ timeout: 120_000 });
     // Starting up has underruns of its own.
     await page.waitForTimeout(5000);

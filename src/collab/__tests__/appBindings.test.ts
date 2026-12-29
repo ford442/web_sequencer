@@ -13,6 +13,7 @@ import { instrumentStore } from '@/stores/instrumentStore';
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { arrangementStore, sessionDocumentStore } from '@/stores/songRecordStore';
+import { addModSource, modulationStore } from '@/stores/modulationStore';
 import { tempoMapStore } from '@/stores/tempoMapStore';
 import { audioTrackStore } from '@/stores/audioTrackStore';
 import { mixerStore, setMixerStrip } from '@/stores/mixerStore';
@@ -33,6 +34,7 @@ function resetStores(): void {
     transportMixStore.reset();
     arrangementStore.reset();
     tempoMapStore.reset();
+    modulationStore.reset();
     audioTrackStore.reset();
     mixerStore.reset();
     sessionDocumentStore.reset();
@@ -114,6 +116,12 @@ describe('app bindings: every bound domain is undoable', () => {
             read: () => automationStore.getState().lanes.length,
             write: () => automationStore.addLane(LANE),
             label: /^edit automation$/,
+        },
+        {
+            name: 'modulators',
+            read: () => modulationStore.getSnapshot()?.sources.map((s) => s.kind),
+            write: () => void addModSource('lfo'),
+            label: /^add LFO$/,
         },
         {
             name: 'arrangement',

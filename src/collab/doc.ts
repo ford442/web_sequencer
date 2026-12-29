@@ -13,7 +13,7 @@
  *                mixer (the channel strips, #1796), tempoMap (tempo and meter events, #1828)
  *   arrangement  arrangement, songStructure
  *   session      session
- *   automation   automationLanes, rbsTrakEvents
+ *   automation   automationLanes, modulation (the song's modulators), rbsTrakEvents
  *   patchBay     audioGraph, pcfFilter
  *   wam2Slots    wam2
  *   lyrics       ttsPhrases (a slot array of `Y.Text`, so two people can type at once)
@@ -73,6 +73,7 @@ export const SONG_FIELD_SUBSYSTEM: Readonly<Record<keyof SavedSongData, Exclude<
     embeddedSamples: 'assets',
     ttsPhrases: 'lyrics',
     automationLanes: 'automation',
+    modulation: 'automation',
     noteFx: 'tracks',
     rbsLoopStart: 'meta',
     rbsLoopEnd: 'meta',

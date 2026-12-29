@@ -13,6 +13,7 @@ import type { SongMeasure } from '../../../types/songMode';
 import { createEmptyTrackStorage, deriveActiveTrackSlotsFromStructure } from '../../../utils/trackStorageUtils';
 import { tilePatternAutomation } from '../automation';
 import { withAILocks } from '../locks';
+import { songModulationOf } from '../modulation';
 import { AI_TRACK_TO_TRACK_KEY, hasSongBlock, resolveSongBlock, type ResolvedAISongBlock } from '../songBlock';
 import { ttsPhrasesFor } from '../ttsPhrases';
 import { AI_SONG_TRACK_NAMES, type AIImportReport, type AISongData, type AISongTrackName, type AISongTracks } from '../types';
@@ -65,7 +66,8 @@ export function aiSongToStoreEdits(aiSong: AISongData, context: StoreEditsContex
     ambianceUrl: '',
     backgroundImage: '',
     ...ttsPhrasesFor(tracks.sampler),
-    ...(automationLanes.length > 0 ? { automationLanes } : {})
+    ...(automationLanes.length > 0 ? { automationLanes } : {}),
+    ...songModulationOf(log, aiSong.modulation),
   };
 
   // Count converted elements
@@ -167,7 +169,8 @@ function convertSongBlock(aiSong: AISongData, block: ResolvedAISongBlock, { log,
     backgroundImage: '',
     ...ttsPhrasesFor(samplerBanks),
     ...(trackParamStorage ? { trackParamStorage } : {}),
-    ...(automationLanes.length > 0 ? { automationLanes } : {})
+    ...(automationLanes.length > 0 ? { automationLanes } : {}),
+    ...songModulationOf(log, aiSong.modulation),
   };
 
   return {

@@ -12,6 +12,7 @@
  *   mixer              mixerStore (channel strips, mute, solo; #1796)
  *   session            sessionDocumentStore
  *   automationLanes    automationStore
+ *   modulation         modulationStore (LFOs, followers and random sources)
  *   noteFx             noteFxStore
  *   audioGraph         the active PatchController (patch bay)
  *
@@ -23,8 +24,9 @@
  * read back by the codec matches what `getSongData` always wrote.
  */
 
-import type { Arrangement, Pattern, SavedSongData, SongMixer, SongTempoMap, UnifiedAutomationLane } from '@/types';
+import type { Arrangement, Pattern, SavedSongData, SongMixer, SongModulation, SongTempoMap, UnifiedAutomationLane } from '@/types';
 import { normalizeMixer } from '@/audio/mixer/model';
+import { normalizeModulation } from '@/audio/modulation/model';
 import type { SessionDocument } from '@/session/types';
 import type { TrackKey } from '@/constants/appDefaults';
 import { patternStore } from '@/stores/patternStore';
@@ -38,6 +40,7 @@ import { mixerStore } from '@/stores/mixerStore';
 import type { ValueStore } from '@/stores/valueStore';
 import { audioTrackStateOf, type AudioTrackState } from '@/arrangement/audioTracks';
 import { automationStore } from '@/stores/automationStore';
+import { modulationStore } from '@/stores/modulationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
 import { NOTE_FX_TRACKS } from '@/sequencer/noteFx/types';
 import { normalizeArrangement, projectArrangement } from '@/arrangement/model';
@@ -272,6 +275,21 @@ const automationBinding: DocBinding = {
     },
 };
 
+/** `store` is injected by tests that run two tabs in one process. */
+export function createModulationBinding(store: ValueStore<SongModulation | null> = modulationStore): DocBinding {
+    const read = memoByKey((modulation: SongModulation | null): SongFieldValues => ({ modulation: modulation ?? undefined }));
+    return {
+        name: 'modulation',
+        fields: ['modulation'],
+        subscribe: store.subscribe,
+        version: store.getSnapshot,
+        read: () => read(store.getSnapshot()),
+        apply(values) {
+            store.set(normalizeModulation(values.modulation) ?? null);
+        },
+    };
+}
+
 // Only note-FX tracks count (`noteFxStore.hasChains`), as the save format has always had it.
 const noteFxRead = memoByKey((chains: ReturnType<typeof noteFxStore.getSnapshot>): SongFieldValues => ({
     noteFx: NOTE_FX_TRACKS.some((track) => chains[track] !== undefined) ? noteFxStore.exportChains() : undefined,
@@ -331,6 +349,7 @@ export function createAppBindings(): DocBinding[] {
         createMixerBinding(),
         sessionBinding,
         automationBinding,
+        createModulationBinding(),
         noteFxBinding,
         patchBayBinding,
     ];

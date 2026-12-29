@@ -13,6 +13,7 @@ import { isAudioClip } from '../../arrangement/model';
 import { isChannelAudible, isFlatEq4, normalizeMixer } from '../../audio/mixer/model';
 import { normalizeSongNoteFx } from '../../sequencer/noteFx/params';
 import { chainIsActive } from '../../sequencer/noteFx/types';
+import { hasActiveModulation } from '../../audio/modulation/model';
 import type { TrackKey } from '../../constants/appDefaults';
 import type { DrumKitType, Note, PartSequence, SavedSongData, SynthParams } from '../../types';
 import type { MixerStrip } from '../../types/song';
@@ -195,6 +196,7 @@ function timingWarnings(data: SavedSongData, ctx: CoverageContext): string[] {
   const [num, den] = data.timeSignature ?? [4, 4];
   if (num !== 4 || den !== 4) warnings.push(`The ${num}/${den} time signature is not exported: ReBirth plays 4/4.`);
   if (data.tempoMap?.tempo.length) warnings.push(`Tempo changes are not exported: ReBirth plays the whole song at ${data.tempo} BPM.`);
+  if (hasActiveModulation(data.modulation)) warnings.push('Modulators are not exported: the knobs they move stand still in ReBirth.');
   if (data.tempoMap?.meter.length) warnings.push('Time signature changes are not exported: ReBirth plays 4/4.');
   return warnings;
 }

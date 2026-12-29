@@ -18,6 +18,7 @@ import { convertHyphonLanes } from '@/stores/automationStore';
 import { normalizeSongNoteFx } from '@/sequencer/noteFx/params';
 import { normalizeArrangement, projectArrangement, songStructureToArrangement } from '@/arrangement/model';
 import { normalizeTempoMap } from '@/arrangement/tempoMap';
+import { normalizeModulation } from '@/audio/modulation/model';
 import { SAVED_SONG_DATA_VERSION_WITH_TEMPO_MAP } from '@/constants/song';
 import { audioTrackStateOf } from '@/arrangement/audioTracks';
 import { normalizeMixer } from '@/audio/mixer/model';
@@ -118,6 +119,7 @@ export function normalizeLoadedSong(song: SavedSongData, current: Partial<SavedS
         session: migrateSavedSongSession(song.version, song.session, migrateTrackStorage(song.trackStorage ?? {})),
         // Absent clears: a loaded song replaces every lane and chain.
         automationLanes: song.automationLanes && song.automationLanes.length > 0 ? song.automationLanes : undefined,
+        modulation: normalizeModulation(song.modulation),
         noteFx: Object.keys(noteFx).length > 0 ? noteFx : undefined,
         audioGraph: song.audioGraph,
     };

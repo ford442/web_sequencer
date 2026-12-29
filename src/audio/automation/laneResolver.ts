@@ -19,6 +19,8 @@
  *     the steps its clip covers;
  *   - a parameter lock of the part (`PartSequence.locks`) goes ahead of both
  *     for the length of its step (`LockLayer` in lockLanes.ts);
+ *   - the song's modulators move whatever plays after all of that, or the knob
+ *     where nothing does (`ModulationLayer` in ../modulation);
  *   - the first lane per `target:parameter` with a value wins that step;
  *   - note FX parameters are not scheduled (the step handler reads them).
  */
@@ -265,9 +267,20 @@ export function resolveLaneValue(lane: UnifiedAutomationLane, step: number): num
   return clamp01(value);
 }
 
+/** A value `at` (0–1) of the way through a step. */
+export interface ModPoint {
+  at: number;
+  value: number;
+}
+
 export interface ResolvedLaneValue {
   lane: UnifiedAutomationLane;
+  /** What the step starts with. */
   value: number;
+  /** A modulated parameter's values through the step, the first at 0 (`ModulationLayer`). */
+  points?: readonly ModPoint[];
+  /** A modulator has just let go of the parameter: `value` is where it returns to. */
+  released?: true;
 }
 
 /**
@@ -346,6 +359,12 @@ export interface LaneTimeline {
     step: number,
     songStep: number | undefined,
   ) => readonly UnifiedAutomationLane[];
+  /**
+   * Starts a pass of the song's modulators (`withModulation` sets it, and only
+   * when one moves something): called once per step in order, on what
+   * the step's lanes and locks resolved to.
+   */
+  modLayer?: () => (entries: ResolvedLaneValue[], globalStep: number, step: number) => ResolvedLaneValue[];
 }
 
 /** The pattern step and pattern index the live clock plays at `globalStep`. */
@@ -372,7 +391,8 @@ export function resolveLaneTimeline(
   const out: ResolvedLaneValue[][] = [];
   const hasClipLanes = timeline.songMode && !!timeline.arrangement?.clips.some((c) => c.kind !== 'audio' && c.lanes?.length);
   const lockStep = timeline.lockLayer?.();
-  if (lanes.length === 0 && !hasClipLanes && !lockStep) {
+  const modStep = timeline.modLayer?.();
+  if (lanes.length === 0 && !hasClipLanes && !lockStep && !modStep) {
     for (let g = 0; g < timeline.totalSteps; g++) out.push([]);
     return out;
   }
@@ -386,7 +406,8 @@ export function resolveLaneTimeline(
     }
     const songStep = timeline.songMode ? g : undefined;
     const layered = timeline.songMode ? layerClipLanes(active, timeline.arrangement, g) : active;
-    out.push(resolveLaneValuesAtStep(lockStep ? lockStep(layered, g, step, songStep) : layered, step, songStep));
+    const values = resolveLaneValuesAtStep(lockStep ? lockStep(layered, g, step, songStep) : layered, step, songStep);
+    out.push(modStep ? modStep(values, g, step) : values);
   }
   return out;
 }

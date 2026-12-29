@@ -8,6 +8,7 @@ import type { SongSnapshot } from '../constants/appDefaults'
 import { midiMapStore, useMidiMapStore } from '../stores/midiMapStore'
 import { useTransportSyncStore } from '../stores/transportSyncStore'
 import { mixPanelStore } from '../stores/mixPanelStore';
+import { modPanelStore } from '../stores/modPanelStore';
 import { stageStore } from '../stores/stageStore';
 import { useValueStore } from '../stores/valueStore';
 import { RoomButton } from './RoomButton';
@@ -90,6 +91,7 @@ export const TransportToolbar = memo(function TransportToolbar({
     const { learnMode, inputAvailable } = useMidiMapStore();
     const { telemetry } = useTransportSyncStore();
     const isMixOpen = useValueStore(mixPanelStore);
+    const isModOpen = useValueStore(modPanelStore);
     const recordTitle = useRecordTitle(isRecording);
     const slaveTempo = tempoLocked && telemetry.measuredBpm != null ? Math.round(telemetry.measuredBpm) : null;
 
@@ -337,6 +339,16 @@ export const TransportToolbar = memo(function TransportToolbar({
                     className={`${isCompactLayout ? 'mobile-tap-target ' : ''}${TAB} ${isMixOpen ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.5)] border border-purple-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
                 >
                     MIX
+                </button>
+
+                <button type="button"
+                    onClick={() => modPanelStore.set((open) => !open)}
+                    aria-pressed={isModOpen}
+                    aria-label="Toggle Modulators"
+                    title={isModOpen ? "Close the modulators" : "Open the modulators: LFOs, followers and random values that turn knobs"}
+                    className={`${isCompactLayout ? 'mobile-tap-target ' : ''}${TAB} ${isModOpen ? 'bg-pink-700 text-white shadow-[0_0_10px_rgba(219,39,119,0.5)] border border-pink-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
+                >
+                    MOD
                 </button>
 
                 {/* 3D Toggle */}

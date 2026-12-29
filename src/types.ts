@@ -13,5 +13,6 @@ export * from './types/drums';
 export * from './types/sampler';
 export * from './types/pattern';
 export * from './types/automation';
+export * from './types/modulation';
 export * from './types/engine';
 export * from './types/song';
