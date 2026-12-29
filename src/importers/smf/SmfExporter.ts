@@ -7,16 +7,21 @@
  * default) in the song's time signature;
  * song-mode export walks the full arrangement via `resolveSongTimeline` and
  * writes the concatenated result, so the file contains every measure in
- * `SongStructure` order, not just the currently-active pattern.
+ * `SongStructure` order, not just the currently-active pattern, and every
+ * tempo and time signature change of the song's tempo map.
  */
 
 import type { Arrangement, Pattern, PartSequence, Note } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
 import { resolveSongTimeline } from '../../utils/songTimeline';
 import { normalizeArrangement } from '../../arrangement/model';
-import { noteToMidi, summarizeInvalidNoteNames, ticksPerStep, DEFAULT_TIME_SIGNATURE, type TimeSignature } from '../../utils/musicTheory';
+import { noteToMidi, summarizeInvalidNoteNames, ticksPerStep, type TimeSignature } from '../../utils/musicTheory';
 import { resolveSongMeter, type TrackLengths } from '../../utils/songMeter';
+import { normalizeTempoMap } from '../../arrangement/tempoMap';
+import type { SongTempoMap } from '../../types/song';
+import { smfTempoEvents, smfTimeSignatures } from './conductor';
 import { DEFAULT_PPQ } from './SmfParser';
+import type { SmfTempoEvent, SmfTimeSignatureEvent } from './types';
 
 // A step is always a 16th note, whatever the meter — matches the importer's convention.
 const TICKS_PER_STEP = ticksPerStep(DEFAULT_PPQ);
@@ -53,6 +58,8 @@ export interface SmfExportInput {
   tempo: number;
   /** Written to the conductor track; absent = 4/4. */
   timeSignature?: TimeSignature;
+  /** Tempo and meter changes, written in song mode (#1828). */
+  tempoMap?: SongTempoMap;
   /** Song pattern length in 16th steps (each measure's length); absent = 32. */
   stepCount?: number;
   /** Per-track loop lengths, tiled into each measure like live playback. */
@@ -182,16 +189,22 @@ function buildNoteTrack(name: string, events: RawMidiEvent[]): ByteWriter {
   return writeChunk('MTrk', body);
 }
 
-function buildConductorTrack(bpm: number, numerator: number, denominator: number): ByteWriter {
+function buildConductorTrack(tempos: SmfTempoEvent[], meters: SmfTimeSignatureEvent[]): ByteWriter {
+  const u24 = (v: number) => [(v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff];
+  const events: RawMidiEvent[] = [
+    ...tempos.map((t) => ({ tick: t.tick, order: 0, bytes: [0xff, 0x51, 3, ...u24(t.microsecondsPerQuarter)] })),
+    ...meters.map((m) => ({
+      tick: m.tick, order: 1,
+      bytes: [0xff, 0x58, 4, m.numerator, Math.round(Math.log2(Math.max(1, m.denominator))), 24, 8],
+    })),
+  ].sort((a, b) => (a.tick - b.tick) || (a.order - b.order));
+
   const body = new ByteWriter();
-  const microsecondsPerQuarter = Math.round(60000000 / Math.max(1, bpm));
-  body
-    .varint(0).u8(0xff).u8(0x51).varint(3)
-    .u8((microsecondsPerQuarter >> 16) & 0xff).u8((microsecondsPerQuarter >> 8) & 0xff).u8(microsecondsPerQuarter & 0xff);
-
-  const denomPow = Math.round(Math.log2(Math.max(1, denominator)));
-  body.varint(0).u8(0xff).u8(0x58).varint(4).u8(numerator).u8(denomPow).u8(24).u8(8);
-
+  let lastTick = 0;
+  for (const ev of events) {
+    body.varint(ev.tick - lastTick).raw(ev.bytes);
+    lastTick = ev.tick;
+  }
   body.varint(0).u8(0xff).u8(0x2f).varint(0);
   return writeChunk('MTrk', body);
 }
@@ -244,8 +257,11 @@ export class SmfExporter {
       const skippedWarning = summarizeInvalidNoteNames(skippedNotes);
       if (skippedWarning) warnings.push(skippedWarning);
 
-      const [numerator, denominator] = input.timeSignature ?? DEFAULT_TIME_SIGNATURE;
-      const conductor = buildConductorTrack(input.tempo, numerator, denominator);
+      // The map belongs to the song; a pattern on its own plays at the song's tempo.
+      const tempoMap = options.useSongMode ? input.tempoMap : undefined;
+      const { events: tempos, ramps } = smfTempoEvents(input.tempo, tempoMap, DEFAULT_PPQ);
+      if (ramps > 0) warnings.push(`${ramps} tempo ramp(s) written as a tempo change on every 16th note (MIDI files have no ramps).`);
+      const conductor = buildConductorTrack(tempos, smfTimeSignatures(input.timeSignature, tempoMap, DEFAULT_PPQ));
       const ntrks = 1 + noteTrackChunks.length;
 
       const header = new ByteWriter();
@@ -283,6 +299,7 @@ export function hyphonSongFromSavedDataForSmf(songData: {
   tempo: number;
   stepCount?: number;
   timeSignature?: [number, number];
+  tempoMap?: unknown;
   trackLengths?: unknown;
 }): SmfExportInput {
   const meter = resolveSongMeter(songData);
@@ -293,6 +310,7 @@ export function hyphonSongFromSavedDataForSmf(songData: {
     currentPattern: songData.pattern,
     tempo: songData.tempo,
     timeSignature: meter.timeSignature,
+    tempoMap: normalizeTempoMap(songData.tempoMap),
     stepCount: meter.stepCount,
     trackLengths: meter.trackLengths,
   };

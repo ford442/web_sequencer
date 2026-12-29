@@ -88,7 +88,7 @@ export function useAppState() {
     const mix = useTransportMixState()
     const { tempo, tempoRef } = mix
 
-    const { audioEngine, isReady, initializeAudio, onParamChange, drumKitEngineRef, prophecyManagerRef, macroManagerRef } = useAudioEngine(pyodide, tempo)
+    const { audioEngine, isReady, initializeAudio, onParamChange, drumKitEngineRef, prophecyManagerRef, macroManagerRef } = useAudioEngine(pyodide)
     // Core sequencer transport only needs the Web Audio engine — it never touches
     // Pyodide ("Spectral Puppet"), so gating playback on Python readiness left the
     // clock permanently blocked whenever Pyodide was slow or failed to load.
@@ -205,7 +205,7 @@ export function useAppState() {
 
     const transport = useTransportHandlers({
         isInitialized: boot.isInitialized, isReady, initializeAudio, setIsInitialized: boot.setIsInitialized,
-        audioEngine, setSchedPlaying, setTempo: mix.setTempo,
+        audioEngine, setSchedPlaying,
         activeKeyboardNotesRef,
     })
 

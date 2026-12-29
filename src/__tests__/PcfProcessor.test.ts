@@ -517,7 +517,7 @@ describe('PcfProcessor', () => {
     /** Render `src` through a processor built as `compileOfflineGraph` builds the master PCF. */
     async function renderThroughLanes(lanes: import('../types').UnifiedAutomationLane[], src: Float32Array) {
       const { resolveMasterPcfTimeline } = await import('../audio/offline/offlineLaneAutomation');
-      const timeline = resolveMasterPcfTimeline(lanes, { totalSteps: bars * stepCount, stepCount, songMode: true }, stepSeconds);
+      const timeline = resolveMasterPcfTimeline(lanes, { totalSteps: bars * stepCount, stepCount, songMode: true }, { at: (step) => step * stepSeconds });
       // Pattern PCF off, as on an RBS import whose PCF only moves through lanes.
       const proc = getProcessor({ processorOptions: { enabled: false, timeline } });
       const g = globalThis as Record<string, unknown>;

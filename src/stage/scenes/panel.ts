@@ -1,5 +1,5 @@
 /** PANEL: the white chassis in a dark room, lit by nothing but the pattern it plays. */
-import { STAGE_DRUMS, STAGE_KNOBS, STAGE_VOICES, laneAt, lastAt, type StageTimeline, type StageVoice } from '../timeline';
+import { STAGE_DRUMS, STAGE_KNOBS, STAGE_VOICES, bpmAt, laneAt, lastAt, secondsAt, stepAt, stepSecondsAt, type StageTimeline, type StageVoice } from '../timeline';
 import { DRUM_COLOR, VOICE_COLOR, WHITE, blend, drawText, filterColor, flashLevel, hex, hitLevel, hue, mix, openness, scale, sectionHue, softStart } from './common';
 import type { Rgb, SceneFrame, SceneView } from './draw';
 
@@ -62,8 +62,11 @@ export function panelScene(tl: StageTimeline, t: number, view: SceneView, frame:
   const room = hue(sectionHue(tl, t));
   const kick = hitLevel(tl, 'kick', t, 0.15, view);
   // Before the first beat (-1) the first bar is shown, with no key lit.
-  const step = Math.max(-1, Math.min(tl.totalSteps - 1, Math.floor(t / tl.stepSeconds)));
-  const page = Math.floor(Math.max(0, step) / COLUMNS) * COLUMNS;
+  const step = Math.max(-1, Math.min(tl.totalSteps - 1, Math.floor(stepAt(tl, t))));
+  // The bar being played; a long one takes another page every sixteen steps.
+  const bar = tl.map.gridAt(Math.max(0, step));
+  const page = bar.startStep + Math.floor((Math.max(0, step) - bar.startStep) / COLUMNS) * COLUMNS;
+  const columns = Math.min(COLUMNS, bar.startStep + bar.stepsPerBar - page);
   const drums = STAGE_DRUMS.map((drum) => hitLevel(tl, drum, t, drum === 'openHat' ? 0.2 : 0.1, view));
   const voices = STAGE_VOICES.map((voice) => {
     const open = openness(laneAt(tl, voice, 'cutoff', t));
@@ -94,7 +97,7 @@ export function panelScene(tl: StageTimeline, t: number, view: SceneView, frame:
 
   const title = Math.min(body.hx, body.hy) * 0.09;
   drawText(base, view, 'HYPHON', body.x - body.hx * 0.92, body.y + body.hy * 0.91, title, PRINT_RED, { align: 0 });
-  drawText(base, view, `${Math.round(tl.tempo)} BPM`, body.x + body.hx * 0.92, body.y + body.hy * 0.91, title * 0.6, PRINT, { align: 1 });
+  drawText(base, view, `${Math.round(bpmAt(tl, t))} BPM`, body.x + body.hx * 0.92, body.y + body.hy * 0.91, title * 0.6, PRINT, { align: 1 });
 
   // Display well: one row per part, one column per step of this bar.
   base.box(well.x, well.y, well.hx, well.hy, 0.03, WELL_EDGE);
@@ -104,20 +107,20 @@ export function panelScene(tl: StageTimeline, t: number, view: SceneView, frame:
   const cellAt = (column: number, row: number): [number, number] => [well.x + (2 * column + 1 - COLUMNS) * cell.hx, well.y + (rows - 1 - 2 * row) * cell.hy];
   if (step >= 0) base.box(cellAt(step - page, 0)[0], well.y, cell.hx, well.hy * 0.94, 0.01, scale(room, 0.09), { add: 1 });
   for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < COLUMNS; column++) {
+    for (let column = 0; column < columns; column++) {
       const [x, y] = cellAt(column, row);
-      base.box(x, y, cell.hx * 0.78, cell.hy * 0.62, 0.008, scale(WELL, column % 4 === 0 ? 1.7 : 1.1));
+      base.box(x, y, cell.hx * 0.78, cell.hy * 0.62, 0.008, scale(WELL, (page - bar.startStep + column) % bar.stepsPerBeat === 0 ? 1.7 : 1.1));
     }
   }
-  const from = page * tl.stepSeconds;
-  const to = from + COLUMNS * tl.stepSeconds;
+  const from = secondsAt(tl, page);
+  const to = secondsAt(tl, page + columns);
   const lamp = (row: number, start: number, end: number, rgb: Rgb): void => {
-    const a = Math.max(0, Math.round((start - from) / tl.stepSeconds));
-    const b = Math.min(COLUMNS, Math.max(a + 1, Math.round((end - from) / tl.stepSeconds)));
-    if (a >= COLUMNS) return;
+    const a = Math.max(0, Math.round(stepAt(tl, start) - page));
+    const b = Math.min(columns, Math.max(a + 1, Math.round(stepAt(tl, end) - page)));
+    if (a >= columns) return;
     const [x0, y] = cellAt(a, row);
     const [x1] = cellAt(b - 1, row);
-    const sounding = t >= start && t < Math.max(end, start + tl.stepSeconds);
+    const sounding = t >= start && t < Math.max(end, start + stepSecondsAt(tl, start));
     const color = scale(rgb, sounding ? 1.2 + 1.8 * softStart(t - start, view) : 0.45);
     base.box((x0 + x1) / 2, y, (x1 - x0) / 2 + cell.hx * 0.78, cell.hy * 0.62, 0.008, color);
     if (sounding) glow.box((x0 + x1) / 2, y, (x1 - x0) / 2 + cell.hx, cell.hy, 0.01, scale(color, 0.6));
@@ -163,14 +166,14 @@ export function panelScene(tl: StageTimeline, t: number, view: SceneView, frame:
     const y = keys.y + (keyRows - 1 - 2 * row) * (keys.hy / keyRows);
     const hx = (keys.hx / perRow) * 0.8;
     const now = page + i === step;
-    const lit = now ? softStart(t - step * tl.stepSeconds, view) : 0;
+    const lit = now ? softStart(t - secondsAt(tl, step), view) : 0;
     base.box(x, y - 0.01, hx, hy, 0.014, WELL_EDGE, { alpha: 0.7, soft: 0.012 });
     base.box(x, y - lit * 0.006, hx, hy, 0.014, scale(KEY, 0.16 + 0.2 * lit), { shade: 0.25 });
     base.box(x, y + hy * 0.5, hx * 0.3, 0.008, 0.008, now ? scale(LED_RED, 0.3 + 3 * lit) : scale(LED_RED, 0.08));
     if (now) base.light(x, y + hy * 0.5, 0.2, 0.16, scale(LED_RED, 2.2 * lit));
   }
 
-  frame.camera = view.calm ? [0, 0, 1, 0] : [0, -0.012 * kick, 1 + 0.022 * kick, 0.004 * Math.sin((t / (tl.stepSeconds * 32)) * Math.PI)];
+  frame.camera = view.calm ? [0, 0, 1, 0] : [0, -0.012 * kick, 1 + 0.022 * kick, 0.004 * Math.sin((stepAt(tl, t) / 32) * Math.PI)];
   frame.trail = { keep: 0.002, grow: 0, drift: 0, gain: 0.3 };
   frame.exposure = 1 + 0.5 * flashLevel(tl, t, view);
   frame.bloom = 0.55;

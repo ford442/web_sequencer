@@ -450,6 +450,14 @@ export interface Offline303PatternData {
    * bars at 120 BPM / 44.1 kHz. Absent: byte-identical to before.
    */
   exactStepTiming?: boolean;
+  /**
+   * Seconds each step starts at, and the end of the last one (`steps.length + 1`
+   * values), in a song whose tempo changes (#1828): step `i` falls at
+   * `round(stepTimes[i] * sampleRate)`, a fractional gate end between its two
+   * steps, and `stepDurationSec` / `tempo` are not read. A table and not the
+   * tempo map: the job goes to a worker, which need not carry the map's code.
+   */
+  stepTimes?: Float64Array;
 }
 
 /**
@@ -461,6 +469,20 @@ export function stepStartFrame(step: number, stepDur: number, sampleRate: number
   if (exact) return Math.round(step * stepDur * sampleRate);
   const framesPerStep = Math.max(1, Math.round(stepDur * sampleRate));
   return Number.isInteger(step) ? step * framesPerStep : Math.round(step * framesPerStep);
+}
+
+/** Frame of each (possibly fractional) step of `pattern`, on whichever grid it asks for. */
+export function patternStepFrames(pattern: Offline303PatternData, sampleRate: number): (step: number) => number {
+  const times = pattern.stepTimes;
+  if (times) {
+    return (step) => {
+      const i = Math.min(Math.floor(step), times.length - 2);
+      return Math.round((times[i] + (step - i) * (times[i + 1] - times[i])) * sampleRate);
+    };
+  }
+  const tempo = pattern.tempo ?? 120;
+  const stepDur = pattern.stepDurationSec ?? (60 / tempo) / 4; // 16th notes
+  return (step) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
 }
 
 /** True when a step carries a `rest` or a `gate`, which only an engine with its own gate can play. */
@@ -509,9 +531,7 @@ export function playGridPattern(
   sampleRate: number,
   blockSize: number,
 ): Float32Array {
-  const tempo = pattern.tempo ?? 120;
-  const stepDur = pattern.stepDurationSec ?? (60 / tempo) / 4; // 16th notes
-  const startOf = (step: number) => stepStartFrame(step, stepDur, sampleRate, pattern.exactStepTiming);
+  const startOf = patternStepFrames(pattern, sampleRate);
   const totalFrames = startOf(pattern.steps.length);
   const out = new Float32Array(totalFrames);
   const block = new Float32Array(blockSize);

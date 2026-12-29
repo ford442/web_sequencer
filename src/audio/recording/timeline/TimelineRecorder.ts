@@ -32,6 +32,8 @@ import {
     timelineTap,
     type TimelineRecordHost,
 } from '@/stores/timelineRecordStore';
+import { songTempoMap } from '@/stores/tempoMapStore';
+import { STEPS_PER_BEAT } from '@/arrangement/tempoMap';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { transportGrid } from '@/utils/songMeter';
 import type { ImportedTake } from '../takeProtocol';
@@ -60,6 +62,8 @@ interface Run {
     session: TakeSession;
     /** Made on the first song step, which says where the song is. */
     tracker: PassTracker | null;
+    /** Song step last heard. */
+    pos: number;
     track: AudioTrackKey;
 }
 
@@ -170,7 +174,7 @@ export class TimelineRecorder {
                 patchTimelineRecord({ phase: 'ready' });
                 return;
             }
-            this.run = { session, tracker: null, track: armed };
+            this.run = { session, tracker: null, pos: 0, track: armed };
             timelineTap.onStep = (pos, time) => this.onStep(pos, Math.round(time * host.context.sampleRate));
             this.deps.setRecording(true);
             await host.playSong();
@@ -183,6 +187,7 @@ export class TimelineRecorder {
     private onStep(pos: number, frame: number): void {
         const { run } = this;
         if (!run) return;
+        run.pos = pos;
         run.tracker ??= new PassTracker(planPasses(pos));
         const state = run.tracker.step(pos, frame);
         if (state === 'done') {
@@ -218,7 +223,7 @@ export class TimelineRecorder {
                 await run.session.abort();
             } else {
                 // A swung step is up to half a step longer.
-                const stepFrames = (60 / (transportMixStore.tempoRef.current * 4)) * 1.5 * rate;
+                const stepFrames = (60 / (songTempoMap().bpmAt(run.pos / STEPS_PER_BEAT) * 4)) * 1.5 * rate;
                 const end = Math.max(now, lastStepFrame + stepFrames) + Math.max(0, latency) + TAIL_SECONDS * rate;
                 const meta = await run.session.stop(Math.ceil(end));
                 if (meta.startFrame === null) throw new Error('nothing came in from the input');

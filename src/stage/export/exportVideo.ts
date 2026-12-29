@@ -4,7 +4,7 @@
  * same timeline live STAGE uses, and the sound is the offline master rendered
  * from the same input, so the two share one time axis whatever the speed.
  */
-import { NUM_STEPS } from '@/constants';
+import { loadStemExport } from '@/utils/loadStemExport';
 import type { StemExportInput } from '@/utils/stemExportTypes';
 import { probeWebGPU } from '@/engines/backends/webgpuProbe';
 import { gpuDspActive } from '@/webgpu/gpuDspGate';
@@ -14,7 +14,7 @@ import { GpuResourceScope } from '../gpu/resourceScope';
 import { createStageRenderer } from '../gpu/stageRenderer';
 import type { StageSceneId } from '../scenes';
 import { stageSongOf } from '../stageSong';
-import { buildStageTimeline, type StageTimeline } from '../timeline';
+import { buildStageTimeline, secondsAt, type StageTimeline } from '../timeline';
 import { chooseAudioCodec, chooseVideoCodec, EXPORT_SAMPLE_RATE, videoExportGap } from './codecs';
 import { bytesOf, encodeAudio, measureAudioDelay } from './encodeAudio';
 import { masterDelay } from './masterDelay';
@@ -25,7 +25,7 @@ export interface VideoExportOptions {
   width: number;
   height: number;
   fps: 30 | 60;
-  /** Bars of the song, first included and last excluded. Whole song when absent. */
+  /** Bars of the song, as its ruler counts them, first included and last excluded. Whole song when absent. */
   bars?: readonly [from: number, to: number];
   calm: boolean;
   flashes: boolean;
@@ -159,7 +159,7 @@ async function createPainter(tl: StageTimeline, o: VideoExportOptions): Promise<
 
 /** The offline master between two song times, 48 kHz. */
 async function renderSound(input: StemExportInput, from: number, to: number, whole: boolean, o: VideoExportOptions): Promise<Float32Array[]> {
-  const { renderStemFiles } = await import('@/utils/stemExport');
+  const { renderStemFiles } = await loadStemExport();
   let master: AudioBuffer | null = null;
   let delay = 0;
   await renderStemFiles(input, {
@@ -195,9 +195,9 @@ export async function exportVideo(input: StemExportInput, o: VideoExportOptions)
   const audioChoice = await chooseAudioCodec();
 
   const tl = buildStageTimeline(stageSongOf(input));
-  const bar = (input.stepCount ?? NUM_STEPS) * tl.stepSeconds;
-  const from = o.bars ? Math.min(o.bars[0] * bar, tl.duration) : 0;
-  const to = o.bars ? Math.min(o.bars[1] * bar, tl.duration) : tl.duration;
+  const barAt = (bar: number) => Math.min(secondsAt(tl, tl.map.barStartStep(bar)), tl.duration);
+  const from = o.bars ? barAt(o.bars[0]) : 0;
+  const to = o.bars ? barAt(o.bars[1]) : tl.duration;
   const seconds = to - from;
   const frames = Math.round(seconds * o.fps);
   if (frames < 1) throw new Error('The chosen range is empty.');

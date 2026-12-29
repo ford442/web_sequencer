@@ -19,6 +19,10 @@
  * Edits preview locally and commit once on release, so a drag is one undo
  * step. The playhead follows the worklet step via `arrangementPlayhead`,
  * never React state.
+ *
+ * The song's tempo and time signature may change along the way (#1828): the
+ * tempo lane and the ruler's markers edit `tempoMapStore`, and every bar here
+ * comes from the map (`arrangement/timelineGrid.ts`).
  */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TrackKey } from '../constants/appDefaults';
@@ -32,15 +36,21 @@ import { addAudioTrack, updateAudioTrack } from '../arrangement/audioTracks';
 import { audioTrackStore } from '../stores/audioTrackStore';
 import { useValueStore } from '../stores/valueStore';
 import { useTransportMixStore } from '../stores/transportMixStore';
+import { useSongTempoMap } from '../stores/tempoMapStore';
+import { songStepClock } from '../audio/audioTracks/clipTiming';
 import { swingPercentToClock } from '../utils/musicTheory';
 import { AudioClipInspector, AudioTrackLanes, type AudioClipHandlers } from './arrangement/AudioTrackLanes';
 import { AudioWaveformCanvas } from './arrangement/AudioWaveformCanvas';
 import {
     CLICK_SLOP_PX, clipDragPatch, clipDragPreview, keyboardSplitStep, splitStepNear, type ClipDragMode,
 } from './arrangement/clipDrag';
-import { RangeBar, RangeModeButtons } from './arrangement/RangeBar';
+import { RangeModeButtons } from './arrangement/RangeBar';
 import { RecordStatus } from './arrangement/RecordLane';
 import { audioRows, waveClips } from './arrangement/takeRows';
+import { TempoEventInspector } from './arrangement/TempoEventInspector';
+import { TempoLane, TEMPO_LANE_HEIGHT } from './arrangement/TempoLane';
+import { barLines, timelineGrid } from './arrangement/timelineGrid';
+import { TimelineRuler } from './arrangement/TimelineRuler';
 import { audioFilesOf, useAudioImport } from './arrangement/useAudioImport';
 import { useTrackFreeze } from './arrangement/useTrackFreeze';
 import { arrangementPlayhead } from '../arrangement/playhead';
@@ -74,8 +84,6 @@ const HEADER_WIDTH = 92;
 const EDGE_PX = 6;
 /** Pixel width of one bar at each zoom. */
 const BAR_WIDTH: Record<ArrangementZoom, number> = { bar: 192, '4bars': 64 };
-/** Extra empty bars drawn past the loop point, so there is room to drop clips. */
-const TAIL_BARS = 4;
 
 interface DragState {
     id: string;
@@ -94,18 +102,6 @@ interface DragState {
 
 /** `data-handle` of an audio clip's top handles → the drag they start. */
 const HANDLE_MODES = new Map<string, ClipDragMode>([['fadeIn', 'fadeIn'], ['fadeOut', 'fadeOut'], ['gain', 'gain']]);
-
-function bars(steps: number, stepsPerBar: number): string {
-    const b = steps / stepsPerBar;
-    return Number.isInteger(b) ? `${b} bar${b === 1 ? '' : 's'}` : `${steps} steps`;
-}
-
-function position(step: number, stepsPerBar: number, stepsPerBeat: number): string {
-    const bar = Math.floor(step / stepsPerBar) + 1;
-    const beat = Math.floor((step % stepsPerBar) / stepsPerBeat) + 1;
-    const sixteenth = (step % stepsPerBeat) + 1;
-    return `${bar}.${beat}.${sixteenth}`;
-}
 
 export const ArrangementView = memo(function ArrangementView({
     arrangement,
@@ -135,15 +131,19 @@ export const ArrangementView = memo(function ArrangementView({
     });
     const tempo = useTransportMixStore((m) => m.tempo);
     const swing = useTransportMixStore((m) => m.swing);
-    const clock = useMemo(() => ({ tempo, swing: swingPercentToClock(swing) }), [swing, tempo]);
+    const time = useSongTempoMap();
+    const clock = useMemo(() => songStepClock(tempo, swingPercentToClock(swing), time), [swing, tempo, time]);
 
-    const { stepsPerBar, stepsPerBeat } = transportGrid(meter);
-    const pxPerStep = BAR_WIDTH[zoom] / stepsPerBar;
-    // Bar zoom snaps to beats, 4-bar zoom to bars. Shift while dragging = steps.
-    const snap = zoom === 'bar' ? stepsPerBeat : stepsPerBar;
+    const pxPerStep = BAR_WIDTH[zoom] / transportGrid(meter).stepsPerBar;
     const loopEnd = arrangementEnd(arrangement);
-    const barCount = Math.ceil(loopEnd / stepsPerBar) + TAIL_BARS;
-    const laneWidth = barCount * stepsPerBar * pxPerStep;
+    // Bar zoom snaps to beats, 4-bar zoom to bars. Shift while dragging = steps.
+    const grid = useMemo(() => timelineGrid(time, loopEnd, zoom === 'bar' ? 'beat' : 'bar'), [loopEnd, time, zoom]);
+    const lines = useMemo(() => barLines(grid, pxPerStep), [grid, pxPerStep]);
+    const { snap } = grid;
+    const laneWidth = grid.totalSteps * pxPerStep;
+    const positionOf = grid.position;
+    /** Where a clip is and how long, in words. */
+    const place = useCallback((clip: ArrangementClip) => `at ${grid.position(clip.startStep)}, ${grid.length(clip.lengthSteps, clip.startStep)}`, [grid]);
 
     const selected = arrangement.clips.find((c) => c.id === selectedId) ?? null;
 
@@ -342,13 +342,12 @@ export const ArrangementView = memo(function ArrangementView({
         onKeyDown: onClipKeyDown,
         onFocus: setSelectedId,
         onLanePointerDown: () => setSelectedId(null),
-        describe: (clip) => `at ${position(clip.startStep, stepsPerBar, stepsPerBeat)}, ${bars(clip.lengthSteps, stepsPerBar)}`,
-    }), [onClipKeyDown, onClipPointerDown, onClipPointerMove, onClipPointerUp, stepsPerBar, stepsPerBeat]);
+        describe: place,
+    }), [onClipKeyDown, onClipPointerDown, onClipPointerMove, onClipPointerUp, place]);
     const laneRows = SONG_MODE_TRACKS.length + waveRows.length + (audio.tracks.length < 8 ? 1 : 0);
 
-    const positionOf = useCallback((step: number) => position(step, stepsPerBar, stepsPerBeat), [stepsPerBar, stepsPerBeat]);
-
     const btn = 'px-2.5 py-1 text-[10px] font-bold rounded-md border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500';
+    const laneButton = 'shrink-0 w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500';
     const idle = 'bg-zinc-800 text-gray-400 border-zinc-700 hover:bg-zinc-700 hover:text-gray-200';
 
     return (
@@ -372,13 +371,13 @@ export const ArrangementView = memo(function ArrangementView({
                     ))}
                 </div>
                 <span className="font-mono text-[10px] text-gray-500 ml-2" aria-live="off">
-                    LEN {bars(loopEnd, stepsPerBar)}
+                    LEN {grid.length(loopEnd)}
                 </span>
                 <button
                     type="button"
                     aria-label="Shorten arrangement by one bar"
-                    onClick={() => onEdit((prev) => setArrangementLength(prev, arrangementEnd(prev) - stepsPerBar))}
-                    disabled={loopEnd - stepsPerBar < Math.max(1, lastClipEnd(arrangement))}
+                    onClick={() => onEdit((prev) => setArrangementLength(prev, grid.barBefore(arrangementEnd(prev))))}
+                    disabled={grid.barBefore(loopEnd) < Math.max(1, lastClipEnd(arrangement))}
                     className={`${btn} ${idle} disabled:opacity-40`}
                 >
                     - BAR
@@ -386,7 +385,7 @@ export const ArrangementView = memo(function ArrangementView({
                 <button
                     type="button"
                     aria-label="Lengthen arrangement by one bar"
-                    onClick={() => onEdit((prev) => setArrangementLength(prev, arrangementEnd(prev) + stepsPerBar))}
+                    onClick={() => onEdit((prev) => setArrangementLength(prev, grid.barAfter(arrangementEnd(prev))))}
                     className={`${btn} ${idle}`}
                 >
                     + BAR
@@ -428,7 +427,7 @@ export const ArrangementView = memo(function ArrangementView({
                 )}
                 <RangeModeButtons
                     range={arrangement.range}
-                    fallback={selected ? { startStep: selected.startStep, endStep: clipEnd(selected) } : { startStep: 0, endStep: 4 * stepsPerBar }}
+                    fallback={selected ? { startStep: selected.startStep, endStep: clipEnd(selected) } : { startStep: 0, endStep: grid.bars[4].startStep }}
                     onEdit={onEdit}
                     buttonClass={btn}
                     idleClass={idle}
@@ -459,23 +458,15 @@ export const ArrangementView = memo(function ArrangementView({
                 onDragLeave={() => setDropActive(false)}
                 onDrop={onDrop}
             >
-                <div className="relative" style={{ width: HEADER_WIDTH + laneWidth, height: RULER_HEIGHT + laneRows * ROW_HEIGHT }}>
-                    {/* Ruler */}
-                    <div className="sticky top-0 z-20 flex h-[22px] bg-[#0d1014] border-b border-gray-800" style={{ width: HEADER_WIDTH + laneWidth }}>
-                        <div className="sticky left-0 z-10 shrink-0 bg-[#0d1014] border-r border-gray-800" style={{ width: HEADER_WIDTH }} />
-                        {Array.from({ length: barCount }, (_, b) => (
-                            <div
-                                key={b}
-                                className={`shrink-0 border-l font-mono text-[10px] pl-1 leading-[22px] ${b * stepsPerBar < loopEnd ? 'border-gray-700 text-gray-500' : 'border-gray-800/50 text-gray-700'}`}
-                                style={{ width: stepsPerBar * pxPerStep }}
-                            >
-                                {zoom === 'bar' || b % 4 === 0 ? b + 1 : ''}
-                            </div>
-                        ))}
-                        <div className="absolute inset-y-0" style={{ left: HEADER_WIDTH, width: laneWidth }}>
-                            <RangeBar range={arrangement.range} pxPerStep={pxPerStep} snap={snap} position={positionOf} onEdit={onEdit} />
-                        </div>
-                    </div>
+                <div className="relative" style={{ width: HEADER_WIDTH + laneWidth, height: RULER_HEIGHT + TEMPO_LANE_HEIGHT + laneRows * ROW_HEIGHT }}>
+                    <TimelineRuler
+                        grid={grid} loopEnd={loopEnd} pxPerStep={pxPerStep} headerWidth={HEADER_WIDTH} everyBar={zoom === 'bar'}
+                        range={arrangement.range} selectedId={selectedId} onSelect={setSelectedId} onEdit={onEdit}
+                    />
+                    <TempoLane
+                        grid={grid} pxPerStep={pxPerStep} headerWidth={HEADER_WIDTH} loopEnd={loopEnd}
+                        selectedId={selectedId} onSelect={setSelectedId}
+                    />
 
                     {/* Lanes */}
                     {SONG_MODE_TRACKS.map((row) => (
@@ -488,7 +479,7 @@ export const ArrangementView = memo(function ArrangementView({
                                     title={`Render ${row.label} to an audio clip: ${isSongModeActive ? 'the song, or the LOOP / PUNCH range' : 'the current pattern'}`}
                                     onClick={() => void freeze(row.key)}
                                     disabled={freezeStatus.kind === 'busy'}
-                                    className="ml-auto shrink-0 w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                    className={`ml-auto disabled:opacity-40 ${laneButton}`}
                                 >
                                     <span aria-hidden="true">{'❄\uFE0E'}</span>
                                 </button>
@@ -497,7 +488,7 @@ export const ArrangementView = memo(function ArrangementView({
                                     aria-label={`Add ${row.label} clip`}
                                     title={`Add a clip of pattern ${(activeTrackSlots[row.key] ?? 0) + 1} after the last ${row.label} clip`}
                                     onClick={() => appendClip(row.key)}
-                                    className="shrink-0 w-5 h-5 text-xs leading-none rounded border border-zinc-700 text-gray-400 hover:text-white hover:bg-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                    className={laneButton}
                                 >
                                     +
                                 </button>
@@ -507,7 +498,7 @@ export const ArrangementView = memo(function ArrangementView({
                                 data-track={row.key}
                                 style={{
                                     width: laneWidth,
-                                    backgroundImage: `repeating-linear-gradient(to right, rgba(255,255,255,0.05) 0 1px, transparent 1px ${stepsPerBar * pxPerStep}px)`,
+                                    ...lines,
                                 }}
                                 onPointerDown={() => setSelectedId(null)}
                                 onDoubleClick={(e) => onLaneDoubleClick(e, row.key)}
@@ -533,7 +524,7 @@ export const ArrangementView = memo(function ArrangementView({
                                             tabIndex={0}
                                             data-clip-id={clip.id}
                                             aria-pressed={isSelected}
-                                            aria-label={`${row.label} clip, pattern ${clip.patternSlot + 1}, at ${position(clip.startStep, stepsPerBar, stepsPerBeat)}, ${bars(clip.lengthSteps, stepsPerBar)}${clip.loop ? '' : ', one-shot'}${clip.lanes?.length ? ', automated' : ''}`}
+                                            aria-label={`${row.label} clip, pattern ${clip.patternSlot + 1}, ${place(clip)}${clip.loop ? '' : ', one-shot'}${clip.lanes?.length ? ', automated' : ''}`}
                                             className={`absolute top-[3px] bottom-[3px] rounded-[4px] border overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${isSelected ? 'ring-1 ring-white/70' : ''}`}
                                             style={{
                                                 left: clip.startStep * pxPerStep,
@@ -577,7 +568,7 @@ export const ArrangementView = memo(function ArrangementView({
                     {audio.tracks.length > 0 && (
                         <AudioWaveformCanvas
                             scrollRef={scrollRef}
-                            top={RULER_HEIGHT + SONG_MODE_TRACKS.length * ROW_HEIGHT}
+                            top={RULER_HEIGHT + TEMPO_LANE_HEIGHT + SONG_MODE_TRACKS.length * ROW_HEIGHT}
                             headerWidth={HEADER_WIDTH}
                             laneWidth={laneWidth}
                             rowHeight={ROW_HEIGHT}
@@ -599,7 +590,7 @@ export const ArrangementView = memo(function ArrangementView({
                         laneWidth={laneWidth}
                         pxPerStep={pxPerStep}
                         clock={clock}
-                        barPx={stepsPerBar * pxPerStep}
+                        barLines={lines}
                         loopEnd={loopEnd}
                         handlers={audioHandlers}
                         importing={importStatus.kind === 'busy'}
@@ -627,7 +618,7 @@ export const ArrangementView = memo(function ArrangementView({
                         clip={selected}
                         track={audio.tracks.find((t) => t.id === selected.track) ?? null}
                         media={audio.media[selected.mediaId] ?? null}
-                        position={position(selected.startStep, stepsPerBar, stepsPerBeat)}
+                        position={positionOf(selected.startStep)}
                         onClipPatch={(patch) => commit(selected.id, patch)}
                         onTrackStrip={(id, patch) => audioTrackStore.set((prev) => updateAudioTrack(prev, id, patch))}
                         onSplit={() => splitByKey(selected)}
@@ -637,7 +628,7 @@ export const ArrangementView = memo(function ArrangementView({
                 ) : selected ? (
                     <>
                         <span className="font-bold text-gray-200">
-                            {SONG_MODE_TRACKS.find((r) => r.key === selected.track)?.label} @ {position(selected.startStep, stepsPerBar, stepsPerBeat)}
+                            {SONG_MODE_TRACKS.find((r) => r.key === selected.track)?.label} @ {positionOf(selected.startStep)}
                         </span>
                         <label className="flex items-center gap-1">
                             PATTERN
@@ -684,7 +675,9 @@ export const ArrangementView = memo(function ArrangementView({
                         </button>
                     </>
                 ) : (
-                    <span>Double-click a lane or press + to add a clip · drop an audio file to add an audio clip · drag to move · drag edges to trim · Alt+click or S splits · audio: top handles fade and gain, Alt+drag slips · arrows move, Shift+arrows resize, ↑↓ gain, L loop, Del delete</span>
+                    <TempoEventInspector key={selectedId} id={selectedId} grid={grid} buttonClass={btn}>
+                        <span>Double-click a lane or press + to add a clip · drop an audio file to add an audio clip · drag to move · drag edges to trim · Alt+click or S splits · audio: top handles fade and gain, Alt+drag slips · arrows move, Shift+arrows resize, ↑↓ gain, L loop, Del delete</span>
+                    </TempoEventInspector>
                 )}
             </div>
             {selected && isPatternClip(selected) && <ClipLanePanel key={selected.id} clip={selected} onEdit={onEdit} />}

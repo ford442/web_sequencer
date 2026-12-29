@@ -3,6 +3,7 @@ import type { Arrangement, AudioEngine, Pattern, PartSequence, SynthParams, Bass
 import type { TrackKey } from '../../constants/appDefaults'
 import type { AlignmentResult } from '../../engines/rubberband/PhonemeAligner'
 import type { PyodideLike } from '../../utils/pyodideBuffers'
+import { tempoMapStore } from '../../stores/tempoMapStore'
 import { transportMixStore } from '../../stores/transportMixStore'
 
 export function useSongHandlers(deps: {
@@ -98,11 +99,12 @@ export function useSongHandlers(deps: {
             downloadXM(result.bytes);
             // The .xm still downloaded; surface anything the format could not hold.
             if (result.truncationMessage) showToast(result.truncationMessage, 'error');
+            else if (tempoMapStore.ref.current?.tempo.length) showToast(`XM export plays at ${tempoRef.current} BPM throughout: tempo changes are not in the file`, 'error');
         }).catch((e: unknown) => {
             console.error('XM export failed:', e);
             showToast('XM export failed', 'error');
         });
-    }, [buildXmExport, showToast]);
+    }, [buildXmExport, showToast, tempoRef]);
 
     return {
         handleSongModeToggle,

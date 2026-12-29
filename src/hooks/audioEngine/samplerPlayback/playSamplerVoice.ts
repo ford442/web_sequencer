@@ -9,10 +9,14 @@ import { samplerOutput, type PlaySamplerVoiceFn, type SamplerPlaybackRefs } from
 import type { ConcatenativeHybrid } from "../../../engines/rubberband/ConcatenativeHybrid";
 import { connectVowelCrossfade, planVowelLayer, type VowelLayerRole } from "./vowelLayer";
 
-/** `context` is the live AudioContext, or the OfflineAudioContext of a vocal freeze. */
+/**
+ * `context` is the live AudioContext, or the OfflineAudioContext of a vocal freeze.
+ * `currentTempo` gives the tempo of the step being played: synced gates, LFOs and
+ * envelopes of its notes run at it (#1828).
+ */
 export function createPlaySamplerVoice(
   context: BaseAudioContext,
-  tempo: number,
+  currentTempo: () => number,
   refs: SamplerPlaybackRefs,
   vowelHybrid: () => ConcatenativeHybrid | null = () => null,
 ): PlaySamplerVoiceFn {
@@ -26,6 +30,7 @@ export function createPlaySamplerVoice(
     pitchOffsetSemitones = 0,
     tuning,
   ) => {
+    const tempo = currentTempo();
     const multisampleBank = refs.multisampleBanksRef.current.get(params.sampleName);
     const legacyBuffer = refs.loadedSampleBuffersRef.current.get(params.sampleName);
     const buffer = multisampleBank?.baseBuffer || legacyBuffer;

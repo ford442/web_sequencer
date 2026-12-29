@@ -181,6 +181,8 @@ export interface OfflineMasterPcfOptions {
     settings?: PcfSettings | null;
     /** Tempo the pattern PCF steps at; required for `settings` to move. */
     tempo?: number;
+    /** Seconds of each step, for a song whose tempo changes (#1828): the pattern moves on these. */
+    stepTimes?: readonly number[];
 }
 
 /** Whether `options` gives the PCF anything to do. */
@@ -477,7 +479,7 @@ export async function compileOfflineGraph(
               timeline: pcfOptions?.timeline,
               settings: pcfOptions?.settings ?? null,
               transport: pcfOptions?.settings?.enabled && pcfOptions.tempo
-                  ? { playing: true, bpm: pcfOptions.tempo }
+                  ? { playing: true, bpm: pcfOptions.tempo, stepTimes: pcfOptions.stepTimes }
                   : undefined,
           })
         : null;
@@ -511,7 +513,7 @@ export async function compileOfflineGraph(
                 const lanes = config.followMasterLanes && (pcfOptions?.timeline?.length ?? 0) > 0;
                 pcfNodeOptions.set(request.nodeId, { stepping, lanes });
                 return {
-                    ...(stepping && pcfTempo ? { transport: { playing: true, bpm: pcfTempo } } : {}),
+                    ...(stepping && pcfTempo ? { transport: { playing: true, bpm: pcfTempo, stepTimes: pcfOptions?.stepTimes } } : {}),
                     ...(lanes ? { timeline: pcfOptions?.timeline } : {}),
                 };
             },

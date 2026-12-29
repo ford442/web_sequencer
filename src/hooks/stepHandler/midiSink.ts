@@ -13,7 +13,7 @@ import { midiOutStore } from '../../stores/midiOutStore';
 import type { PartSequence } from '../../types';
 import { noteToMidi } from '../../utils/musicTheory';
 import { trackLoopLength } from '../../utils/songMeter';
-import { automationValue, type StepContext } from './stepContext';
+import { automationValue, noteStepTime, type StepContext } from './stepContext';
 
 /** A drum hit has no length of its own. */
 const DRUM_GATE_SEC = 0.05;
@@ -43,7 +43,8 @@ export function playMidiNote(ctx: StepContext, n: MidiStepNote): void {
     }
     if (pitches.length === 0) return;
 
-    const { stepTime, meter } = ctx;
+    const { meter } = ctx;
+    const stepTime = noteStepTime(ctx, n.lengthSteps);
     const time = n.at + (n.microtiming ? n.microtiming * stepTime : 0);
     const retrigger = Math.max(1, Math.floor(n.retrigger || 1));
     const lengthSteps = n.lengthSteps ?? 1;

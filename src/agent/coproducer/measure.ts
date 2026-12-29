@@ -4,7 +4,9 @@
  * (`agent/audioMetrics.ts`), boiled down to what an agent can act on.
  */
 
-import { analyzeAudio, mixDown, parseWav, spectralCentroid, stepsPerBar, type AudioMetrics } from '../audioMetrics';
+import { analyzeAudio, mixDown, parseWav, spectralCentroid, stepsPerBar, type AudioMetrics, type BarGrid } from '../audioMetrics';
+import { createTempoMap, STEPS_PER_BEAT, type TempoMapSource } from '../../arrangement/tempoMap';
+import type { SongTempoMap } from '../../types/song';
 import type { AgentRenderResult } from '../agentApi';
 import type { OfflineAutomationReport } from '../../audio/offline/offlineLaneAutomation';
 
@@ -60,10 +62,16 @@ function summarize(metrics: AudioMetrics, channels: readonly Float32Array[], sam
 
 export function measureRender(
     render: AgentRenderResult,
-    song: { tempo: number; timeSignature?: readonly [number, number] },
+    song: Pick<TempoMapSource, 'tempo' | 'timeSignature'>,
     options: { bars: boolean },
 ): MeasureReport {
-    const grid = { stepSeconds: 15 / song.tempo, stepsPerBar: stepsPerBar(song.timeSignature) };
+    // The render says so when it followed the song's tempo map (song mode only).
+    const tempoMap = render.metadata.tempoMap ? createTempoMap({ ...song, tempoMap: render.metadata.tempoMap as SongTempoMap }) : null;
+    const grid: BarGrid = {
+        stepSeconds: 15 / song.tempo,
+        stepsPerBar: stepsPerBar(song.timeSignature),
+        ...(tempoMap ? { barSeconds: (bar: number) => tempoMap.beatToSeconds(tempoMap.barStartStep(bar) / STEPS_PER_BEAT) } : {}),
+    };
     let master: MeasureReport['master'] | null = null;
     let seconds = 0;
     const stems: Record<string, LevelSummary> = {};

@@ -97,6 +97,54 @@ A clip can carry its own lanes (`ArrangementClip.lanes`): the same
   `normalizeArrangement` keeps valid lanes (bad points dropped, points sorted);
   a v5 file without clip lanes loads unchanged.
 
+## Tempo and meter
+
+A song has one tempo and one time signature (`transportMixStore`), and may have a
+**tempo map** on top (#1828): events that change either along the arrangement.
+
+```ts
+interface SongTempoMap {
+  tempo: { id; beat; bpm; curve: 'step' | 'ramp' }[];   // beat = quarter notes from the song start
+  meter: { id; bar; numerator; denominator }[];         // bar counts from 0, in the meters before it
+}
+```
+
+- Ahead of the first event the song's own tempo and time signature rule. A `step`
+  event holds until the next one; a `ramp` moves to the next one's BPM in a
+  straight line over the beats, and holds when there is no next one.
+- **`src/arrangement/tempoMap.ts` is the only place that turns beats into
+  seconds**, pure and with no React: `createTempoMap()` gives `beatToSeconds`,
+  its inverse `secondsToBeat`, `bpmAt`, `barBeatAt`, `gridAt(step)` and
+  `barStartStep(bar)`. Seconds over a ramp are the exact integral, not a sum of
+  steps. Ask it; do not multiply by `60 / tempo` for anything on the song's
+  timeline.
+- `tempoMapStore` holds the events and `songTempoMap()` the compiled map, the same
+  object until something changes. Edits go through `tempoMapEdit.ts`.
+- **A song without events is untouched.** Every reader checks `hasTempoEvents` and
+  keeps its constant-tempo arithmetic, so such a song renders bit-identically and
+  saves the same bytes. `SavedSongData.tempoMap` is optional; only a song that has
+  one is saved as v9.
+- **Only the arrangement has a map.** A pattern (`LOOP PATT`), the session grid and
+  their exports play at the song's own tempo.
+
+Who asks the map:
+
+| Reader | How |
+| --- | --- |
+| Live transport | `songClock` (`src/midi/clock/songClock.ts`) sends the clock worklet a table of step times, 256 steps ahead, on the audio clock. The step handler reads each step's own BPM, so note lengths, synced delays, LFOs and the PCF follow |
+| Metronome, count-in | the meter and the beat of the bar being played |
+| MIDI clock out | 24 pulses on every beat of the map: [midi-clock-sync.md](audio-engine/midi-clock-sync.md) |
+| Rooms | every peer builds the table from the shared song: [collab.md](collab.md) |
+| Stems, mix, freeze, song preview | `StepTiming` (`stepTiming.ts`): where each step begins and how long it is |
+| Audio clips | start where the map puts their step, then run in real time |
+| STAGE, video export | bar, beat and BPM of the moment; "Bars" are the ruler's |
+| SMF | the conductor track, both ways: [SMF_IMPORT_PIPELINE.md](audio-engine/SMF_IMPORT_PIPELINE.md) |
+| `.rbs`, XM, AI song format | one tempo only. The export says that the changes are lost |
+| SET mode | bar lengths of each song: [set-mode.md](set-mode.md) |
+
+Swing moves every second step by a share of the step, in beats, before the map
+turns it into seconds.
+
 ## Song Mode compatibility
 
 - `useSongModeState` stores only the arrangement. `songStructure` is
@@ -155,6 +203,18 @@ Finishing a capture replaces the arrangement (one undo step) and opens ARR.
   left edge to trim the head (the notes stay in place). Bar zoom snaps to beats,
   4-bar zoom to bars, and Shift snaps to steps. A drag commits once on release,
   as one undo step.
+- **Tempo lane (top):** double-click adds a point on the grid, dragging moves it
+  (Shift: single steps and tenths of a BPM), a right-click removes it. `+ BPM` adds
+  one at the playhead. From the keyboard: arrows (Alt for fine), `R` step or ramp,
+  Del.
+- **Meter markers (ruler):** double-click a bar, or `+ MTR` for the playhead's bar.
+  ←/→ move a marker by a bar, Del removes it. Grid lines, snapping, clip positions,
+  the song's length and `± BAR` follow (`arrangement/timelineGrid.ts`). With more
+  than one meter, dragging snaps to the longest step that fits every bar line.
+- The selected event is edited in numbers in the inspector row.
+- **BPM in the transport** (`stores/transportTempo.ts`): the tempo at the playhead.
+  In a song with tempo events `−`, `+` and TAP change the event that rules there,
+  or the song's own tempo ahead of the first one.
 - **Keyboard (focused clip):** ←/→ move, Shift+←/→ resize, Alt for step snap,
   `L` loop, Del delete.
 
@@ -164,6 +224,9 @@ Finishing a capture replaces the arrangement (one undo step) and opens ARR.
 - Clip lanes on export: `src/__tests__/arrangementExport.test.ts` (XM, `.rbs`),
   `src/utils/__tests__/stemExport.automation.test.ts`,
   `src/utils/__tests__/clipLanes.preview.test.ts`
+- Tempo map: `src/arrangement/__tests__/tempoMap*.test.ts`, live against offline
+  step times in `src/midi/clock/__tests__/songClock.test.ts`, the lane in
+  `src/components/arrangement/__tests__/TempoLane.test.tsx`
 - Linear player: `src/hooks/__tests__/useStepHandler.arrangement.test.ts`
 - Save/load: `src/hooks/__tests__/useSongStorage.arrangement.test.ts`
 - Capture: `src/session/__tests__/captureArrangement.test.ts`
@@ -176,6 +239,6 @@ Finishing a capture replaces the arrangement (one undo step) and opens ARR.
 
 ## Not in v1
 
-Per-clip meter changes, clip
+Tempo or meter per clip, clip
 colours and names, an ARR button in the mobile dock, Ableton Link, and
 multi-user editing.

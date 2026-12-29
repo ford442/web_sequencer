@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSongStorage, type SongStorageDeps } from '../useSongStorage';
 import { transportMixStore } from '../../stores/transportMixStore';
+import { tempoMapStore } from '../../stores/tempoMapStore';
 import { SAVED_SONG_DATA_VERSION } from '../../constants';
 import { UPDATED_INITIAL_PATTERN } from '../../constants/appDefaults';
 import type { SavedSongData } from '../../types';
@@ -35,7 +36,10 @@ function makeDeps(): SongStorageDeps {
 }
 
 describe('useSongStorage song meter', () => {
-  afterEach(() => transportMixStore.reset());
+  afterEach(() => {
+    transportMixStore.reset();
+    tempoMapStore.reset();
+  });
 
   it('writes the meter with the current schema version (6)', async () => {
     transportMixStore.setStepCount(24);
@@ -72,5 +76,31 @@ describe('useSongStorage song meter', () => {
     } as unknown as SavedSongData;
     await act(() => result.current.loadCloudData(v4, 'song'));
     expect(transportMixStore.getMeter()).toEqual({ stepCount: 12, timeSignature: [6, 8], trackLengths: { kick: 8 }, swing: 66 });
+  });
+
+  it('writes no trace of the tempo map for a song without events (#1828)', async () => {
+    const { result } = renderHook(() => useSongStorage(makeDeps()));
+    const before = JSON.stringify(await result.current.getSongData());
+    expect(before).not.toContain('tempoMap');
+    expect(JSON.parse(before)).toMatchObject({ version: 8 });
+    // Events that came and went leave the same bytes.
+    tempoMapStore.set({ tempo: [{ id: 'a', beat: 4, bpm: 90, curve: 'step' }], meter: [] });
+    tempoMapStore.set(null);
+    expect(JSON.stringify(await result.current.getSongData())).toBe(before);
+  });
+
+  it('round-trips tempo and meter events, and a song without them clears them', async () => {
+    const { result } = renderHook(() => useSongStorage(makeDeps()));
+    const tempoMap: SavedSongData['tempoMap'] = {
+      tempo: [{ id: 'a', beat: 16, bpm: 90, curve: 'step' }, { id: 'b', beat: 32, bpm: 90.5, curve: 'ramp' }],
+      meter: [{ id: 'm', bar: 4, numerator: 3, denominator: 4 }],
+    };
+    const v9 = { version: 9, pattern: UPDATED_INITIAL_PATTERN, tempo: 120, tempoMap } as unknown as SavedSongData;
+    await act(() => result.current.loadCloudData(v9, 'song'));
+    expect(tempoMapStore.getSnapshot()).toEqual(tempoMap);
+    expect(await result.current.getSongData()).toMatchObject({ version: 9, tempo: 120, tempoMap });
+    const v8 = { version: 8, pattern: UPDATED_INITIAL_PATTERN, tempo: 100 } as unknown as SavedSongData;
+    await act(() => result.current.loadCloudData(v8, 'song'));
+    expect(tempoMapStore.getSnapshot()).toBeNull();
   });
 });

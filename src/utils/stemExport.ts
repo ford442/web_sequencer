@@ -143,7 +143,7 @@ export async function renderStemFiles(
         liveMaster: masterChain === 'live-patch',
         signal,
     });
-    const { timeline, targetLength, stepSeconds, automationLanes, laneTimeline, mixer, automation, noteFxFor } = parts;
+    const { timeline, targetLength, timing, mapSource, automationLanes, laneTimeline, mixer, automation, noteFxFor } = parts;
 
     // Mute and solo are honored here: a silenced track is rendered as silence
     // rather than omitted, so the ZIP keeps a stable file set and the master
@@ -156,6 +156,7 @@ export async function renderStemFiles(
     // in `report.voices303` (stemExport303.ts).
     const stem303 = createStem303Renderer({
         tempo: input.tempo,
+        timing: mapSource && timing,
         sampleRate,
         signal,
         lanes: automationLanes,
@@ -171,7 +172,7 @@ export async function renderStemFiles(
     const audio = useSongMode && input.arrangement
         ? await renderAudioTrackStems({
             arrangement: input.arrangement, audio: input.audioTracks ?? audioTrackStore.getSnapshot(),
-            tempo: input.tempo, sampleRate, frames: targetLength,
+            clock: parts.clock, sampleRate, frames: targetLength,
             isAudible: (track) => trackMuteSoloStore.isAudible(track),
         })
         : { stems: [], missingMedia: [] };
@@ -317,9 +318,10 @@ export async function renderStemFiles(
                 loudness: { settings: exportLimiter },
                 masterPcf: {
                     // Steps on the same clock the render length is cut from.
-                    timeline: resolveMasterPcfTimeline(automationLanes, laneTimeline, stepSeconds),
+                    timeline: resolveMasterPcfTimeline(automationLanes, laneTimeline, timing),
                     settings: pcfSettings,
                     tempo: input.tempo,
+                    ...(mapSource ? { stepTimes: Array.from({ length: timeline.totalSteps }, (_, step) => timing.at(step)) } : {}),
                 },
             });
             if (bounced.report.masterPcf !== 'rendered') {
@@ -448,6 +450,8 @@ export async function renderStemFiles(
 
     const metadata = {
         tempo: input.tempo,
+        /** Tempo and meter events the stems follow (#1828): quarter-note beats from the start, and bars from 0. */
+        ...(useSongMode && input.tempoMap ? { tempoMap: input.tempoMap } : {}),
         loudness: masterLoudness,
         /** Channels, ceiling and measured true peak of `master.wav` (see `MasterStemReport`). */
         master: masterReport,

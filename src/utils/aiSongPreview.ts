@@ -11,6 +11,7 @@
  * as skipped with a reason instead of being quietly dropped from the mix.
  */
 
+import { uniformStepTiming } from '../arrangement/stepTiming';
 import {
     convertAISong,
     type AIImportErrorDetails,
@@ -267,7 +268,7 @@ export async function renderSongPreview(
         mixer: songMixer,
         lanes: song.automationLanes ?? [],
         timeline: laneTimeline,
-        stepSeconds: stepDurationSeconds(tempo),
+        timing: uniformStepTiming(stepDurationSeconds(tempo), tempo),
         sampleRate,
         reverbType: transportMixStore.getSnapshot().reverbType,
         sends: true,
@@ -343,7 +344,7 @@ export async function renderSongPreview(
         sampleRatePref: options.sampleRatePref,
         liveSampleRate: options.liveSampleRate ?? null,
         masterPcf: {
-            timeline: resolveMasterPcfTimeline(song.automationLanes ?? [], laneTimeline, stepDurationSeconds(tempo)),
+            timeline: resolveMasterPcfTimeline(song.automationLanes ?? [], laneTimeline, uniformStepTiming(stepDurationSeconds(tempo), tempo)),
             settings: song.pcfFilter ? pcfFilterToPcfSettings(song.pcfFilter) : null,
             tempo,
         },

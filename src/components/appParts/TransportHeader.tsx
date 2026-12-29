@@ -6,7 +6,7 @@ import { TransportToolbar } from '../TransportToolbar'
 import { EngineStatusPill } from '../EngineStatusPill'
 
 const TRANSPORT_KEYS = [
-  'songStorage', 'activeSongSlot', 'tempo', 'isRecording', 'isPlaying', 'isSongModeOpen', 'isSessionOpen',
+  'songStorage', 'activeSongSlot', 'isRecording', 'isPlaying', 'isSongModeOpen', 'isSessionOpen',
   'isArrangementOpen', 'setIsArrangementOpen',
   'loadSong', 'handleSaveSong', 'handleClearPattern', 'handleTempoHoldStart', 'handleTempoHoldEnd',
   'handleTempoKeyDown', 'handlePanic', 'handlePlayToggle', 'setIsRecording', 'setIsSongModeOpen',
@@ -23,7 +23,6 @@ export const TransportHeader = React.memo(({ onToggleCompact, isCompactLayout }:
   const {
     songStorage,
     activeSongSlot,
-    tempo,
     isRecording,
     isPlaying,
     isSongModeOpen,
@@ -70,7 +69,6 @@ export const TransportHeader = React.memo(({ onToggleCompact, isCompactLayout }:
     <TransportToolbar
       songStorage={songStorage}
       activeSongSlot={activeSongSlot}
-      tempo={tempo}
       isRecording={isRecording}
       isPlaying={isPlaying}
       isSongModeOpen={isSongModeOpen}

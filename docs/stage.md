@@ -17,6 +17,8 @@ app state ─ stageSong.ts ─ buildStageTimeline ─┬─ live:   liveClock �
   words and sections, in seconds on the straight grid of the offline renders. It reads no store, clock
   or `Math.random`; scenes take their randomness from `stageRandom(timeline, …)`, which is seeded.
   Pattern mode is one looped clip per track (`patternAsSong`), so there is a single path.
+  It carries the song's tempo map, so steps, bars and BPM follow every change (`secondsAt`, `stepAt`, `bpmAt`;
+  [arrangement.md](arrangement.md)). "Bars" in the export are the bars of the arrangement's ruler.
 - **Scenes** (`scenes/`). `scene(timeline, time, size) → shapes`. **Panel** is the chassis with its
   knobs, pads and step lights; **Acid** the 303 lines as ribbons that bend on slides; **Words** the
   lyrics, one phoneme behind every letter (`words.ts`).

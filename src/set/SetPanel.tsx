@@ -120,7 +120,7 @@ function SongRow({ song, position, count, info, placed, onMove, onRemove, onTrim
                     to
                     <BarField label={`Last bar of ${name}`} value={placed.toBar} max={info.bars}
                         onCommit={(bar) => onTrim(placed.fromBar, bar).toBar} />
-                    of {info.bars}, {Math.round(info.tempo * 10) / 10} BPM
+                    of {info.bars}, {info.tempoChanges ? 'from ' : ''}{Math.round(info.tempo * 10) / 10} BPM
                 </div>
             ) : (
                 <p className="text-[10px] text-amber-300">Missing: this song was deleted. The set skips it.</p>

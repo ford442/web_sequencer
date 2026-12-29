@@ -169,7 +169,7 @@ export const PianoRollNode = React.memo(() => {
 })
 
 const DOCK_KEYS = [
-    'isPlaying', 'isRecording', 'tempo', 'isSongModeOpen', 'isSessionOpen',
+    'isPlaying', 'isRecording', 'isSongModeOpen', 'isSessionOpen',
     'handlePlayToggle', 'setIsRecording', 'handleTempoHoldStart', 'handleTempoHoldEnd',
     'setIsSongModeOpen', 'setIsSessionOpen', 'handlePanic',
 ] as const
@@ -180,7 +180,6 @@ export const MobileTransportNode = React.memo(() => {
         <MobileTransportDock
             isPlaying={s.isPlaying}
             isRecording={s.isRecording}
-            tempo={s.tempo}
             isSongModeOpen={s.isSongModeOpen}
             isSessionOpen={s.isSessionOpen}
             onPlayToggle={() => void s.handlePlayToggle()}

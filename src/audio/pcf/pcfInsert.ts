@@ -237,11 +237,14 @@ export class PcfInsert implements PcfLaneTarget {
 
 const live = new Set<PcfInsert>();
 let lastTransport: { playing: boolean; bpm: number } | null = null;
+/** The song's tempo map times the patterns: each step is sent, with its time (#1828). */
+let mapped = false;
 
 export function registerPcfInsert(insert: PcfInsert): void {
     live.add(insert);
     if (lastTransport && !insert.master) {
         insert.setTransport(lastTransport.playing, lastTransport.bpm, lastTransport.playing ? 0 : undefined);
+        if (mapped) insert.effect.setExternalSteps(true);
     }
 }
 
@@ -259,6 +262,7 @@ export function disposeLivePcfInserts(): void {
     for (const insert of [...live]) insert.dispose();
     live.clear();
     lastTransport = null;
+    mapped = false;
 }
 
 /**
@@ -266,16 +270,42 @@ export function disposeLivePcfInserts(): void {
  * `stepIndex` restarts the patterns (play from the top).
  */
 export function broadcastPcfTransport(
-    master: Pick<PcfEffect, 'setTransport'> | null,
+    master: Pick<PcfEffect, 'setTransport' | 'setExternalSteps'> | null,
     playing: boolean,
     bpm: number,
     stepIndex?: number,
 ): void {
     lastTransport = { playing, bpm };
+    if (!playing) setMapped(master, false);
     master?.setTransport(playing, bpm, stepIndex);
     for (const insert of live) {
         if (!insert.master) insert.setTransport(playing, bpm, stepIndex);
     }
+}
+
+function setMapped(master: Pick<PcfEffect, 'setExternalSteps'> | null, on: boolean): void {
+    if (on === mapped) return;
+    mapped = on;
+    master?.setExternalSteps(on);
+    for (const insert of live) if (!insert.master) insert.effect.setExternalSteps(on);
+}
+
+/** The patterns stop counting for themselves and take the steps `broadcastPcfStep` sends, or go back to it at `stepIndex`. */
+export function broadcastPcfMapped(
+    master: Pick<PcfEffect, 'setTransport' | 'setExternalSteps'> | null,
+    on: boolean,
+    bpm: number,
+    stepIndex: number,
+): void {
+    if (on === mapped) return;
+    setMapped(master, on);
+    if (!on) broadcastPcfTransport(master, true, bpm, stepIndex);
+}
+
+/** One pattern step, at its time in a song whose tempo changes. */
+export function broadcastPcfStep(master: Pick<PcfEffect, 'setPatternStep'> | null, step: number, audioTime: number): void {
+    master?.setPatternStep(step, audioTime);
+    for (const insert of live) if (!insert.master) insert.effect.setPatternStep(step, audioTime);
 }
 
 /**

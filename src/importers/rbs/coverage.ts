@@ -194,6 +194,8 @@ function timingWarnings(data: SavedSongData, ctx: CoverageContext): string[] {
   }
   const [num, den] = data.timeSignature ?? [4, 4];
   if (num !== 4 || den !== 4) warnings.push(`The ${num}/${den} time signature is not exported: ReBirth plays 4/4.`);
+  if (data.tempoMap?.tempo.length) warnings.push(`Tempo changes are not exported: ReBirth plays the whole song at ${data.tempo} BPM.`);
+  if (data.tempoMap?.meter.length) warnings.push('Time signature changes are not exported: ReBirth plays 4/4.');
   return warnings;
 }
 

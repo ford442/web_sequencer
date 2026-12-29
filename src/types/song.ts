@@ -197,6 +197,33 @@ export interface ArrangementRange {
   mode: ArrangementRangeMode;
 }
 
+/** How the tempo gets to the next event: held, or a straight line of BPM over beats. */
+export type TempoCurve = 'step' | 'ramp';
+
+/** From `beat` (quarter notes from song step 0) on, the tempo is `bpm` (#1828). */
+export interface TempoEvent {
+  /** Stable, so edits to different events merge between peers. */
+  id: string;
+  beat: number;
+  bpm: number;
+  /** The segment from this event to the next one. The last event holds. */
+  curve: TempoCurve;
+}
+
+/** From `bar` (counted from 0) on, bars are `numerator`/`denominator` (#1828). */
+export interface MeterEvent {
+  id: string;
+  bar: number;
+  numerator: number;
+  denominator: number;
+}
+
+/** The song's tempo and meter track, each list sorted with one event per place. */
+export interface SongTempoMap {
+  tempo: TempoEvent[];
+  meter: MeterEvent[];
+}
+
 export interface SavedSongData {
   /**
    * Schema version: 1 = 8 pattern slots, 2 = 32 slots, 3 = 32 slots + session,
@@ -209,6 +236,8 @@ export interface SavedSongData {
    *     strips, which add nothing to the signal path.
    * 8 = takes and comps in audio clips, and the arrangement's `range` (#1812);
    *     a v7 song has neither (the migration is the identity).
+   * 9 = `tempoMap` (tempo and meter events, #1828). Only a song that has
+   *     events is written as v9; any other stays v8, byte for byte.
    */
   version?: number;
   pattern: Pattern;
@@ -244,6 +273,12 @@ export interface SavedSongData {
    * treated as `[4, 4]`.
    */
   timeSignature?: [number, number];
+  /**
+   * Tempo and meter changes along the arrangement (v9, #1828). Absent = `tempo`
+   * and `timeSignature` hold for the whole song. Pattern and session playback
+   * always use those two.
+   */
+  tempoMap?: SongTempoMap;
   /**
    * Shuffle amount, 0–100 where 50 = straight (MPC-style percent of the step
    * pair given to the on-beat; 66.7 = triplet, 75 = hardest the clock plays).

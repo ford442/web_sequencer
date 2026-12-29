@@ -15,6 +15,8 @@ export {
   STEP_LOOKAHEAD_MS,
 } from '../../shared/rt/clock';
 
+import type { ClockPlan } from './clockPlan';
+
 export type TransportSyncMode = 'internal' | 'master' | 'slave';
 
 export type TransportSyncState =
@@ -59,6 +61,8 @@ export interface StartRequest {
    * scheduled on it is already late.
    */
   onTime?: boolean;
+  /** The run plays a song whose tempo changes: its steps are timed by the tempo map (#1828). */
+  mapped?: boolean;
 }
 
 /**
@@ -67,6 +71,9 @@ export interface StartRequest {
  */
 export type StartPlanner = (context: AudioContext, request: StartRequest) => ClockStart | null;
 
+/** The timing of a run whose first step is `absStep`, or null for one tempo. */
+export type PlanTiming = (absStep: number) => ClockPlan | null;
+
 export interface TransportClock {
   start(): void;
   stop(): void;
@@ -74,6 +81,8 @@ export interface TransportClock {
   setSwing(swing: number): void;
   setSteps(steps: number): void;
   resync(): void;
+  /** How long the coming steps last in a song whose tempo changes, or null for one tempo (#1828). Not in slave mode. */
+  setTiming?(plan: ClockPlan | null): void;
   /** Move the steps still to come by `seconds`. Not in slave mode, where they are somebody else's. */
   nudge?(seconds: number): void;
   onStep(cb: StepCallback): () => void;

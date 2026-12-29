@@ -28,7 +28,7 @@ import { loadWorkletModule } from '../audio/runtime/workletRegistry';
 import { VoiceEventRoute } from '../audio/controlPlane/VoiceEventRoute';
 import { EventField } from '@/shared/rt/eventLayout';
 import { PCF_CANCEL_SCHEDULED, PCF_PARAM_CLEAR, PcfParam } from '@/shared/rt/pcfEvents';
-import type { PcfControlData, PcfControlMessageOf, PcfInMessage, PcfTransportData } from '@/shared/rt/pcfProtocol';
+import type { PcfControlData, PcfControlMessageOf, PcfInitTransport, PcfInMessage, PcfTransportData } from '@/shared/rt/pcfProtocol';
 import { typedPort } from '@/shared/rt/workletPort';
 import { detectHyphonNativeEnvironment, selectHyphonNativeThreading } from './hyphonNativeVariant';
 
@@ -52,7 +52,7 @@ export interface PcfTimelineEvent {
 
 export interface PcfInitOptions {
     timeline?: readonly PcfTimelineEvent[];
-    transport?: { playing: boolean; bpm: number };
+    transport?: PcfInitTransport;
 }
 
 /** PCF parameters exposed for UI/automation */
@@ -277,6 +277,16 @@ export class PcfEffect {
         const data: PcfTransportData = { playing, bpm };
         if (stepIndex !== undefined) data.stepIndex = stepIndex;
         this.sendMessage('set-transport', data);
+    }
+
+    /** Whether the pattern takes its steps from `setPatternStep` instead of counting them (#1828). */
+    setExternalSteps(external: boolean): void {
+        this.sendMessage('set-transport', { external });
+    }
+
+    /** Move the pattern to `step` (steps since PLAY) at `audioTime`, with external steps on. */
+    setPatternStep(step: number, audioTime: number): void {
+        this.automationParam(PcfParam.PatternStep, step, audioTime);
     }
 
     /**

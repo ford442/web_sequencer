@@ -27,14 +27,17 @@ import { mediaStore } from '@/audio/media/MediaStore';
 import { AUDIO_CLIP_PROCESSOR_NAME, SabClipRing, ringBytes, stripGains } from '@/shared/rt/audioClipVoice';
 import { songRunStart, type SongWrap } from '@/arrangement/songPosition';
 import { referencedMedia } from '@/arrangement/audioTracks';
+import type { TempoMap } from '@/arrangement/tempoMap';
+import { songClock } from '@/midi/clock/songClock';
 import { arrangementStore } from '@/stores/songRecordStore';
 import { audioTrackStore } from '@/stores/audioTrackStore';
 import { trackMuteSoloStore } from '@/stores/trackMuteSoloStore';
+import { songTempoMap, tempoMapStore } from '@/stores/tempoMapStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { engineDegradationStore } from '@/stores/engineDegradationStore';
 import { swingPercentToClock } from '@/utils/musicTheory';
 import { transportGrid } from '@/utils/songMeter';
-import type { StepClock } from './clipTiming';
+import { songStepClock, type StepClock } from './clipTiming';
 import { AudioClipPlayer, hasAudioClips, type MediaFormat } from './AudioClipPlayer';
 
 const VOICES = 24;
@@ -74,7 +77,7 @@ class AudioClipHost {
             if (hasAudioClips(arrangement)) void this.ensure();
             this.primeSoon();
         };
-        this.offs.push(transportMixStore.subscribe(() => this.primeSoon()));
+        this.offs.push(transportMixStore.subscribe(() => this.primeSoon()), tempoMapStore.subscribe(() => this.primeSoon()));
         this.offs.push(arrangementStore.subscribe(onArrangement));
         this.offs.push(audioTrackStore.subscribe(() => this.pushStrips()));
         this.offs.push(trackMuteSoloStore.subscribe(() => this.pushStrips()));
@@ -201,12 +204,12 @@ class AudioClipHost {
             const arrangement = arrangementStore.getSnapshot();
             const { stepsPerBar } = transportGrid(transportMixStore.meterRef.current);
             const { absStep } = songRunStart(arrangement, { punchIn: false, countInBars: 0, stepsPerBar });
-            void this.player?.prime(arrangement, absStep, this.clock(transportMixStore.tempoRef.current));
+            void this.player?.prime(arrangement, absStep, this.clock(transportMixStore.tempoRef.current, songClock.active ? songTempoMap() : null));
         }, PRIME_MS);
     }
 
-    private clock(tempo: number): StepClock {
-        return { tempo, swing: swingPercentToClock(transportMixStore.meterRef.current.swing) };
+    private clock(tempo: number, map: TempoMap | null): StepClock {
+        return songStepClock(tempo, swingPercentToClock(transportMixStore.meterRef.current.swing), map);
     }
 
     private keepPumping(): void {
@@ -223,7 +226,7 @@ class AudioClipHost {
     }
 
     /** The linear player reached song step `pos`, sounding at context time `time`. */
-    onSongStep(arrangement: Arrangement, pos: number, time: number, absStep: number, tempo: number, wrap: SongWrap): void {
+    onSongStep(arrangement: Arrangement, pos: number, time: number, absStep: number, tempo: number, wrap: SongWrap, map: TempoMap | null = null): void {
         const context = this.context;
         if (!context) return;
         if (!hasAudioClips(arrangement)) {
@@ -239,7 +242,7 @@ class AudioClipHost {
             pos,
             frame: Math.round(time * context.sampleRate),
             absStep,
-            clock: this.clock(tempo),
+            clock: this.clock(tempo, map),
             wrap,
         });
         if (this.player.busy()) this.keepPumping();

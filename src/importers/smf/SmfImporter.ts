@@ -7,11 +7,12 @@
  * represented losslessly.
  *
  * Grid convention: a step is always a 16th note (`ticksPerStep = ppq / 4`),
- * and one Hyphon pattern is **2 bars** of the file's time signature —
+ * and one Hyphon pattern is **2 bars** of the file's first time signature —
  * `patternSteps = 2 * stepsPerBar(meter)`: 4/4 → 32, 3/4 → 24, 7/8 → 28.
  * When two bars would exceed the 64-step maximum, a pattern is one bar.
  * Meters that can't sit on a 16th grid (denominator not 2/4/8/16) fall back
- * to 32 steps and set `timeSignatureMismatch`.
+ * to 32 steps and set `timeSignatureMismatch`. Tempo and meter changes become
+ * the song's tempo map (`conductor.ts`); the pattern length stays the same.
  */
 
 import type {
@@ -24,6 +25,7 @@ import type {
   SmfNoteEvent,
 } from './types';
 import { DEFAULT_SMF_CHANNEL_MAP, DEFAULT_SMF_IMPORT_OPTIONS, GM_DRUM_NOTE_MAP } from './types';
+import { readConductor } from './conductor';
 import type { Note, Pattern, PartSequence } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
 import { EMPTY_PATTERN } from '../../constants/appDefaults';
@@ -123,29 +125,20 @@ export function convertToHyphonSong(
 
   const ppq = parsed.ppq;
   const ticksPerStep = ticksPerStepFor(ppq); // 16th-note grid, for every meter
-  const bpm = parsed.tempoMap[0]?.bpm ?? 120;
 
-  const timeSig = parsed.timeSignatures[0] ?? { tick: 0, numerator: 4, denominator: 4 };
+  // A file that brings its first time signature later begins in 4/4.
+  const timeSig = parsed.timeSignatures[0]?.tick === 0 ? parsed.timeSignatures[0] : { tick: 0, numerator: 4, denominator: 4 };
   const meterSteps = smfPatternSteps(timeSig.numerator, timeSig.denominator);
   const patternSteps = meterSteps ?? NUM_STEPS;
-  const distinctMeters = new Set(parsed.timeSignatures.map((ts) => `${ts.numerator}/${ts.denominator}`));
-  const hasMeterChanges = distinctMeters.size > 1;
-  const timeSignatureMismatch = meterSteps === null || hasMeterChanges;
+  const timeSignatureMismatch = meterSteps === null;
   if (meterSteps === null) {
     warnings.push(
       `Time signature ${timeSig.numerator}/${timeSig.denominator} can't sit on Hyphon's 16th-note grid — imported as 32-step 4/4-style patterns, so bar lines will drift from the original.`,
     );
   }
-  if (hasMeterChanges) {
-    warnings.push(
-      `${distinctMeters.size} time signatures in this file (${Array.from(distinctMeters).join(', ')}) — Hyphon uses one meter per song, so only the first (${timeSig.numerator}/${timeSig.denominator}) is kept.`,
-    );
-  }
-
-  const tempoChangesAfterBar1 = parsed.tempoMap.filter((t) => t.tick > ticksPerStep * patternSteps).length;
-  if (tempoChangesAfterBar1 > 0) {
-    warnings.push(`${tempoChangesAfterBar1} tempo change(s) after the first pattern were ignored (Hyphon has a single song BPM, taken from the first Set Tempo event).`);
-  }
+  const timeSignature: [number, number] = meterSteps === null ? [4, 4] : [timeSig.numerator, timeSig.denominator];
+  const { tempo, tempoMap, warnings: conductorWarnings } = readConductor(parsed, timeSignature);
+  warnings.push(...conductorWarnings);
 
   const channelsUsed = Array.from(new Set(parsed.notes.map((n) => n.channel))).sort((a, b) => a - b);
 
@@ -339,12 +332,13 @@ export function convertToHyphonSong(
   const song: HyphonSmfSong = {
     version: 1,
     metadata: { name: 'Imported MIDI', importedFrom: 'smf', importedAt: new Date() },
-    tempo: Math.round(bpm),
-    timeSignature: meterSteps === null ? [4, 4] : [timeSig.numerator, timeSig.denominator],
+    tempo,
+    timeSignature,
+    ...(tempoMap ? { tempoMap } : {}),
     stepCount: patternSteps,
     pattern,
     ...(automation.length > 0 ? { automation } : {}),
-    ...(songStructure.length > 1 || samplerPatternCount > 1
+    ...(songStructure.length > 1 || samplerPatternCount > 1 || tempoMap
       ? { songArrangement: { trackStorage, songStructure } }
       : {}),
   };
@@ -359,14 +353,15 @@ export function convertToHyphonSong(
     patternsCreated,
     tracksInFile: parsed.trackCount,
     channelsUsed,
-    tempoChangesAfterBar1,
+    tempoChanges: tempoMap?.tempo.length ?? 0,
+    meterChanges: tempoMap?.meter.length ?? 0,
     timeSignatureMismatch,
     drumGmMisses,
     automationLanesConverted,
     warnings,
     formatVersion: parsed.format,
     ppq,
-    bpm: Math.round(bpm),
+    bpm: tempo,
   };
 
   return { success: true, song, report };

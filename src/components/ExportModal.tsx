@@ -24,6 +24,7 @@ import {
     describeOfflineVocalSupport,
     formatOfflineVocalWarning,
 } from '../audio/offline/vocalOfflineSupport';
+import { tempoMapStore } from '../stores/tempoMapStore';
 import { transportMixStore } from '../stores/transportMixStore';
 import { formatTruePeak } from '../utils/stemMasterGuard';
 
@@ -245,6 +246,8 @@ export const ExportModal = React.memo(function ExportModal({
                     trackStorage,
                     currentPattern,
                     tempo,
+                    tempoMap: tempoMapStore.ref.current ?? undefined,
+                    timeSignature: transportMixStore.meterRef.current.timeSignature,
                     params,
                     engines,
                     sampleBuffers,

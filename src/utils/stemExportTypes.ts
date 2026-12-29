@@ -11,8 +11,10 @@ import type {
     HatParams,
     SamplerParams,
     Bass2Params,
+    SongTempoMap,
     UnifiedAutomationLane,
 } from '../types';
+import type { TimeSignature } from './musicTheory';
 import type { TrackKey } from '../constants/appDefaults';
 import type { WavBitDepth } from './audioExport';
 import type { OfflineVocalBankReport } from '../audio/offline/vocalOfflineSupport';
@@ -200,6 +202,10 @@ export interface StemExportInput {
     trackStorage: Record<TrackKey, (import('../types').PartSequence | import('../types').PartSequence[] | null)[]>;
     currentPattern: Pattern;
     tempo: number;
+    /** Tempo and meter events (#1828). Song mode follows them; a pattern plays at `tempo`. */
+    tempoMap?: SongTempoMap;
+    /** The song's time signature (default 4/4), which the meter events change. */
+    timeSignature?: TimeSignature;
     /** Song pattern length (default 32) — sets each measure's length. */
     stepCount?: number;
     /** Per-track loop lengths, tiled into each measure like live playback. */

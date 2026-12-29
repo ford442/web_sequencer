@@ -24,6 +24,7 @@ export function songLevelLosses(song: SavedSongData, lose: (where: string, messa
   }
   if (song.noteFx && Object.keys(song.noteFx).length > 0) lose('noteFx', 'note FX chains (arp / ratchet / chord / euclid / humanize) are not in the AI format');
   if (song.trackLengths && Object.keys(song.trackLengths).length > 0) lose('trackLengths', 'per-track loop lengths (polyrhythm) are not in the AI format');
+  if (song.tempoMap) lose('tempoMap', 'tempo and time signature changes are not in the AI format: it has one of each');
   for (const drum of DRUMS) {
     const params = song.params[drum];
     if (params && !deepEqual(params, AI_SONG_DRUM_PARAMS[drum])) {

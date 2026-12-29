@@ -8,6 +8,7 @@
  */
 
 import type { Pattern, PartSequence } from '../../types';
+import type { SongTempoMap } from '../../types/song';
 import type { TrackKey } from '../../constants/appDefaults';
 
 // ============================================================================
@@ -149,11 +150,13 @@ export interface SmfImportReport {
   patternsCreated: number;
   tracksInFile: number;
   channelsUsed: number[];
-  tempoChangesAfterBar1: number;
+  /** Tempo changes kept in the song's tempo map (#1828). */
+  tempoChanges: number;
+  /** Time signature changes kept there. */
+  meterChanges: number;
   /**
-   * True only when the file's meter can't be represented: its denominator
-   * isn't 2/4/8/16 (patterns fall back to 32 steps), or it changes meter
-   * mid-file (only the first is kept).
+   * True only when the file's first meter can't be represented: its denominator
+   * isn't 2/4/8/16, and patterns fall back to 32 steps.
    */
   timeSignatureMismatch: boolean;
   drumGmMisses: number;
@@ -181,6 +184,8 @@ export interface HyphonSmfSong {
   tempo: number;
   /** Song meter as Hyphon plays it ([4, 4] when the file's meter can't be represented). */
   timeSignature: [number, number];
+  /** Tempo and time signature changes along the song (#1828). */
+  tempoMap?: SongTempoMap;
   /** Pattern length in 16th steps: two bars of `timeSignature` (32 for 4/4, 24 for 3/4). */
   stepCount: number;
   /** Primary pattern (first slot) — always populated so a non-song-mode load works. */

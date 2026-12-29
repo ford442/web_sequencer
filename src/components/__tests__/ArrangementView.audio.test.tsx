@@ -12,7 +12,9 @@ import { peakCache } from '@/audio/media/peakCache';
 import { audioTrackStore } from '@/stores/audioTrackStore';
 import { trackMuteSoloStore } from '@/stores/trackMuteSoloStore';
 import { transportMixStore } from '@/stores/transportMixStore';
-import { mediaLengthSteps } from '../arrangement/useAudioImport';
+import { tempoMapStore } from '@/stores/tempoMapStore';
+import { mediaLengthSteps, placeImportedMedia } from '../arrangement/useAudioImport';
+import { TEMPO_LANE_HEIGHT } from '../arrangement/TempoLane';
 
 const MEDIA = 'f'.repeat(64);
 vi.mock('@/audio/media/importAudioFile', async () => {
@@ -122,6 +124,13 @@ describe('ArrangementView audio tracks (#1629)', () => {
         expect(mediaLengthSteps({ frames: 48000, sampleRate: 48000 }, 120)).toBe(8);
         expect(mediaLengthSteps({ frames: 48001, sampleRate: 48000 }, 120)).toBe(9);
         expect(mediaLengthSteps({ frames: 1, sampleRate: 48000 }, 120)).toBe(1);
+        // Placed where the song slows down: one second is 4 steps at 120 BPM (half a second), then 2 at 60.
+        tempoMapStore.set({ tempo: [{ id: 'a', beat: 1, bpm: 60, curve: 'step' }], meter: [] });
+        const placed: Arrangement[] = [];
+        const ref = { name: 'a', sampleRate: 48000, channels: 1, frames: 48000 };
+        placeImportedMedia((edit) => placed.push(edit(createArrangement(64))), { mediaId: 'm', ref }, null, 0);
+        expect(placed[0].clips[0].lengthSteps).toBe(6);
+        tempoMapStore.reset();
     });
 });
 
@@ -211,7 +220,7 @@ describe('ArrangementView audio clip editing (#1629 P2)', () => {
         editHarness();
         const layer = screen.getByTestId('arrangement-waveforms');
         expect(layer).toHaveAttribute('aria-hidden', 'true');
-        expect(layer.style.top).toBe(`${22 + 8 * 34}px`);
+        expect(layer.style.top).toBe(`${22 + TEMPO_LANE_HEIGHT + 8 * 34}px`);
         expect(layer.querySelector('canvas')).not.toBeNull();
         expect(request).toHaveBeenCalledWith(new Set([MEDIA]));
         request.mockRestore();

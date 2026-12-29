@@ -2,7 +2,7 @@
  * Loaded songs, made current (#1597 P2 split of `useSongStorage`). Pure: no
  * stores, no engine.
  *
- * `normalizeLoadedSong` turns any saved song (v1–v7, an import's output) into
+ * `normalizeLoadedSong` turns any saved song (v1–v9, an import's output) into
  * the bound fields at the current schema, exactly as the old `loadCloudData`
  * did field by field: legacy meters resolve to 32 steps 4/4 straight, v1–v4
  * song structures become arrangements, sampler banks gain their mode and
@@ -17,6 +17,8 @@ import { DEFAULT_BASS2_PARAMS } from '@/constants';
 import { convertHyphonLanes } from '@/stores/automationStore';
 import { normalizeSongNoteFx } from '@/sequencer/noteFx/params';
 import { normalizeArrangement, projectArrangement, songStructureToArrangement } from '@/arrangement/model';
+import { normalizeTempoMap } from '@/arrangement/tempoMap';
+import { SAVED_SONG_DATA_VERSION_WITH_TEMPO_MAP } from '@/constants/song';
 import { audioTrackStateOf } from '@/arrangement/audioTracks';
 import { normalizeMixer } from '@/audio/mixer/model';
 import { migrateSavedSongSession } from '@/session/migrate';
@@ -102,6 +104,8 @@ export function normalizeLoadedSong(song: SavedSongData, current: Partial<SavedS
         swing: meter.swing,
         stepCount: meter.stepCount,
         timeSignature: meter.timeSignature,
+        // v9 (#1828): a song without events plays at `tempo` all through.
+        tempoMap: normalizeTempoMap(song.tempoMap),
         trackLengths: Object.keys(meter.trackLengths).length > 0 ? meter.trackLengths : undefined,
         ambianceUrl: song.ambianceUrl ?? current.ambianceUrl,
         ...(arrangement
@@ -219,11 +223,12 @@ export function smfImportToSavedSong(
     const arrangement = song.songArrangement;
     const songStructure = arrangement ? arrangement.songStructure : defaultStructure();
     return {
-        version: SAVED_SONG_DATA_VERSION,
+        version: song.tempoMap ? SAVED_SONG_DATA_VERSION_WITH_TEMPO_MAP : SAVED_SONG_DATA_VERSION,
         pattern: song.pattern,
         tempo: song.tempo,
         stepCount: song.stepCount,
         timeSignature: song.timeSignature,
+        ...(song.tempoMap ? { tempoMap: song.tempoMap } : {}),
         ambianceUrl: '',
         backgroundImage: '',
         params,

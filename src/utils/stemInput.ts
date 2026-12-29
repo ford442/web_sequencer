@@ -1,5 +1,6 @@
 /** App state → the input of an offline render: stem export, STAGE, the agent hook and the track freeze. */
 import type { AppState } from '../contexts/AppStateContext';
+import { tempoMapStore } from '../stores/tempoMapStore';
 import { transportMixStore } from '../stores/transportMixStore';
 import type { StemExportInput } from './stemExportTypes';
 
@@ -17,6 +18,8 @@ export function stemInputOf(s: StemInputState): StemExportInput {
         trackStorage: s.trackStorage,
         currentPattern: s.pattern,
         tempo: s.tempo,
+        tempoMap: tempoMapStore.ref.current ?? undefined,
+        timeSignature: meter.timeSignature,
         stepCount: meter.stepCount,
         trackLengths: meter.trackLengths,
         params: {

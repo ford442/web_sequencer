@@ -10,7 +10,7 @@ import { midiDestination } from '../../midi/noteOut';
 import { midiToNote, tunedNoteToFrequency } from '../../utils/musicTheory';
 import { sendRestStep, type SynthNoteParams } from '../audioEngine/audioPlayback';
 import { playMidiNote } from './midiSink';
-import { automationValue, fxBucket, fxTime, knobsAt, stepNotes, type StepContext } from './stepContext';
+import { automationValue, fxBucket, fxTime, knobsAt, noteStepTime, stepNotes, type StepContext } from './stepContext';
 
 type MidiPeek = { seq: PartSequence; tStep: number } | undefined;
 
@@ -109,9 +109,9 @@ export function triggerSynths(ctx: StepContext): void {
         if (sendMidi(trackKey, notes, at, lengthSteps, noteParams, slide, peek)) return;
         const wamHost = getWamHost();
         if (wamHost?.takesOverTrack(trackKey)) {
-            wamHost.scheduleTrackNotes(trackKey, notes, at, (lengthSteps ?? 1) * stepTime, velocity);
+            wamHost.scheduleTrackNotes(trackKey, notes, at, (lengthSteps ?? 1) * noteStepTime(ctx, lengthSteps), velocity);
         } else {
-            audioEngine.playSynth(params, notes, at, lengthSteps, stepTime, slideFrom, trackKey, currentScale, noteParams);
+            audioEngine.playSynth(params, notes, at, lengthSteps, noteStepTime(ctx, lengthSteps), slideFrom, trackKey, currentScale, noteParams);
         }
     };
 
@@ -169,7 +169,7 @@ export function triggerSynths(ctx: StepContext): void {
         decay: ctx.bass2.decay,
         sustain: 0,
         release: 0.1,
-        length: lengthSteps * stepTime,
+        length: lengthSteps * noteStepTime(ctx, lengthSteps),
         volume: ctx.bass2.volume,
         delayTime: 0,
         delayFeedback: 0,
@@ -199,11 +199,11 @@ export function triggerSynths(ctx: StepContext): void {
         if (sendMidi('bass2', notes, at, lengthSteps, { ...noteParams, velocity }, slide, peek)) return;
         const wamBass = getWamHost();
         if (wamBass?.takesOverTrack('bass2')) {
-            wamBass.scheduleTrackNotes('bass2', notes, at, (lengthSteps ?? 1) * stepTime, velocity);
+            wamBass.scheduleTrackNotes('bass2', notes, at, (lengthSteps ?? 1) * noteStepTime(ctx, lengthSteps), velocity);
         } else {
             const hasParams = noteParams.drive !== undefined || noteParams.filterCutoff !== undefined
                 || noteParams.filterResonance !== undefined || noteParams.velocity !== undefined;
-            audioEngine.playSynth(bass2SynthParams(lengthSteps ?? 1), notes, at, lengthSteps, stepTime, undefined, 'bass2', currentScale, hasParams ? noteParams : undefined);
+            audioEngine.playSynth(bass2SynthParams(lengthSteps ?? 1), notes, at, lengthSteps, noteStepTime(ctx, lengthSteps), undefined, 'bass2', currentScale, hasParams ? noteParams : undefined);
         }
     };
 

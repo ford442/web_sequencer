@@ -5,7 +5,8 @@ import { attachWorkletPerf } from '../../utils/workletPerfBridge';
 import { engineTelemetry, isAppleWebKit, logEngineFallback } from '../../utils/engineTelemetry';
 import { deriveStepLookaheadMs } from './stepLookahead';
 import type { ClockStepMessage } from '../../shared/rt/clock';
-import type { ClockStart, StepCallback, TransportClock, TransportSyncTelemetry } from './types';
+import { plannedStepSeconds, type ClockPlan } from './clockPlan';
+import type { ClockStart, PlanTiming, StepCallback, TransportClock, TransportSyncTelemetry } from './types';
 
 /** Where the run about to begin starts; null: with step 0, right away. */
 export type PlanStart = (context: AudioContext) => ClockStart | null;
@@ -39,11 +40,18 @@ export class InternalClockAdapter implements TransportClock {
   /** Current step lookahead (ms), derived from the context's latency; see stepLookahead.ts. */
   private lookaheadMs: number;
   private readonly planStart: PlanStart;
+  private readonly planTiming: PlanTiming;
+  /** Set while the song's tempo map times the steps (#1828). */
+  private plan: ClockPlan | null = null;
   private disposed = false;
 
-  constructor(context: AudioContext, tempo: number, swing: number, steps: number, planStart: PlanStart = () => null) {
+  constructor(
+    context: AudioContext, tempo: number, swing: number, steps: number,
+    planStart: PlanStart = () => null, planTiming: PlanTiming = () => null,
+  ) {
     this.context = context;
     this.planStart = planStart;
+    this.planTiming = planTiming;
     this.tempo = tempo;
     this.swing = swing;
     this.steps = steps;
@@ -128,6 +136,7 @@ export class InternalClockAdapter implements TransportClock {
       node.port.postMessage({ type: 'setSteps', steps: this.steps });
       node.port.postMessage({ type: 'setLookahead', lookahead: this.lookaheadMs / 1000 });
       const start = this.planStart(this.context);
+      this.setTiming(this.planTiming(start?.absStep ?? 0), node);
       node.port.postMessage(start ? { type: 'start', at: start.audioTime, absStep: start.absStep } : { type: 'start' });
 
       node.connect(this.context.destination);
@@ -160,6 +169,12 @@ export class InternalClockAdapter implements TransportClock {
   setTempo(bpm: number): void {
     this.tempo = bpm;
     this.clockNode?.port.postMessage({ type: 'setTempo', tempo: bpm });
+  }
+
+  setTiming(plan: ClockPlan | null, node = this.clockNode): void {
+    if (!plan && !this.plan) return;
+    this.plan = plan;
+    node?.port.postMessage({ type: 'setTiming', absStep: plan?.absStep, times: plan?.times ?? null });
   }
 
   setSwing(swing: number): void {
@@ -220,15 +235,19 @@ export class InternalClockAdapter implements TransportClock {
     this.running = true;
     const start = this.planStart(this.context);
     this.mainThreadAbsStep = start?.absStep ?? 0;
+    this.plan = this.planTiming(this.mainThreadAbsStep);
     this.mainThreadNextStep = this.mainThreadAbsStep % this.steps;
     this.mainThreadNextAt = start?.audioTime ?? this.context.currentTime;
     this.tickMainThreadClock();
   }
 
-  private stepDurationSec(parity: 0 | 1): number {
+  private stepDurationSec(absStep: number): number {
+    const planned = plannedStepSeconds(this.plan, absStep);
+    if (planned !== null) return planned;
     const base = 60 / (this.tempo * 4);
     const shift = this.swing * base * 0.5;
-    return parity === 0 ? base + shift : base - shift;
+    // Parity from the absolute count keeps swing alternating across odd-length wraps.
+    return absStep % 2 === 0 ? base + shift : base - shift;
   }
 
   private tickMainThreadClock(): void {
@@ -241,9 +260,7 @@ export class InternalClockAdapter implements TransportClock {
       const step = this.mainThreadNextStep;
       const absStep = this.mainThreadAbsStep;
       for (const cb of this.stepListeners) cb(step, audioTime, absStep);
-      // Parity from the absolute count keeps swing alternating across odd-length wraps.
-      const parity = (absStep % 2) as 0 | 1;
-      this.mainThreadNextAt += this.stepDurationSec(parity);
+      this.mainThreadNextAt += this.stepDurationSec(absStep);
       this.mainThreadNextStep = (step + 1) % this.steps;
       this.mainThreadAbsStep = absStep + 1;
     }

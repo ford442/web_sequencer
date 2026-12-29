@@ -71,7 +71,7 @@ export const RangeBar = memo(function RangeBar({ range, pxPerStep, snap, positio
         <div
             data-testid="arrangement-range"
             className="absolute inset-0 touch-none cursor-crosshair"
-            title="Drag to set the loop / punch range"
+            title="Drag to set the loop / punch range, double-click to change the time signature"
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}

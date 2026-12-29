@@ -1,5 +1,5 @@
 /** ACID: the 303 lines as ribbons of light; a slide bends the ribbon, an accent flares. */
-import { STAGE_DRUMS, STAGE_VOICES, lastAt, laneAt, stageRandom, type StageNote, type StageTimeline, type StageVoice } from '../timeline';
+import { STAGE_DRUMS, STAGE_VOICES, lastAt, laneAt, stageRandom, stepAt, stepSecondsAt, type StageNote, type StageTimeline, type StageVoice } from '../timeline';
 import { DRUM_COLOR, VOICE_COLOR, WHITE, blend, clamp01, filterColor, flashLevel, hitLevel, hue, mix, openness, scale, sectionHue, smooth, softStart } from './common';
 import type { SceneFrame, SceneView } from './draw';
 
@@ -63,6 +63,7 @@ export function drawRibbons(tl: StageTimeline, t: number, view: SceneView, frame
       if (note.end < axis.from) continue;
       const live = t >= note.t && t < note.end;
       const age = t - note.t;
+      const glide = stepSecondsAt(tl, note.t);
       // Ahead of the playhead the line is only hinted at; behind it, it cools.
       const heat = live ? 1 : age < 0 ? 0.1 : mix(0.16, 0.7, Math.exp((note.end - t) / 0.5));
       const { open, rgb } = colorAt(live ? t : age < 0 ? note.t : note.end);
@@ -73,7 +74,7 @@ export function drawRibbons(tl: StageTimeline, t: number, view: SceneView, frame
         const time = mix(note.t, note.end, k / segments);
         // The filter's ring, drawn: a ripple that dies away with the note.
         const ring = live && !view.calm ? Math.sin((time - note.t) * 90) * (0.004 + res * 0.03) * Math.exp(-age / 0.18) * Math.sin((k / segments) * Math.PI) : 0;
-        return [axis.x(time), y(pitchAt(note, time, tl.stepSeconds)) + ring];
+        return [axis.x(time), y(pitchAt(note, time, glide)) + ring];
       };
       const color = scale(rgb, heat * style.gain * (live ? 2.2 : 1));
       let [x0, y0] = at(0);
@@ -87,7 +88,7 @@ export function drawRibbons(tl: StageTimeline, t: number, view: SceneView, frame
       }
       if (live) {
         const hx = axis.x(t);
-        const hy = y(pitchAt(note, t, tl.stepSeconds));
+        const hy = y(pitchAt(note, t, glide));
         const size = 0.12 + open * 0.14;
         base.glow(hx, hy, size, size, scale(rgb, 0.9 * style.gain), { z: 0.6 });
         base.box(hx, hy, width * 1.5, width * 1.5, 1, scale(rgb, 3 * style.gain), { z: 0.6 });
@@ -120,7 +121,7 @@ function flare(tl: StageTimeline, frame: SceneFrame, view: SceneView, voice: Sta
 export function drawRoom(tl: StageTimeline, t: number, view: SceneView, frame: SceneFrame, gain: number): void {
   const color = blend(hue(sectionHue(tl, t)), WHITE, 0.08);
   const kick = hitLevel(tl, 'kick', t, 0.16, view);
-  const drift = view.calm ? 0 : (Math.max(0, t) / (tl.stepSeconds * 16)) % 1;
+  const drift = view.calm ? 0 : (stepAt(tl, Math.max(0, t)) / 16) % 1;
   frame.background = scale(color, 0.012 * gain);
   for (let k = 0; k < FRAMES; k++) {
     const depth = (k + 1 - drift) / FRAMES;
@@ -130,7 +131,7 @@ export function drawRoom(tl: StageTimeline, t: number, view: SceneView, frame: S
       add: 1, soft: 0.004, z: 0.3 + (1 - depth) * 0.9,
     });
   }
-  frame.camera = view.calm ? [0, 0, 1, 0] : [0, -0.02 * kick, 1 + 0.05 * kick, 0.012 * Math.sin((t / (tl.stepSeconds * 64)) * Math.PI * 2)];
+  frame.camera = view.calm ? [0, 0, 1, 0] : [0, -0.02 * kick, 1 + 0.05 * kick, 0.012 * Math.sin((stepAt(tl, t) / 64) * Math.PI * 2)];
 }
 
 /** The drum rows along the bottom edge, passing the same playhead. */

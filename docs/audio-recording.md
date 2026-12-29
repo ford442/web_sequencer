@@ -143,7 +143,9 @@ the input code load on the first REC.
   (`src/shared/rt/clock.ts`), at the `audioTime` the notes get. It clicks the
   meter's felt beat (a dotted quarter in 6/8) and accents the bar. It stays
   straight when the song swings: a beat that falls on an odd step (7/16, 5/16)
-  is scheduled from the even step before it.
+  is scheduled from the even step before it. Along an arrangement it follows the
+  song's [tempo and meter](arrangement.md#tempo-and-meter), and the count-in is in
+  those of the bar it leads into.
 - **Routing.** Its own gain (CLICK → Level) straight to
   `context.destination`, after the master. Meters, the resampler and STAGE tap
   the master, exports and stems are offline renders, and a take is captured
@@ -160,7 +162,8 @@ the input code load on the first REC.
   count. A MIDI clock slave has none either, since the start is not ours.
 - **TAP** averages up to eight intervals in whole BPM, by the time of the press
   itself. A tap a third off the average begins a new tempo, a pause a new count.
-  On a phone, tap the tempo number in the dock.
+  On a phone, tap the tempo number in the dock. In a song whose tempo changes it
+  sets the tempo event under the playhead.
 
 ## Onto the timeline (`src/audio/recording/timeline/`)
 

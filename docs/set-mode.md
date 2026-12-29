@@ -50,7 +50,8 @@ their joins and cue times.
 - A song is as long as its offline render: up to the end of the last clip, in its
   own meter, rounded up to a whole bar. Without clips it is one pass of the
   pattern.
-- Outside transitions a song runs at its own tempo.
+- Outside transitions a song runs at its own tempo, and at its own tempo map when it
+  has one (#1828): `SongInfo.seconds(from, to)` comes from it.
 - In a transition both songs play the same number of bars while the bar length
   goes from one song's to the other's at an even rate of change per bar
   (`rampSeconds`, the closed-form integral). It counts bars, not beats, so songs
@@ -58,8 +59,14 @@ their joins and cue times.
 - A transition is shortened when a song around it is too short. A song never fades
   out before it has finished fading in.
 
-`rampSeconds` is the only tempo curve here. When the tempo map of #1828 exists, the
-set should take its ramp from there, so that the times shown and the audio agree.
+The two ends of that ramp are the bar lengths the songs have there: the outgoing
+song's where the transition begins, the incoming one's where it ends. A tempo change
+inside a transition gives way to the ramp.
+
+`rampSeconds` is the only tempo curve that is the set's own. It is even per bar
+because the two songs may be in different meters; the ramps of a song's tempo map are
+even per beat, which is the same thing within one meter. The render of a transition
+must use `rampSeconds`, so that the times shown and the audio agree.
 
 ## Tests
 

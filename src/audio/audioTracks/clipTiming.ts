@@ -11,8 +11,14 @@
  * anchor — `offsetSteps` before its left edge, where source frame
  * `offsetFrames` sounds — so the source frame at any song step follows from
  * the seconds between the anchor and that step.
+ *
+ * In a song whose tempo changes (#1828) the clock carries its tempo map, and
+ * every one of these asks the map instead: a step's place is its beat, a
+ * swung step's half the swing later, and the source still runs in real time.
  */
 
+import { swungStep } from '@/arrangement/stepTiming';
+import { STEPS_PER_BEAT, type TempoMap } from '@/arrangement/tempoMap';
 import type { AudioClip } from '@/types/song';
 import type { PlayedClip } from '@/arrangement/takes';
 import { DECLICK_LEFT, DECLICK_RIGHT, joinFrames, type ClipVoiceSpec } from '@/shared/rt/audioClipVoice';
@@ -21,13 +27,27 @@ export interface StepClock {
     tempo: number;
     /** Clock swing, 0 (straight) … 1 (`swingPercentToClock`). */
     swing: number;
+    /** The song's tempo map, when its tempo changes. `tempo` is not read then. */
+    map?: TempoMap;
 }
+
+/** `clock` with the song's map, for a song whose tempo changes; `clock` itself otherwise. */
+export function songStepClock(tempo: number, swing: number, map: TempoMap | null | undefined): StepClock {
+    return map?.hasTempoEvents ? { tempo, swing, map } : { tempo, swing };
+}
+
+const mapSeconds = (map: TempoMap, step: number) => map.beatToSeconds(step / STEPS_PER_BEAT);
 
 /**
  * Seconds from song step `from` to `to` (`to ≥ from`); `fromParity` is the
  * clock parity of `from` (0 = even).
  */
 export function stepSpanSeconds(from: number, to: number, fromParity: number, clock: StepClock): number {
+    if (clock.map) {
+        const end = Math.max(from, to);
+        return mapSeconds(clock.map, swungStep(end, fromParity + end - from, clock.swing))
+            - mapSeconds(clock.map, swungStep(from, fromParity, clock.swing));
+    }
     const T = 60 / (Math.max(1, clock.tempo) * 4);
     const n = Math.max(0, to - from);
     let seconds = n * T;
@@ -47,6 +67,12 @@ export function stepSpanSeconds(from: number, to: number, fromParity: number, cl
  * `songStepSeconds(b) - songStepSeconds(a)` is `stepSpanSeconds(a, b, a & 1)`.
  */
 export function songStepSeconds(step: number, clock: StepClock): number {
+    if (clock.map) {
+        const whole = Math.floor(step);
+        const half = clock.swing / 2;
+        const odd = (whole & 1) === 1;
+        return mapSeconds(clock.map, swungStep(whole, whole, clock.swing) + (step - whole) * (odd ? 1 - half : 1 + half));
+    }
     const T = 60 / (Math.max(1, clock.tempo) * 4);
     const shift = clock.swing * T * 0.5;
     const whole = Math.floor(step);
@@ -56,6 +82,13 @@ export function songStepSeconds(step: number, clock: StepClock): number {
 
 /** The (fractional) song step `seconds` after song step 0: the inverse of `songStepSeconds`. */
 export function songStepAtSeconds(seconds: number, clock: StepClock): number {
+    if (clock.map) {
+        // The straight position, then the same pairing of a long and a short step.
+        const at = clock.map.secondsToBeat(seconds) * STEPS_PER_BEAT;
+        const long = 1 + clock.swing / 2;
+        const pair = 2 * Math.floor(at / 2);
+        return at - pair < long ? pair + (at - pair) / long : pair + 1 + (at - pair - long) / Math.max(1e-9, 2 - long);
+    }
     const T = 60 / (Math.max(1, clock.tempo) * 4);
     const long = T + clock.swing * T * 0.5;
     const pair = Math.floor(seconds / (2 * T));

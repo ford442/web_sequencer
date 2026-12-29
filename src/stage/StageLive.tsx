@@ -7,6 +7,7 @@ import { automationStore } from '@/stores/automationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { stageStore } from '@/stores/stageStore';
+import { tempoMapStore } from '@/stores/tempoMapStore';
 import { trackMuteSoloStore } from '@/stores/trackMuteSoloStore';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { useValueStore } from '@/stores/valueStore';
@@ -71,7 +72,7 @@ export function StageLive() {
       timer = window.setTimeout(() => setTimeline(liveTimeline(latest.current.state)), REBUILD_DELAY_MS);
     };
     rebuild();
-    const off = [noteFxStore, samplerBanksStore, transportMixStore, trackMuteSoloStore, automationStore].map((store) => store.subscribe(rebuild));
+    const off = [noteFxStore, samplerBanksStore, transportMixStore, trackMuteSoloStore, automationStore, tempoMapStore].map((store) => store.subscribe(rebuild));
     return () => {
       window.clearTimeout(timer);
       for (const stop of off) stop();

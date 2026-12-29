@@ -21,6 +21,10 @@
 // step and the time it falls at, and `nudge` moves the steps still to come:
 // that is how a room of browsers starts on one bar and stays on it (#1597 P5).
 //
+// A song whose tempo changes sends `setTiming` (#1828): how long each of the next
+// few hundred steps lasts, worked out ahead from the tempo map. The change is
+// then made here, on the step it belongs to, and no message has to be in time.
+//
 // Lookahead (#1344 P5): with `setLookahead`, a step is posted up to that many
 // seconds before it falls, still stamped with its exact `audioTime`. The main
 // thread then schedules notes for a frame that has not been rendered yet, and
@@ -48,6 +52,9 @@ class ClockProcessor extends AudioWorkletProcessor {
     private nextStep = 0;
     // Steps fired since start (never wraps)
     private absStep = 0;
+    // Seconds of the steps from `timesFrom` on, from the first of them; null = one tempo.
+    private times: Float64Array | null = null;
+    private timesFrom = 0;
     // How far ahead of a step's sample its message is posted.
     private lookaheadSamples = 0;
     // AudioContext time the first step falls at, until the first block has placed it.
@@ -58,7 +65,7 @@ class ClockProcessor extends AudioWorkletProcessor {
     constructor() {
         super();
         this.port.onmessage = (e: MessageEvent<ClockControlMessage>) => {
-            const { type, tempo, swing, steps, lookahead, at, absStep, by } = e.data;
+            const { type, tempo, swing, steps, lookahead, at, absStep, by, times } = e.data;
             switch (type) {
                 case 'start':
                     this.sampleCursor = 0;
@@ -81,6 +88,10 @@ class ClockProcessor extends AudioWorkletProcessor {
                         this.tempo = tempo;
                     }
                     break;
+                case 'setTiming':
+                    this.times = times ?? null;
+                    this.timesFrom = absStep ?? 0;
+                    break;
                 case 'setSwing':
                     if (swing != null && Number.isFinite(swing)) {
                         this.swing = Math.max(0, Math.min(1, swing));
@@ -102,10 +113,19 @@ class ClockProcessor extends AudioWorkletProcessor {
         };
     }
 
-    // Duration in samples for a single 16th-note step at the current tempo,
-    // applying swing for even/odd parity.
-    // parity: 0 = on-beat (even step index), 1 = off-beat (odd step index).
-    private stepDurationSamples(parity: 0 | 1): number {
+    // The whole sample the next step falls on. A table's lengths are differences
+    // of times: added up again they can end a hair above the sample they mean.
+    private nextStepSample(): number {
+        return Math.ceil(this.times ? this.nextStepAtSample - 1e-6 : this.nextStepAtSample);
+    }
+
+    // Duration in samples of one 16th-note step: the table's, or at the current
+    // tempo with swing applied for even/odd parity.
+    private stepDurationSamples(absStep: number): number {
+        const i = absStep - this.timesFrom;
+        if (this.times && i >= 0 && i + 1 < this.times.length) return (this.times[i + 1] - this.times[i]) * sampleRate;
+        // parity: 0 = on-beat (even step index), 1 = off-beat (odd step index).
+        const parity = absStep % 2;
         const baseSamples = (sampleRate * 60) / (this.tempo * 4);
         // swing shifts time from odd steps to even steps.
         // parity 0 (even/on-beat): gets extra time
@@ -136,16 +156,14 @@ class ClockProcessor extends AudioWorkletProcessor {
             }
             const blockStart = this.sampleCursor;
             const horizon = blockStart + blockSize + this.lookaheadSamples;
-            for (let stepSample = Math.ceil(this.nextStepAtSample); stepSample < horizon;
-                stepSample = Math.ceil(this.nextStepAtSample)) {
+            for (let stepSample = this.nextStepSample(); stepSample < horizon; stepSample = this.nextStepSample()) {
                 this.stepMessage.step = this.nextStep;
                 this.stepMessage.audioTime = currentTime + (stepSample - blockStart) / sampleRate;
                 this.stepMessage.absStep = this.absStep;
                 this.port.postMessage(this.stepMessage);
 
                 // Advance to the next step.
-                const parity = (this.absStep % 2) as 0 | 1;
-                this.nextStepAtSample += this.stepDurationSamples(parity);
+                this.nextStepAtSample += this.stepDurationSamples(this.absStep);
                 this.nextStep = (this.nextStep + 1) % this.numSteps;
                 this.absStep++;
             }

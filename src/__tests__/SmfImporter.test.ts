@@ -119,7 +119,7 @@ describe('SmfImporter', () => {
     expect(result.song.timeSignature).toEqual([4, 4]);
   });
 
-  it('flags mid-file meter changes as a mismatch and keeps the first meter', () => {
+  it('keeps mid-file meter changes, with patterns of the first meter (#1828)', () => {
     const parsed = baseParsed({
       timeSignatures: [
         { tick: 0, numerator: 3, denominator: 4 },
@@ -127,12 +127,14 @@ describe('SmfImporter', () => {
       ],
     });
     const result = convertToHyphonSong(parsed);
-    expect(result.report.timeSignatureMismatch).toBe(true);
+    expect(result.report).toMatchObject({ timeSignatureMismatch: false, meterChanges: 1 });
+    expect(result.report.warnings.join()).not.toMatch(/time signature/i);
     expect(result.song.timeSignature).toEqual([3, 4]);
+    expect(result.song.tempoMap?.meter).toMatchObject([{ bar: 2, numerator: 4, denominator: 4 }]);
     expect(result.song.stepCount).toBe(24);
   });
 
-  it('counts tempo changes after the first pattern', () => {
+  it('keeps every tempo change, and says nothing of ignoring them (#1828)', () => {
     const parsed = baseParsed({
       tempoMap: [
         { tick: 0, microsecondsPerQuarter: 500000, bpm: 120 },
@@ -140,7 +142,9 @@ describe('SmfImporter', () => {
       ],
     });
     const result = convertToHyphonSong(parsed);
-    expect(result.report.tempoChangesAfterBar1).toBe(1);
+    expect(result.report).toMatchObject({ tempoChanges: 1, bpm: 120 });
+    expect(result.report.warnings.join()).not.toMatch(/tempo/i);
+    expect(result.song.tempoMap?.tempo).toMatchObject([{ beat: 10, bpm: 150, curve: 'step' }]);
   });
 
   it('converts CC74 on a routed channel into a filter-cutoff automation lane', () => {

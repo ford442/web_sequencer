@@ -89,7 +89,7 @@ vi.mock('../../../../engines/SingingVoiceManager', () => ({
 }));
 
 vi.mock('../../../../hooks/audioEngine/samplerPlayback/playSamplerVoice', () => ({
-    createPlaySamplerVoice: (_ctx: unknown, _tempo: number, _refs: unknown, hybrid: () => unknown) => {
+    createPlaySamplerVoice: (_ctx: unknown, _tempo: () => number, _refs: unknown, hybrid: () => unknown) => {
         h.hybridFactory = hybrid;
         h.play = vi.fn((_params: unknown, note: unknown, time: number) => { h.log.push(`play:${String(note)}@${time}`); });
         return h.play;

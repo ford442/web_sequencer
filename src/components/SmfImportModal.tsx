@@ -170,11 +170,12 @@ export const SmfImportModal = React.memo(function SmfImportModal({ isOpen, onClo
                 <div>Notes imported: <span data-testid="smf-notes-imported" className="text-white">{importReport.notesImported}</span></div>
                 <div>Patterns created: {importReport.patternsCreated}</div>
                 <div>Format: {importReport.formatVersion}, {importReport.ppq} PPQ</div>
-                <div>Tempo: {importReport.bpm} BPM</div>
+                <div data-testid="smf-tempo">Tempo: {importReport.bpm} BPM{importReport.tempoChanges > 0 && `, ${importReport.tempoChanges} change${importReport.tempoChanges > 1 ? 's' : ''}`}</div>
+                {importReport.meterChanges > 0 && <div>Time signature changes: {importReport.meterChanges}</div>}
                 <div>Channels used: {importReport.channelsUsed.map((c) => c + 1).join(', ') || 'none'}</div>
                 <div>Automation lanes: {importReport.automationLanesConverted}</div>
                 {importReport.drumGmMisses > 0 && <div className="text-amber-400">Unmapped GM drum notes: {importReport.drumGmMisses}</div>}
-                {importReport.timeSignatureMismatch && <div className="text-amber-400">Time signature can't be represented on the step grid (or changes mid-file)</div>}
+                {importReport.timeSignatureMismatch && <div className="text-amber-400">Time signature can't be represented on the step grid</div>}
               </div>
               {importReport.warnings.length > 0 && (
                 <details className="text-xs text-gray-400">

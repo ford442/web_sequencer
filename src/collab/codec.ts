@@ -76,6 +76,9 @@ export const SONG_SHAPE_RULES = createShapeRules({
     'arrangement.clips.*.takes': 'list',
     'arrangement.clips.*.comp': 'atom',
     'arrangement.range': 'atom',
+    // Tempo and meter events (#1828), matched by id.
+    'tempoMap.tempo': 'list',
+    'tempoMap.meter': 'list',
     // Audio tracks (#1629): matched by id, so two peers adding one each both land.
     audioTracks: 'list',
     automationLanes: 'list',

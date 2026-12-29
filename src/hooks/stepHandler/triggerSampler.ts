@@ -7,12 +7,12 @@ import { lockedPatch } from '../../sequencer/paramLocks/knobScale';
 import { trackMuteSoloStore } from '../../stores/trackMuteSoloStore';
 import { midiToNote, noteToMidi } from '../../utils/musicTheory';
 import { playMidiNote } from './midiSink';
-import { automationValue, fxBucket, fxTime, stepNotes, type StepContext } from './stepContext';
+import { automationValue, fxBucket, fxTime, noteStepTime, stepNotes, type StepContext } from './stepContext';
 
 const _bankParamsScratch: Partial<SamplerBankParams> = {};
 
 export function triggerSampler(ctx: StepContext): void {
-    const { audioEngine, pattern, time, stepTime, trackStep, currentScale } = ctx;
+    const { audioEngine, pattern, time, trackStep, currentScale } = ctx;
 
     // Track-level mute/solo only — per-bank muting is a separate concern.
     // ⚡ Bolt Optimization: Replacing forEach with for loop to prevent closure allocations on hot path
@@ -74,7 +74,7 @@ export function triggerSampler(ctx: StepContext): void {
                         notes,
                         fxTime(ctx, head, samplerStep),
                         head.length,
-                        stepTime,
+                        noteStepTime(ctx, head.length),
                         { ...source, velocity: head.velocity, microtiming: undefined, retrigger: undefined, slideFromMidi, slideFromFormant },
                         currentScale,
                     );
@@ -130,7 +130,7 @@ export function triggerSampler(ctx: StepContext): void {
         }
         if (toEngine) {
             const bankParams = buildBankParams(bankIdx, stepData.pan);
-            audioEngine.playSampler(bankParams, finalNotes, time, stepData.length, stepTime, { ...stepData, slideFromMidi, slideFromFormant }, currentScale);
+            audioEngine.playSampler(bankParams, finalNotes, time, stepData.length, noteStepTime(ctx, stepData.length), { ...stepData, slideFromMidi, slideFromFormant }, currentScale);
         }
 
         const samplerMidi = noteToMidi(stepData.note);

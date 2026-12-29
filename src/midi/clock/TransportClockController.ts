@@ -4,8 +4,10 @@ import { InternalClockAdapter } from './InternalClockAdapter';
 import { MasterClockAdapter } from './MasterClockAdapter';
 import { earliestStartTime } from './outputClock';
 import { SlaveClockAdapter } from './SlaveClockAdapter';
+import type { ClockPlan } from './clockPlan';
 import type {
   ClockStart,
+  PlanTiming,
   StartPlanner,
   StartRequest,
   StepCallback,
@@ -36,6 +38,7 @@ export class TransportClockController {
   private onExternalStop: (() => void) | null = null;
   private stopListeners = new Set<(wasPlaying: boolean) => void>();
   private startPlanner: StartPlanner | null = null;
+  private timingPlanner: PlanTiming | null = null;
   private startRequester: (() => StartRequest) | null = null;
   private request = AT_ONCE;
   private plannedStartListeners = new Set<(start: ClockStart) => void>();
@@ -65,6 +68,11 @@ export class TransportClockController {
   /** Lets `planner` decide where a run begins (a collab room); null: as requested. */
   setStartPlanner(planner: StartPlanner | null): void {
     this.startPlanner = planner;
+  }
+
+  /** Times the steps of a run whose request is `mapped` (#1828). */
+  setTimingPlanner(planner: PlanTiming | null): void {
+    this.timingPlanner = planner;
   }
 
   /** Told of every planned start, as it is planned. */
@@ -112,6 +120,11 @@ export class TransportClockController {
   setTempo(bpm: number): void {
     this.tempo = bpm;
     this.adapter?.setTempo(bpm);
+  }
+
+  /** How long the coming steps last, in a song whose tempo changes; null: back to one tempo. */
+  setTiming(plan: ClockPlan | null): void {
+    this.adapter?.setTiming?.(plan);
   }
 
   setSwing(swing: number): void {
@@ -231,6 +244,7 @@ export class TransportClockController {
           this.swing,
           this.steps,
           this.planStart,
+          this.planTiming,
         );
         break;
       case 'master':
@@ -240,7 +254,8 @@ export class TransportClockController {
           this.swing,
           this.steps,
           this.outputDeviceId,
-          this.startPlanner || needsPlan(this.request) ? this.planStart : null,
+          this.startPlanner || needsPlan(this.request) || this.request.mapped ? this.planStart : null,
+          this.planTiming,
         );
         break;
       case 'slave': {
@@ -284,6 +299,9 @@ export class TransportClockController {
     if (start) for (const cb of this.plannedStartListeners) cb(start);
     return start;
   };
+
+  private readonly planTiming: PlanTiming = (absStep) =>
+    this.request.mapped ? this.timingPlanner?.(absStep) ?? null : null;
 
   private startAsRequested(context: AudioContext, request: StartRequest): ClockStart | null {
     if (!needsPlan(request)) return null;

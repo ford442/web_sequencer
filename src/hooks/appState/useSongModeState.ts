@@ -5,6 +5,7 @@ import type { TrackParamStorage } from '../../importers/rbs/applyImportedEngineS
 import type { Arrangement, SavedSongData } from '../../types'
 import { liftStructureEdit, projectArrangement } from '../../arrangement/model'
 import { transportMixStore, useTransportMixStore } from '../../stores/transportMixStore'
+import { songModeStore } from '../../stores/songModeStore'
 import { arrangementStore } from '../../stores/songRecordStore'
 import { useValueStore } from '../../stores/valueStore'
 
@@ -63,6 +64,10 @@ export function useSongModeState() {
 
     const isSongModeActiveRef = useRef(isSongModeActive);
     useEffect(() => { isSongModeActiveRef.current = isSongModeActive; }, [isSongModeActive]);
+    useEffect(() => {
+        songModeStore.set(isSongModeActive);
+        return () => songModeStore.set(false);
+    }, [isSongModeActive]);
     const songMeasureRef = useRef(0);
     const isFirstStepRef = useRef(true);
     const rbsArrangementExtrasRef = useRef<RbsArrangementExtras | null>(null);

@@ -12,7 +12,8 @@ import { transportClockController } from '@/midi/clock/TransportClockController'
 import type { ClockStart } from '@/midi/clock/types';
 import { transportMixStore } from '@/stores/transportMixStore';
 import { transportGrid } from '@/utils/songMeter';
-import { clicksForStep, countInClicks, countInSeconds, type Click } from './clicks';
+import type { TransportGrid } from '@/utils/songMeter';
+import { clicksForStep, countInClicks, countInSeconds, type Click, type ClickSong } from './clicks';
 import { metronomeSettings } from './settings';
 
 const ACCENT_HZ = 1760;
@@ -40,6 +41,7 @@ export class Metronome {
     private offs: (() => void)[] = [];
     /** What is being recorded now, by whoever records it. */
     private readonly recorders = new Set<string>();
+    private countInAt: { grid: TransportGrid; tempo: number } | null = null;
 
     attach(context: AudioContext): void {
         if (this.context === context) return;
@@ -90,28 +92,33 @@ export class Metronome {
         return this.recorders.size > 0 ? metronomeSettings.getSnapshot().countInBars : 0;
     }
 
-    /** How long that takes at the song's tempo and meter. */
-    leadInSeconds(countInBars = this.countInBars): number {
+    /** How long that takes at the song's tempo and meter, or at those of `at`, the bar the run begins on (#1828). */
+    leadInSeconds(countInBars = this.countInBars, at: { grid: TransportGrid; tempo: number } | null = null): number {
+        this.countInAt = at;
         if (countInBars === 0) return 0;
-        return countInSeconds(countInBars, transportGrid(transportMixStore.meterRef.current), transportMixStore.tempoRef.current);
+        const { grid, tempo } = this.countInMeter();
+        return countInSeconds(countInBars, grid, tempo);
+    }
+
+    private countInMeter(): { grid: TransportGrid; tempo: number } {
+        return this.countInAt ?? { grid: transportGrid(transportMixStore.meterRef.current), tempo: transportMixStore.tempoRef.current };
     }
 
     /** The transport's step handler reached a step: `step` is the song's, or the run's outside the song. */
-    onStep(step: number, absStep: number, time: number): void {
+    onStep(step: number, absStep: number, time: number, song?: ClickSong): void {
         const { mode } = metronomeSettings.getSnapshot();
         if (mode === 'off' || (mode === 'record' && this.recorders.size === 0)) return;
         const first = absStep === transportClockController.startStep;
         this.schedule(clicksForStep(
-            { step, absStep, time, first }, transportGrid(transportMixStore.meterRef.current), transportMixStore.tempoRef.current,
+            { step, absStep, time, first }, transportGrid(transportMixStore.meterRef.current), transportMixStore.tempoRef.current, song,
         ));
     }
 
     private countIn(start: ClockStart): void {
         this.cancel();
         if (!start.leadInSec) return;
-        this.schedule(countInClicks(
-            start.audioTime, start.leadInSec, transportGrid(transportMixStore.meterRef.current), transportMixStore.tempoRef.current,
-        ));
+        const { grid, tempo } = this.countInMeter();
+        this.schedule(countInClicks(start.audioTime, start.leadInSec, grid, tempo));
     }
 
     private schedule(clicks: readonly Click[]): void {

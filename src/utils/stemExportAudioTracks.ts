@@ -10,12 +10,13 @@
 import type { Arrangement, AudioTrackKey } from '../types';
 import type { AudioTrackState } from '../arrangement/audioTracks';
 import { renderAudioTracksOffline, type OfflineMedia } from '../audio/audioTracks/renderOffline';
+import type { StepClock } from '../audio/audioTracks/clipTiming';
 import { mediaStore } from '../audio/media/MediaStore';
 
 export interface AudioTrackStemsInput {
     arrangement: Arrangement;
     audio: AudioTrackState;
-    tempo: number;
+    clock: StepClock;
     sampleRate: number;
     frames: number;
     isAudible: (track: AudioTrackKey) => boolean;
@@ -40,7 +41,7 @@ export async function renderAudioTrackStems(input: AudioTrackStemsInput): Promis
     const rendered = await renderAudioTracksOffline({
         arrangement: input.arrangement,
         tracks: input.audio.tracks,
-        clock: { tempo: input.tempo, swing: 0 },
+        clock: input.clock,
         sampleRate: input.sampleRate,
         frames: input.frames,
         loadMedia: input.loadMedia ?? loadFromStore,

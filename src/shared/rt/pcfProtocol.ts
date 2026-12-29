@@ -25,6 +25,20 @@ export interface PcfTransportData {
   bpm?: number;
   /** Jumps the pattern to this step (modulo its length) and re-triggers it. */
   stepIndex?: number;
+  /** The steps come as `PatternStep` records, in a song whose tempo changes (#1828), and the pattern does not count them itself. */
+  external?: boolean;
+}
+
+/** Transport an offline render starts with, from the first block. */
+export interface PcfInitTransport {
+  playing: boolean;
+  bpm: number;
+  /**
+   * Context seconds of each pattern step, ascending from step 0, for a song
+   * whose tempo changes (#1828). The pattern moves on these and `bpm` is not
+   * read; past the last one it keeps the last step's length.
+   */
+  stepTimes?: readonly number[];
 }
 
 /**

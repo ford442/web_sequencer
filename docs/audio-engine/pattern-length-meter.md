@@ -73,15 +73,15 @@ the Song Mode projection with `tilePartSequence()`.
 
 - **SMF import:** one pattern = 2 bars of the file's meter (3/4 → 24 steps,
   7/8 → 28, 4/4 → 32). `timeSignatureMismatch` is set only when the meter can't
-  be represented, or the file changes meter part-way through.
-- **SMF export:** writes the song's meter to the conductor track.
+  be represented. Later meters become events of the song's tempo map.
+- **SMF export:** writes the song's meter, and its changes, to the conductor track.
 - **RBS:** 16-step patterns import as 16 steps. The "expand to 32" import option
   keeps the old stretch/duplicate behaviour.
 - **XM:** each pattern has as many rows as the measure has steps.
 
 ## Not in v1
 
-- Meter changes inside a song or pattern.
+- Meter changes inside a pattern. (Inside a song: `docs/arrangement.md`, "Tempo and meter".)
 - Independent tempo per track.
 - Groove templates.
 - Swing in offline render/export.

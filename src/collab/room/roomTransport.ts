@@ -23,7 +23,8 @@ import type { ClockStart, StartRequest } from '@/midi/clock/types';
 import { earliestStart, outputSettled, readOutputClock } from '@/midi/clock/outputClock';
 import { MAX_REMOTE_TEMPO, MIN_REMOTE_TEMPO } from '../remoteShape';
 import type { WebrtcProvider } from '../providers/webrtc';
-import { dueAt, nextBar, parseRun, type RoomRun } from './roomRun';
+import type { PlayedSong } from '@/midi/clock/songClock';
+import { dueAt, nextBar, parseRun, SongRun, type RoomRun } from './roomRun';
 
 /** Root map of the doc. Not song data: never undone, saved in no song. */
 export const TRANSPORT_MAP = 'transport';
@@ -57,7 +58,12 @@ export interface RoomTransportOptions {
     doc: Y.Doc;
     provider: Pick<WebrtcProvider, 'role' | 'now' | 'clockOffset' | 'peers' | 'subscribe'>;
     clock: Pick<TransportClockController, 'setStartPlanner' | 'replan' | 'nudge' | 'onStep' | 'isSlaveMode' | 'audioContext'>;
-    song: { read(): SongMeterNow; subscribe(listener: () => void): () => void };
+    song: {
+        read(): SongMeterNow;
+        subscribe(listener: () => void): () => void;
+        /** The song this browser plays, when its tempo or meter changes (#1828). */
+        played?(): PlayedSong | null;
+    };
     /** Starts or stops the app's transport. */
     setPlaying(playing: boolean): void;
     /** False until the person has started the audio engine. */
@@ -99,6 +105,8 @@ export class RoomTransport {
     private startTimer: ReturnType<typeof setInterval> | null = null;
     /** How late the last few steps were, in milliseconds. */
     private late: number[] = [];
+    /** The run in our song, from step to step. */
+    private songRun: SongRun | null = null;
 
     constructor(options: RoomTransportOptions) {
         this.options = options;
@@ -184,8 +192,10 @@ export class RoomTransport {
                 // Joining takes a moment of its own, and the start is watched for as long.
                 const joining = run.anchorAt <= now + offset;
                 const from = joining ? Math.max(earliest, now + START_LEAD_MS) : earliest;
-                const { step, at } = nextBar(run, now + offset, from + offset);
-                const held = Math.abs(dueAt(run, step) - at) < 1;
+                const song = this.options.song.played?.() ?? null;
+                const inSong = this.inSong(run)?.nextBar(now + offset, from + offset);
+                const { step, at } = inSong ?? nextBar(run, now + offset, from + offset);
+                const held = inSong ? song?.stepAt(step) === inSong.songStep : Math.abs(dueAt(run, step) - at) < 1;
                 return this.begin(run, at - offset, output.audioTimeAt(at - offset), step, held);
             }
             if (this.peers.has(run.by)) {
@@ -296,7 +306,24 @@ export class RoomTransport {
         this.catchUp();
     }
 
+    /** `run` timed by our song, when it has a tempo map and the run is of the same song. */
+    private inSong(run: RoomRun): SongRun | null {
+        const song = this.options.song.played?.() ?? null;
+        if (!this.songRun?.is(run, song)) this.songRun = SongRun.of(run, song);
+        return this.songRun;
+    }
+
+    /** When our step `absStep` is due by `run`, on its clock; null when it does not say. */
+    private due(run: RoomRun, absStep: number): number | null {
+        if (run.songKey === undefined) return dueAt(run, absStep);
+        const due = this.inSong(run)?.dueAt(absStep);
+        return due && due.songStep === this.options.song.played?.()?.stepAt(absStep) ? due.at : null;
+    }
+
     private onStep(audioTime: number, absStep: number): void {
+        const run = this.playedRun();
+        // The loop, the song's length or song mode changed: no meter change says so.
+        if (run?.by === this.options.doc.clientID && this.settleTimer === null && run.songKey !== this.meter().songKey) this.onSong();
         this.writeFrom(audioTime, absStep);
         this.hold(audioTime, absStep);
     }
@@ -311,8 +338,13 @@ export class RoomTransport {
             this.late = [];
             return;
         }
+        const due = this.due(run, absStep);
+        if (due === null) {
+            this.late = [];
+            return;
+        }
         const heardAt = readOutputClock(clock.audioContext, provider.now()).heardAt(audioTime);
-        this.late = [...this.late, heardAt - (dueAt(run, absStep) - offset)].slice(-HOLD_STEPS);
+        this.late = [...this.late, heardAt - (due - offset)].slice(-HOLD_STEPS);
         const sorted = [...this.late].sort((a, b) => a - b);
         if (sorted.length < HOLD_STEPS || sorted[HOLD_STEPS - 1] - sorted[0] > HOLD_MS) return;
         const late = sorted[HOLD_STEPS >> 1];
@@ -331,7 +363,8 @@ export class RoomTransport {
         const heardAt = readOutputClock(clock.audioContext, provider.now()).heardAt(audioTime);
         const run = this.playedRun();
         if (run) {
-            this.write({ ...run, ...this.meter(), anchorStep: absStep, anchorAt: heardAt, by: doc.clientID });
+            const { songKey: _key, songStep: _step, ...rest } = run;
+            this.write({ ...rest, ...this.meter(), ...this.songStep(absStep), anchorStep: absStep, anchorAt: heardAt, by: doc.clientID });
             if (this.current) this.current.anchorAt = heardAt;
         } else if (announce) {
             // Playing since before the room: from here on it is the room's run.
@@ -358,23 +391,30 @@ export class RoomTransport {
 
     private writeNew(anchorStep: number, anchorAt: number, leadMs = 0): RoomRun {
         return this.write({
-            ...this.meter(), id: crypto.randomUUID(), playing: true, anchorStep, anchorAt, by: this.options.doc.clientID,
+            ...this.meter(), ...this.songStep(anchorStep), id: crypto.randomUUID(), playing: true, anchorStep, anchorAt, by: this.options.doc.clientID,
             ...(leadMs > 0 ? { leadMs } : {}),
         });
     }
 
-    private meter(): Pick<RoomRun, 'tempo' | 'swing' | 'stepsPerBar'> {
+    private meter(): Pick<RoomRun, 'tempo' | 'swing' | 'stepsPerBar' | 'songKey'> {
         const { tempo, swing, timeSignature } = this.options.song.read();
+        const song = this.options.song.played?.();
         return {
             tempo: Math.min(MAX_REMOTE_TEMPO, Math.max(MIN_REMOTE_TEMPO, tempo)),
             swing: Math.min(100, Math.max(0, swing)),
             stepsPerBar: stepsPerBar(timeSignature) ?? 16,
+            ...(song ? { songKey: song.key } : {}),
         };
+    }
+
+    private songStep(absStep: number): Pick<RoomRun, 'songStep'> {
+        const song = this.options.song.played?.();
+        return song ? { songStep: song.stepAt(absStep) } : {};
     }
 
     private sameMeter(run: RoomRun): boolean {
         const meter = this.meter();
-        return (Object.keys(meter) as (keyof typeof meter)[]).every((key) => run[key] === meter[key]);
+        return (['tempo', 'swing', 'stepsPerBar', 'songKey'] as const).every((key) => run[key] === meter[key]);
     }
 
     private following(): boolean {

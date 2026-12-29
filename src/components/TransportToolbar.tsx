@@ -14,12 +14,17 @@ import { RoomButton } from './RoomButton';
 import { HelpTip } from './help/HelpTip'
 import { TransportSyncControls } from './TransportSyncControls'
 import { MeterControls } from './transport/MeterControls'
+import { BpmReadout } from './transport/BpmReadout'
 import { MetronomeControls } from './transport/MetronomeControls'
+
+/** Every button here reacts and shows its focus alike. */
+const FOCUS = 'transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014]';
+const PRESS = `${FOCUS} rounded-md hover:scale-105 active:scale-95`;
+const TAB = `h-7 px-3 font-orbitron text-xs font-bold tracking-wide ${PRESS}`;
 
 interface TransportToolbarProps {
     songStorage: (SongSnapshot | null)[]
     activeSongSlot: number | null
-    tempo: number
     isRecording: boolean
     isPlaying: boolean
     isSongModeOpen: boolean
@@ -55,7 +60,6 @@ interface TransportToolbarProps {
 export const TransportToolbar = memo(function TransportToolbar({
     songStorage,
     activeSongSlot,
-    tempo,
     isRecording,
     isPlaying,
     isSongModeOpen,
@@ -87,10 +91,7 @@ export const TransportToolbar = memo(function TransportToolbar({
     const { telemetry } = useTransportSyncStore();
     const isMixOpen = useValueStore(mixPanelStore);
     const recordTitle = useRecordTitle(isRecording);
-    const displayTempo =
-        tempoLocked && telemetry.measuredBpm != null
-            ? Math.round(telemetry.measuredBpm)
-            : tempo;
+    const slaveTempo = tempoLocked && telemetry.measuredBpm != null ? Math.round(telemetry.measuredBpm) : null;
 
     const handleSongSlotKeyDown = (e: React.KeyboardEvent, slot: number, isSaved: boolean) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -133,7 +134,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                                 onContextMenu={(e) => { e.preventDefault(); void handleSaveSong(slot); }}
                                 onKeyDown={(e) => handleSongSlotKeyDown(e, slot, isSaved)}
                                 title={`Song Slot ${slot + 1}`}
-                                className={`w-7 h-6 text-xs font-mono transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded hover:scale-105 active:scale-95 ${isActive ? 'bg-cyan-500 text-black font-bold shadow-[0_0_10px_rgba(6,182,212,0.6)]' : (isSaved ? 'bg-cyan-900/40 text-cyan-300 border border-cyan-700/50 hover:bg-cyan-800/50' : 'bg-zinc-900 text-zinc-600 border border-zinc-800 hover:border-zinc-700')}`}
+                                className={`w-7 h-6 text-xs font-mono ${FOCUS} rounded hover:scale-105 active:scale-95 ${isActive ? 'bg-cyan-500 text-black font-bold shadow-[0_0_10px_rgba(6,182,212,0.6)]' : (isSaved ? 'bg-cyan-900/40 text-cyan-300 border border-cyan-700/50 hover:bg-cyan-800/50' : 'bg-zinc-900 text-zinc-600 border border-zinc-800 hover:border-zinc-700')}`}
                                 aria-label={`Song Slot ${slot + 1}`} 
                                 aria-pressed={isActive}
                             >
@@ -175,7 +176,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                     aria-pressed={isRecording} 
                     aria-label="Toggle Recording" 
                     title={recordTitle}
-                    className={`h-8 w-10 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${isRecording ? 'bg-red-600 text-white animate-pulse shadow-[0_0_15px_rgba(220,38,38,0.6)] border border-red-400' : 'bg-zinc-800 hover:bg-zinc-700 text-red-500 border border-zinc-700 hover:border-red-900/50'}`}
+                    className={`h-8 w-10 font-orbitron text-xs font-bold tracking-wide ${PRESS} ${isRecording ? 'bg-red-600 text-white animate-pulse shadow-[0_0_15px_rgba(220,38,38,0.6)] border border-red-400' : 'bg-zinc-800 hover:bg-zinc-700 text-red-500 border border-zinc-700 hover:border-red-900/50'}`}
                 >
                     REC
                 </button>
@@ -193,27 +194,20 @@ export const TransportToolbar = memo(function TransportToolbar({
                             onMouseLeave={handleTempoHoldEnd}
                             onKeyDown={(e) => !tempoLocked && handleTempoKeyDown(e, -1)}
                             disabled={tempoLocked}
-                            className="w-6 h-7 text-cyan-500 hover:text-cyan-400 font-bold text-sm border-r border-zinc-800 transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-l-md hover:bg-zinc-900/50 hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+                            className={`w-6 h-7 text-cyan-500 hover:text-cyan-400 font-bold text-sm border-r border-zinc-800 ${FOCUS} rounded-l-md hover:bg-zinc-900/50 hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none`}
                             title="Decrease Tempo"
                             aria-label="Decrease Tempo"
                         >
                             <span aria-hidden="true">−</span>
                         </button>
-                        <span 
-                            className="w-12 text-center font-mono text-cyan-300 text-sm font-semibold" 
-                            role="status" 
-                            aria-live="polite" 
-                            aria-label={`Tempo: ${displayTempo} BPM`}
-                        >
-                            {displayTempo}
-                        </span>
+                        <BpmReadout external={slaveTempo} className="w-12 text-center font-mono text-cyan-300 text-sm font-semibold" />
                         <button type="button"
                             onMouseDown={() => !tempoLocked && handleTempoHoldStart(1)}
                             onMouseUp={handleTempoHoldEnd}
                             onMouseLeave={handleTempoHoldEnd}
                             onKeyDown={(e) => !tempoLocked && handleTempoKeyDown(e, 1)}
                             disabled={tempoLocked}
-                            className="w-6 h-7 text-cyan-500 hover:text-cyan-400 font-bold text-sm border-l border-zinc-800 transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-r-md hover:bg-zinc-900/50 hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+                            className={`w-6 h-7 text-cyan-500 hover:text-cyan-400 font-bold text-sm border-l border-zinc-800 ${FOCUS} rounded-r-md hover:bg-zinc-900/50 hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none`}
                             title="Increase Tempo"
                             aria-label="Increase Tempo"
                         >
@@ -286,7 +280,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                 {/* Clear Button */}
                 <button type="button"
                     onClick={handleClearPattern} 
-                    className="h-7 px-3 text-xs font-bold text-red-400 border border-red-900/50 bg-gradient-to-r from-red-950/30 to-red-900/20 hover:bg-red-900/30 transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95"
+                    className={`h-7 px-3 text-xs font-bold text-red-400 border border-red-900/50 bg-gradient-to-r from-red-950/30 to-red-900/20 hover:bg-red-900/30 ${PRESS}`}
                     aria-label="Clear Current Pattern" 
                     title="Clear Current Pattern"
                 >
@@ -303,7 +297,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                     aria-pressed={isSongModeOpen} 
                     aria-label="Toggle Song Mode" 
                     title={isSongModeOpen ? "Close Song Mode" : "Open Song Mode"}
-                    className={`h-7 px-3 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${isSongModeOpen ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.5)] border border-purple-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
+                    className={`${TAB} ${isSongModeOpen ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.5)] border border-purple-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
                 >
                     SONG
                 </button>
@@ -316,7 +310,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                     aria-pressed={isSessionOpen}
                     aria-label="Toggle Session Launcher"
                     title={isSessionOpen ? "Close Session Launcher" : "Open Session Launcher"}
-                    className={`h-7 px-3 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${isSessionOpen ? 'bg-cyan-600 text-white shadow-[0_0_10px_rgba(6,182,212,0.5)] border border-cyan-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
+                    className={`${TAB} ${isSessionOpen ? 'bg-cyan-600 text-white shadow-[0_0_10px_rgba(6,182,212,0.5)] border border-cyan-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
                 >
                     CLIP
                 </button>
@@ -329,7 +323,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                     aria-pressed={isArrangementOpen}
                     aria-label="Toggle Arrangement"
                     title={isArrangementOpen ? "Close Arrangement timeline" : "Open Arrangement timeline"}
-                    className={`h-7 px-3 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${isArrangementOpen ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.5)] border border-purple-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
+                    className={`${TAB} ${isArrangementOpen ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.5)] border border-purple-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
                 >
                     ARR
                 </button>
@@ -340,7 +334,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                     aria-pressed={isMixOpen}
                     aria-label="Toggle Mixer"
                     title={isMixOpen ? "Close the mixer" : "Open the mixer: fader, pan, EQ and sends of every track"}
-                    className={`${isCompactLayout ? 'mobile-tap-target ' : ''}h-7 px-3 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${isMixOpen ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.5)] border border-purple-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
+                    className={`${isCompactLayout ? 'mobile-tap-target ' : ''}${TAB} ${isMixOpen ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.5)] border border-purple-400' : 'bg-zinc-800 text-gray-400 border border-zinc-700 hover:bg-zinc-700 hover:text-gray-300'}`}
                 >
                     MIX
                 </button>
@@ -351,7 +345,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                     aria-pressed={is3DMode}
                     aria-label="Toggle 3D Studio View"
                     title={is3DMode ? "Exit 3D Studio" : "Enter 3D Studio"}
-                    className={`h-7 w-8 font-orbitron text-xs font-bold transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 ${is3DMode ? 'bg-cyan-600 text-white border border-cyan-400 shadow-[0_0_10px_rgba(6,182,212,0.5)]' : 'bg-zinc-800 text-cyan-500 border border-zinc-700 hover:bg-zinc-700'}`}
+                    className={`h-7 w-8 font-orbitron text-xs font-bold ${PRESS} ${is3DMode ? 'bg-cyan-600 text-white border border-cyan-400 shadow-[0_0_10px_rgba(6,182,212,0.5)]' : 'bg-zinc-800 text-cyan-500 border border-zinc-700 hover:bg-zinc-700'}`}
                 >
                     3D
                 </button>
@@ -360,7 +354,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                     onClick={() => stageStore.set('live')}
                     aria-label="Open STAGE"
                     title="STAGE: full-screen visuals played by the song (Esc leaves)"
-                    className="h-7 px-3 font-orbitron text-xs font-bold tracking-wide transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95 bg-zinc-800 text-pink-400 border border-zinc-700 hover:bg-zinc-700"
+                    className={`${TAB} bg-zinc-800 text-pink-400 border border-zinc-700 hover:bg-zinc-700`}
                 >
                     STAGE
                 </button>
@@ -371,7 +365,7 @@ export const TransportToolbar = memo(function TransportToolbar({
                 <button type="button"
                     onClick={handlePanic} 
                     aria-label="Panic Stop All Notes" 
-                    className="h-7 w-7 bg-red-950/50 hover:bg-red-900/70 text-red-500 border border-red-900/50 flex items-center justify-center font-bold text-xs transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1014] rounded-md hover:scale-105 active:scale-95"
+                    className={`h-7 w-7 bg-red-950/50 hover:bg-red-900/70 text-red-500 border border-red-900/50 flex items-center justify-center font-bold text-xs ${PRESS}`}
                     title="Panic Stop All Notes"
                 >
                     <span aria-hidden="true">!</span>

@@ -385,10 +385,11 @@ export function parseSmfBytes(
       return { success: false, error: { type: 'CORRUPTED_DATA', section: 'MTrk', details: 'File contains no MTrk chunks' } };
     }
 
+    // Sorted first: a later track may hold the event on tick 0.
+    tempoMap.sort((a, b) => a.tick - b.tick);
     if (tempoMap.length === 0 || tempoMap[0].tick !== 0) {
       tempoMap.unshift({ tick: 0, microsecondsPerQuarter: DEFAULT_MICROSECONDS_PER_QUARTER, bpm: 120 });
     }
-    tempoMap.sort((a, b) => a.tick - b.tick);
 
     if (timeSignatures.length === 0) {
       timeSignatures.push({ ...DEFAULT_TIME_SIGNATURE });

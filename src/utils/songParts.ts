@@ -7,6 +7,9 @@
  */
 import { NUM_STEPS } from '../constants';
 import type { TrackKey } from '../constants/appDefaults';
+import { mapTimingSource, stepTimingOf, uniformStepTiming, type MapTimingSource, type StepTiming } from '../arrangement/stepTiming';
+import { createTempoMap } from '../arrangement/tempoMap';
+import { songStepClock, type StepClock } from '../audio/audioTracks/clipTiming';
 import type { SynthParams, UnifiedAutomationLane } from '../types';
 import { OfflineMixer } from '../audio/mixer/renderStrip';
 import type { LaneTimeline } from '../audio/automation/laneResolver';
@@ -36,6 +39,8 @@ export interface SongPartsOptions {
     useSongMode: boolean;
     /** The render bounces through the live master chain: the sends return there, and its PCF lanes play. */
     liveMaster: boolean;
+    /** Pattern mode, or a song without clips: the song step the pattern will sit on, whose tempo it takes (#1828). Absent: the song's base tempo. */
+    placedAtStep?: number;
     signal?: AbortSignal;
 }
 
@@ -43,7 +48,14 @@ export interface SongParts {
     timeline: ResolvedTimeline;
     /** Frames of the whole timeline. */
     targetLength: number;
-    stepSeconds: number;
+    /** Seconds of the whole timeline. */
+    seconds: number;
+    /** Where the timeline's steps are: the tempo map's times, or `tempo`'s when it never changes (#1828). */
+    timing: StepTiming;
+    /** What `timing` is made from when the tempo changes; undefined when it does not. */
+    mapSource: MapTimingSource | undefined;
+    /** The straight song clock the audio clips are placed on. */
+    clock: StepClock;
     automationLanes: readonly UnifiedAutomationLane[];
     laneTimeline: LaneTimeline;
     /** Each track goes through its strip (`mixer.apply`) after it is rendered (#1796). */
@@ -69,9 +81,13 @@ export function createSongParts(input: StemExportInput, options: SongPartsOption
         { stepCount: input.stepCount, trackLengths: input.trackLengths },
         input.arrangement,
     );
-    const seconds = timelineDurationSeconds(timeline.totalSteps, tempo);
-    const stepSeconds = seconds / Math.max(1, timeline.totalSteps);
-    const renderOpts = { tempo, sampleRate, signal, engines: input.engines };
+    // The map runs along the song: a pattern on its own has the base tempo.
+    const fromStep = useSongMode && input.arrangement?.clips.length !== 0 ? 0 : options.placedAtStep;
+    const mapSource = fromStep === undefined ? undefined : mapTimingSource(tempo, input.tempoMap, fromStep);
+    const mapped = mapSource && stepTimingOf(mapSource);
+    const seconds = mapped ? mapped.at(timeline.totalSteps) : timelineDurationSeconds(timeline.totalSteps, tempo);
+    const timing = mapped ?? uniformStepTiming(seconds / Math.max(1, timeline.totalSteps), tempo);
+    const renderOpts = { tempo, timing: mapped, sampleRate, signal, engines: input.engines };
 
     // Note FX (#1345): the same chain the live step handler plays, one pass
     // per track loop — re-anchored at each measure in song mode, as live.
@@ -104,7 +120,7 @@ export function createSongParts(input: StemExportInput, options: SongPartsOption
         mixer: mixerStore.getSnapshot(),
         lanes: automationLanes,
         timeline: laneTimeline,
-        stepSeconds,
+        timing,
         sampleRate,
         reverbType: transportMixStore.getSnapshot().reverbType,
         sends: liveMaster,
@@ -137,7 +153,10 @@ export function createSongParts(input: StemExportInput, options: SongPartsOption
     return {
         timeline,
         targetLength: Math.ceil(seconds * sampleRate),
-        stepSeconds,
+        seconds,
+        timing,
+        mapSource,
+        clock: songStepClock(tempo, 0, mapSource && createTempoMap(mapSource)),
         automationLanes,
         laneTimeline,
         mixer,
@@ -151,6 +170,7 @@ export function createSongParts(input: StemExportInput, options: SongPartsOption
             sampleBuffer: input.sampleBuffers?.[bankIndex] ?? null,
             params: params.sampler[bankIndex],
             tempo,
+            timing: mapped,
             sampleRate,
             signal,
             noteFx: noteFxFor('sampler', bankIndex),

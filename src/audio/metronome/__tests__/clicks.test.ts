@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { transportGrid } from '@/utils/songMeter';
 import type { TimeSignature } from '@/utils/musicTheory';
+import { createTempoMap } from '@/arrangement/tempoMap';
 import { clicksForStep, countInClicks, countInSeconds, type Click } from '../clicks';
 
 const grid = (timeSignature: TimeSignature) => transportGrid({ stepCount: 32, timeSignature });
@@ -65,5 +66,21 @@ describe('a count-in', () => {
 
     it('is none for no bars', () => {
         expect(countInClicks(10, countInSeconds(0, grid([4, 4]), 120), grid([4, 4]), 120)).toEqual([]);
+    });
+});
+
+describe('a song whose meter and tempo change (#1828)', () => {
+    it('clicks its bars, and an odd beat after a step of the tempo there', () => {
+        const map = createTempoMap({ tempo: 120, tempoMap: { meter: [{ bar: 1, numerator: 7, denominator: 8 }] } });
+        const song = { gridAt: map.gridAt };
+        const at = (step: number, stepSeconds?: number) =>
+            clicksForStep({ step, absStep: step, time: 5, first: false }, grid([4, 4]), 120, { ...song, stepSeconds });
+        expect(at(16)).toEqual([{ at: 5, accent: true }]);
+        // The bar of 7/8 is 14 steps: the next one begins on step 30, where 4/4 has no beat.
+        expect(at(30)).toEqual([{ at: 5, accent: true }]);
+        expect(at(32)).toHaveLength(clicksForStep({ step: 2, absStep: 2, time: 5, first: false }, grid([7, 8]), 120).length);
+        const sixteenths = createTempoMap({ tempo: 120, tempoMap: { meter: [{ bar: 0, numerator: 5, denominator: 16 }] } });
+        expect(clicksForStep({ step: 4, absStep: 4, time: 5, first: false }, grid([4, 4]), 120, { gridAt: sixteenths.gridAt, stepSeconds: 0.2 }))
+            .toContainEqual({ at: 5.2, accent: true });
     });
 });

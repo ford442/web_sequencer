@@ -62,7 +62,7 @@ function setup(pitchBank?: Map<number, unknown>) {
     nextSamplerNoteId: ref(0),
     activeSamplerNotes: ref(new Map()),
   };
-  const play = createPlaySamplerVoice(context, 120, refs as never);
+  const play = createPlaySamplerVoice(context, () => 120, refs as never);
   const params = (o: Partial<SamplerBankParams> = {}) =>
     ({ sampleName: 's', mode: 'buffer', playbackSpeed: 1, volume: 1, filterCutoff: 20000, filterResonance: 0, drive: 0, ...o }) as SamplerBankParams;
   return { play, params, started, refs };

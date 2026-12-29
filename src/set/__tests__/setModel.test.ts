@@ -5,7 +5,7 @@ import {
 } from '../setModel';
 
 /** A song in 4/4. */
-const at = (tempo: number, bars: number): SongInfo => ({ tempo, bars, barSeconds: 240 / tempo });
+const at = (tempo: number, bars: number): SongInfo => ({ tempo, bars, seconds: (from, to) => (to - from) * (240 / tempo), tempoChanges: false });
 
 const LIBRARY: Record<string, SongInfo> = { a: at(128, 64), b: at(138, 64), c: at(120, 32), short: at(120, 4) };
 const infoOf = (id: string) => LIBRARY[id] ?? null;
@@ -118,6 +118,28 @@ describe('layoutSet', () => {
         set.songs[0] = { ...set.songs[0], fromBar: 2, toBar: 40 };
         expect(layoutSet(set, infoOf).songs[0]).toMatchObject({ fromBar: 2, toBar: 4 });
         expect(set.songs[0].toBar).toBe(40);
+    });
+});
+
+describe('layoutSet with a song whose tempo changes', () => {
+    // 32 bars at 120 BPM, then at 60.
+    const line = (bar: number) => 2 * Math.min(bar, 32) + 4 * Math.max(0, bar - 32);
+    const slows: SongInfo = { tempo: 120, bars: 64, tempoChanges: true, seconds: (from, to) => line(to) - line(from) };
+    const library = (id: string) => (id === 'slows' ? slows : LIBRARY[id] ?? null);
+    const song = (projectId: string, fromBar: number, toBar: number) => ({ projectId, name: '', fromBar, toBar });
+
+    it('takes every bar at the length it has in the song', () => {
+        const { songs } = layoutSet({ songs: [song('slows', 30, 34)], transitions: [] }, library);
+        expect(songs[0]).toMatchObject({ start: 0, end: 12 });
+    });
+
+    it('ramps between the tempos the two songs have where they join', () => {
+        const { songs, duration } = layoutSet({
+            songs: [song('slows', 0, 64), song('c', 0, 32)], transitions: [{ bars: 16, style: 'fade' }],
+        }, library);
+        // 48 bars alone, 16 from 60 to 120 BPM, 16 alone at 120.
+        expect(songs[1]?.start).toBeCloseTo(128, 9);
+        expect(duration).toBeCloseTo(128 + rampSeconds(16, 4, 2) + 32, 9);
     });
 });
 

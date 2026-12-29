@@ -12,6 +12,8 @@ import type { StemExportInput } from '@/utils/stemExportTypes';
 import { NUM_STEPS, TRACK_KEYS } from '@/constants';
 import { clipAt } from '@/arrangement/playback';
 import { lastClipEnd } from '@/arrangement/model';
+import { createTempoMap, STEPS_PER_BEAT, type TempoMap } from '@/arrangement/tempoMap';
+import { tempoMapTiming, uniformStepTiming, type StepTiming } from '@/arrangement/stepTiming';
 import { resolveArrangementTimeline, stepDurationSeconds, type ResolvedTimeline } from '@/utils/songTimeline';
 import { withLocks } from '@/audio/automation/lockLanes';
 import { open303ParamForLane, resolveLaneTimeline } from '@/audio/automation/laneResolver';
@@ -57,9 +59,11 @@ export interface StageSection {
 
 export interface StageTimeline {
   seed: number;
-  tempo: number;
+  /** A step at the tempo the song begins with: the unit of what need not follow a change. */
   stepSeconds: number;
-  /** Steps in a bar line's measure. */
+  /** Its musical time (#1828): bars, beats and tempo by song step. */
+  map: TempoMap;
+  /** Steps in a pattern. */
   stepCount: number;
   totalSteps: number;
   /** Seconds. */
@@ -114,6 +118,8 @@ export function patternAsSong(input: StemExportInput, steps: number): StemExport
   for (const key of TRACK_KEYS) trackStorage[key] = [input.currentPattern[key]];
   return {
     ...input,
+    // The map belongs to the song: a pattern plays at one tempo.
+    tempoMap: undefined,
     arrangement: { clips, lengthSteps: steps },
     trackStorage,
     automationLanes: input.automationLanes
@@ -132,8 +138,7 @@ function accentOf(velocity: number, mean: number): number {
   return Math.min(1, Math.max(0.2, 0.35 + (velocity - mean) * 2.5));
 }
 
-function voiceNotes(song: StemExportInput, arrangement: Arrangement, voice: StageVoice, steps: ReturnType<typeof resolveArrangementTimeline>): StageNote[] {
-  const dt = stepDurationSeconds(song.tempo);
+function voiceNotes(song: StemExportInput, arrangement: Arrangement, voice: StageVoice, steps: ResolvedTimeline, timing: StepTiming): StageNote[] {
   const sequence = steps.sequences[voice].steps;
   const raw: { start: number; length: number; midi: number; velocity: number; slide: boolean }[] = [];
   const chain = song.noteFx?.[voice satisfies NoteFxTrack];
@@ -155,32 +160,32 @@ function voiceNotes(song: StemExportInput, arrangement: Arrangement, voice: Stag
   }
   const mean = raw.reduce((sum, n) => sum + n.velocity, 0) / Math.max(1, raw.length);
   const out: StageNote[] = [];
-  let previous: StageNote | null = null;
+  let previous: { start: number; midi: number } | null = null;
   for (const n of raw) {
     // A clip boundary cuts the note, as the arrangement player does.
     const clip = clipAt(arrangement, voice, Math.floor(n.start));
     const endStep = Math.min(n.start + n.length, clip ? clip.startStep + clip.lengthSteps : steps.totalSteps);
     const note: StageNote = {
-      t: n.start * dt,
-      end: Math.max(n.start + 0.05, endStep) * dt,
+      t: timing.at(n.start),
+      end: timing.at(Math.max(n.start + 0.05, endStep)),
       midi: n.midi,
       velocity: n.velocity,
       accent: accentOf(n.velocity, mean),
       // Only a note that follows on closely has something to glide from.
-      from: n.slide && previous && n.start * dt - previous.t <= 8 * dt ? previous.midi : null,
+      from: n.slide && previous && n.start - previous.start <= 8 ? previous.midi : null,
     };
     out.push(note);
-    previous = note;
+    previous = n;
   }
   return out;
 }
 
-function drumHits(steps: ReturnType<typeof resolveArrangementTimeline>, drum: StageDrum, dt: number): StageHit[] {
+function drumHits(steps: ResolvedTimeline, drum: StageDrum, timing: StepTiming): StageHit[] {
   const out: StageHit[] = [];
   steps.sequences[drum].steps.forEach((note, step) => {
     // An open hat on the step chokes the closed one (`triggerDrums`).
     if (!note || (drum === 'closedHat' && steps.sequences.openHat.steps[step])) return;
-    out.push({ t: step * dt, drum, velocity: note.velocity ?? 1 });
+    out.push({ t: timing.at(step), drum, velocity: note.velocity ?? 1 });
   });
   return out;
 }
@@ -226,17 +231,17 @@ function laneTracks(input: StemExportInput, arrangement: Arrangement, { totalSte
 }
 
 /** One section per run of measures in which the same patterns sound. */
-function sectionsOf(arrangement: Arrangement, totalSteps: number, stepCount: number, dt: number): StageSection[] {
+function sectionsOf(arrangement: Arrangement, totalSteps: number, stepCount: number, timing: StepTiming): StageSection[] {
   const ids = new Map<string, number>();
   const out: StageSection[] = [];
   for (let step = 0; step < totalSteps; step += stepCount) {
     const sounding = TRACK_KEYS.map((key: TrackKey) => clipAt(arrangement, key, step)?.patternSlot ?? '-').join();
     const id = ids.get(sounding) ?? ids.size;
     ids.set(sounding, id);
-    const end = Math.min(totalSteps, step + stepCount) * dt;
+    const end = timing.at(Math.min(totalSteps, step + stepCount));
     const last = out[out.length - 1];
     if (last?.id === id) last.end = end;
-    else out.push({ t: step * dt, end, id });
+    else out.push({ t: timing.at(step), end, id });
   }
   return out;
 }
@@ -249,28 +254,51 @@ export function buildStageTimeline(song: StageSong): StageTimeline {
   const stepCount = input.stepCount ?? NUM_STEPS;
   const steps = resolveArrangementTimeline(arrangement, input.trackStorage, { stepCount, trackLengths: input.trackLengths });
   const dt = stepDurationSeconds(input.tempo);
+  const map = createTempoMap(input);
+  const timing = map.hasTempoEvents ? tempoMapTiming(map) : uniformStepTiming(dt, input.tempo);
   const audible = (key: TrackKey): boolean => input.isTrackAudible?.(key) ?? true;
 
   const notes = {} as StageTimeline['notes'];
-  for (const voice of STAGE_VOICES) notes[voice] = audible(voice) ? voiceNotes(input, arrangement, voice, steps) : [];
+  for (const voice of STAGE_VOICES) notes[voice] = audible(voice) ? voiceNotes(input, arrangement, voice, steps, timing) : [];
   const hits = {} as StageTimeline['hits'];
-  for (const drum of STAGE_DRUMS) hits[drum] = audible(drum) ? drumHits(steps, drum, dt) : [];
-  const duration = steps.totalSteps * dt;
+  for (const drum of STAGE_DRUMS) hits[drum] = audible(drum) ? drumHits(steps, drum, timing) : [];
+  const duration = timing.at(steps.totalSteps);
 
   return {
     seed: song.seed,
-    tempo: input.tempo,
     stepSeconds: dt,
+    map,
     stepCount,
     totalSteps: steps.totalSteps,
     duration,
     notes,
     hits,
     lanes: laneTracks(input, arrangement, steps),
-    words: audible('sampler') ? buildWords(steps.sequences.sampler, song.phrases, dt) : [],
-    sections: sectionsOf(arrangement, steps.totalSteps, stepCount, dt),
+    words: audible('sampler') ? buildWords(steps.sequences.sampler, song.phrases, timing) : [],
+    sections: sectionsOf(arrangement, steps.totalSteps, stepCount, timing),
     flashes: pickFlashes([...hits.kick, ...hits.snare], duration),
   };
+}
+
+type Timed = Pick<StageTimeline, 'stepSeconds' | 'map'>;
+
+/** Seconds at which a (fractional) step falls. */
+export function secondsAt({ map, stepSeconds }: Timed, step: number): number {
+  return map.hasTempoEvents ? map.beatToSeconds(step / STEPS_PER_BEAT) : step * stepSeconds;
+}
+
+/** The (fractional) step at `t`. */
+export function stepAt({ map, stepSeconds }: Timed, t: number): number {
+  return map.hasTempoEvents ? map.secondsToBeat(t) * STEPS_PER_BEAT : t / stepSeconds;
+}
+
+export function bpmAt(tl: Timed, t: number): number {
+  return tl.map.bpmAt(stepAt(tl, t) / STEPS_PER_BEAT);
+}
+
+/** How long a step lasts at `t`. */
+export function stepSecondsAt(tl: Timed, t: number): number {
+  return tl.map.hasTempoEvents ? stepDurationSeconds(bpmAt(tl, t)) : tl.stepSeconds;
 }
 
 /** Index of the last event at or before `t`, or -1. Events are in time order. */
@@ -288,7 +316,7 @@ export function lastAt(events: readonly { t: number }[], t: number): number {
 /** A lane at `t`, straight between steps: exact on the step, as the voices get it. */
 export function laneAt(tl: StageTimeline, voice: StageVoice, knob: StageKnob, t: number): number {
   const lane = tl.lanes[voice][knob];
-  const x = Math.min(lane.length - 1, Math.max(0, t / tl.stepSeconds));
+  const x = Math.min(lane.length - 1, Math.max(0, stepAt(tl, t)));
   const i = Math.floor(x);
   const next = lane[Math.min(lane.length - 1, i + 1)];
   return lane[i] + (next - lane[i]) * (x - i);

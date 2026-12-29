@@ -263,7 +263,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     body:
       'Hyphon can import format 0/1 Standard MIDI Files (.mid), quantizing notes onto the 32-step grid and routing channels ' +
       'to tracks (ch.1→Synth A, ch.2→Synth B, ch.3→Bass2, ch.10→drums via GM note numbers). Export writes a .mid back out, ' +
-      'one track per Hyphon track, either the current pattern or the full song arrangement.\n\n' +
+      'one track per Hyphon track, either the current pattern or the full song arrangement. Tempo and time signature changes ' +
+      'go both ways: they become points and markers in the Arrangement view.\n\n' +
       'This is the generic DAW-interchange path — use .rbs import/export for ReBirth-native round-tripping instead.',
     keywords: ['midi', 'smf', 'mid', 'standard midi file', 'import', 'export', 'daw'],
     category: 'import',
