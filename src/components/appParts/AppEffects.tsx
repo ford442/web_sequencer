@@ -5,6 +5,8 @@ import { useUIModalsStore } from '@/stores/uiModalsStore'
 import { prefetchOrtWhenIdle } from '@/services/ortRuntime'
 import { engineDegradationStore } from '../../stores/engineDegradationStore'
 import { useA11yPlaybackAnnouncements } from '../../hooks/useA11yPlaybackAnnouncements'
+import { useKeepScreenAwake } from '../../hooks/useKeepScreenAwake'
+import { useMediaSession } from '../../hooks/useMediaSession'
 
 const A11Y_KEYS = [
     'isPlaying', 'isAutomationRecording', 'selectedTrack', 'activeTrackSlots',
@@ -20,6 +22,8 @@ export function AppEffects() {
     return (
         <>
             <PlaybackAnnouncements />
+            <KeepScreenAwake />
+            <MediaKeys />
             <OrtPrefetch />
             <EngineDegradationToasts />
         </>
@@ -28,6 +32,32 @@ export function AppEffects() {
 
 function PlaybackAnnouncements() {
     useA11yPlaybackAnnouncements(useAppStateSlice(A11Y_KEYS))
+    return null
+}
+
+const AWAKE_KEYS = ['isPlaying'] as const
+
+function KeepScreenAwake() {
+    useKeepScreenAwake(useAppStateSlice(AWAKE_KEYS).isPlaying)
+    return null
+}
+
+const MEDIA_KEYS = [
+    'isPlaying', 'isSongModeActive', 'selectedTrack', 'handlePlayToggle', 'handleTrackSlotClick',
+    'trackStorageRef', 'activeTrackSlotsRef',
+] as const
+
+function MediaKeys() {
+    const s = useAppStateSlice(MEDIA_KEYS)
+    useMediaSession({
+        playing: s.isPlaying,
+        songMode: s.isSongModeActive,
+        selectedTrack: s.selectedTrack,
+        togglePlay: s.handlePlayToggle,
+        selectSlot: s.handleTrackSlotClick,
+        trackStorageRef: s.trackStorageRef,
+        activeTrackSlotsRef: s.activeTrackSlotsRef,
+    })
     return null
 }
 

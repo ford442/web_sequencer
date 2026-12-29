@@ -5,9 +5,11 @@ import { CameraRig } from './studio3d/CameraRig';
 import { Panel } from './studio3d/Panel';
 import { StudioCanvas } from './studio3d/StudioCanvas';
 import { StudioEnvironment } from './studio3d/StudioEnvironment';
+import { useContextRecovery } from './studio3d/useContextRecovery';
 import { useStudioQuality } from './studio3d/useStudioQuality';
 import { useAppContexts } from '../contexts/useAppContexts';
 import { PanelErrorBoundary } from './errors/PanelErrorBoundary';
+import { PanelFallback } from './errors/PanelFallback';
 
 interface Studio3DProps {
   header: React.ReactNode;
@@ -36,6 +38,7 @@ export const Studio3D: React.FC<Studio3DProps> = React.memo(({ header, sequencer
   const contexts = useAppContexts();
   const { profile, context, dpr, reducedMotion, frameloop, adaptive, onFast, onSlow } = useStudioQuality();
   const [shadowVersion, refreshContactShadows] = useReducer((n: number) => n + 1, 0);
+  const { status, generation, recovery } = useContextRecovery();
 
   return (
     <div className="relative w-full h-screen bg-black">
@@ -43,7 +46,8 @@ export const Studio3D: React.FC<Studio3DProps> = React.memo(({ header, sequencer
           which would otherwise sit above the exit button and every overlay. */}
       <div className="isolate w-full h-full">
         <PanelErrorBoundary panel="3d-scene">
-          <StudioCanvas key={`${context.powerPreference} ${context.antialias}`} context={context} dpr={dpr} frameloop={frameloop} shadows={profile.shadows}>
+          {/* A lost canvas stays mounted: only it can hear that its context is back. */}
+          {status !== 'failed' && <StudioCanvas key={`${context.powerPreference} ${context.antialias} ${generation}`} context={context} dpr={dpr} frameloop={frameloop} shadows={profile.shadows} events={recovery}>
             {adaptive && <PerformanceMonitor onIncline={onFast} onDecline={onSlow} />}
             <color attach="background" args={['#050709']} />
             <fog attach="fog" args={['#050709', 25, 60]} />
@@ -106,9 +110,20 @@ export const Studio3D: React.FC<Studio3DProps> = React.memo(({ header, sequencer
               </mesh>
               <FloorShadows resolution={profile.contactShadowSize} version={shadowVersion} />
             </Suspense>
-          </StudioCanvas>
+          </StudioCanvas>}
         </PanelErrorBoundary>
       </div>
+
+      {status !== 'ok' && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black">
+          <PanelFallback
+            panel="3d-scene"
+            title="3D view lost its graphics context"
+            message={status === 'lost' ? 'Restarting it…' : 'It was lost again after two restarts. Leave the 3D view, or try once more.'}
+            onRetry={status === 'failed' ? recovery.retry : undefined}
+          />
+        </div>
+      )}
 
       {/* HUD Instructions */}
       <div className="absolute bottom-4 right-4 text-gray-500 text-xs font-mono pointer-events-none opacity-50">

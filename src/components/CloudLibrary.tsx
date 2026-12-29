@@ -10,7 +10,7 @@ import { a11yAnnouncerStore } from '../stores/a11yAnnouncerStore';
 interface CloudLibraryProps {
     isOpen: boolean;
     onClose: () => void;
-    onLoadData: (data: unknown, type: CloudItemType) => void;
+    onLoadData: (data: unknown, type: CloudItemType, name?: string) => void;
     onShowToast: (msg: string, type: 'success' | 'error') => void;
     // Data getters for different types
     getSongData: () => unknown;
@@ -154,7 +154,7 @@ export const CloudLibrary: React.FC<CloudLibraryProps> = React.memo(({
             // Some backends wrap the payload under a `data` key; prefer inner payload if present
             const payload: unknown = (res && typeof res === 'object' && 'data' in res) ? res.data : res;
             // Pass both data and type so App.tsx knows how to handle it
-            onLoadData(payload, item.type);
+            onLoadData(payload, item.type, item.name);
             onClose();
         } catch {
             onShowToast("Failed to load data", "error");

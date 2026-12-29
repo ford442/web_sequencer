@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { reportAppError } from '@/utils/globalErrorHandlers'
+import { PanelFallback } from './PanelFallback'
 
 interface Props {
   /** Panel name shown in the fallback and attached to the error report. */
@@ -37,21 +38,12 @@ export class PanelErrorBoundary extends Component<Props, State> {
     const { error, resetKey } = this.state
     if (error) {
       return (
-        <div
-          role="alert"
-          data-testid={`panel-error-${this.props.panel}`}
-          className="m-2 rounded border border-red-700/60 bg-red-950/40 p-3 font-mono text-xs text-red-200"
-        >
-          <div className="mb-1 uppercase tracking-widest text-red-300">{this.props.panel} crashed</div>
-          <div className="mb-2 break-words text-red-200/80">{error.message || String(error)}</div>
-          <button
-            type="button"
-            onClick={this.retry}
-            className="rounded border border-red-500 px-2 py-1 text-red-100 hover:bg-red-800/50"
-          >
-            Reload panel
-          </button>
-        </div>
+        <PanelFallback
+          panel={this.props.panel}
+          title={`${this.props.panel} crashed`}
+          message={error.message || String(error)}
+          onRetry={this.retry}
+        />
       )
     }
     return <div key={resetKey} className="contents">{this.props.children}</div>

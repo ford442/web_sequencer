@@ -13,6 +13,7 @@ import {
     AmbientLight, BufferAttribute, BufferGeometry, CircleGeometry, Color, Fog, Group, Mesh, MeshBasicMaterial,
     MeshStandardMaterial, OrthographicCamera, PlaneGeometry, PointLight, Points, ShaderMaterial, SpotLight,
 } from 'three';
+import type { CanvasContextEvents } from './contextRecovery';
 import type { StudioContext } from './studioProfile';
 
 // Every lower-case tag in the scene and in the drei parts it uses (Html, Float, Stars, ContactShadows).
@@ -52,15 +53,21 @@ export interface StudioCanvasProps {
     shadows: boolean;
     /** Read once, when the context is made: give the component another `key` to change it. */
     context: StudioContext;
+    /** Told when the browser takes the context away and gives it back. */
+    events?: CanvasContextEvents;
 }
 
-export function StudioCanvas({ children, dpr, frameloop, shadows, context: { powerPreference, antialias } }: StudioCanvasProps) {
+export function StudioCanvas({ children, dpr, frameloop, shadows, context: { powerPreference, antialias }, events }: StudioCanvasProps) {
     const hostRef = useRef<HTMLDivElement>(null);
     const rootRef = useRef<ReconcilerRoot<HTMLCanvasElement> | null>(null);
     /** Null until the first layout, which is when the scene starts. */
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
     /** A failure in the scene, or no WebGL at all. Thrown below, for the boundary around this component. */
     const [error, setError] = useState<Error | null>(null);
+    const eventsRef = useRef(events);
+    useLayoutEffect(() => {
+        eventsRef.current = events;
+    });
 
     useLayoutEffect(() => {
         const host = hostRef.current;
@@ -69,12 +76,23 @@ export function StudioCanvas({ children, dpr, frameloop, shadows, context: { pow
         const canvas = document.createElement('canvas');
         canvas.style.display = 'block';
         host.append(canvas);
+        const onLost = (event: Event) => {
+            // Without this the browser never restores it.
+            event.preventDefault();
+            eventsRef.current?.lost();
+        };
+        const onRestored = () => eventsRef.current?.restored();
+        canvas.addEventListener('webglcontextlost', onLost);
+        canvas.addEventListener('webglcontextrestored', onRestored);
         const root = createRoot(canvas);
         rootRef.current = root;
         const observer = new ResizeObserver(() => setSize({ width: host.clientWidth, height: host.clientHeight }));
         observer.observe(host);
         return () => {
             observer.disconnect();
+            // First: unmounting the root loses the context on purpose.
+            canvas.removeEventListener('webglcontextlost', onLost);
+            canvas.removeEventListener('webglcontextrestored', onRestored);
             rootRef.current = null;
             root.unmount();
             canvas.remove();
@@ -95,7 +113,7 @@ export function StudioCanvas({ children, dpr, frameloop, shadows, context: { pow
         }).then(() => {
             if (!stale) root.render(<SceneErrorForwarder onError={setError}>{children}</SceneErrorForwarder>);
         }).catch((e: unknown) => {
-            if (!stale) setError(e instanceof Error ? e : new Error(String(e)));
+            if (!stale && !eventsRef.current?.startFailed()) setError(e instanceof Error ? e : new Error(String(e)));
         });
         return () => {
             stale = true;
