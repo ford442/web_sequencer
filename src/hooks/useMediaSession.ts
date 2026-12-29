@@ -35,15 +35,12 @@ export function useMediaSession(deps: MediaSessionDeps): void {
 
     useEffect(() => {
         let toggling = false;
-        const toggleWhen = (isPlaying: boolean) => async () => {
+        const settled = () => { toggling = false; };
+        const toggleWhen = (isPlaying: boolean) => () => {
             // A second key press while the first still waits on a resume would undo it.
             if (toggling || latest.current.playing !== isPlaying) return;
             toggling = true;
-            try {
-                await latest.current.togglePlay();
-            } finally {
-                toggling = false;
-            }
+            void Promise.resolve(latest.current.togglePlay()).finally(settled);
         };
         const skip = (direction: 1 | -1) => () => {
             const { selectedTrack, selectSlot, trackStorageRef, activeTrackSlotsRef } = latest.current;

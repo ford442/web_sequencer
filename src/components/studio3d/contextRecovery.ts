@@ -24,16 +24,16 @@ export interface ContextRecoveryState {
 
 /** What the canvas reports. */
 export interface CanvasContextEvents {
-    lost(): void;
-    restored(): void;
+    lost: () => void;
+    restored: () => void;
     /** No context could be made. True when recovery has it in hand. */
-    startFailed(): boolean;
+    startFailed: () => boolean;
 }
 
 export interface ContextRecovery extends CanvasContextEvents {
     /** The user asks for another go. */
-    retry(): void;
-    dispose(): void;
+    retry: () => void;
+    dispose: () => void;
 }
 
 export function createContextRecovery(publish: (state: ContextRecoveryState) => void): ContextRecovery {

@@ -93,7 +93,10 @@ describe('transport keys', () => {
         await t.press('play');
         await t.press('play');
         expect(togglePlay).toHaveBeenCalledTimes(1);
-        await act(async () => done());
+        await act(() => {
+            done();
+            return Promise.resolve();
+        });
     });
 });
 

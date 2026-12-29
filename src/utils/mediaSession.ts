@@ -11,9 +11,9 @@
 import { noop } from './noop';
 
 export interface MediaSessionActions {
-    play(): void;
-    pause(): void;
-    stop(): void;
+    play: () => void;
+    pause: () => void;
+    stop: () => void;
     /** Absent: the OS shows no skip buttons. */
     previous?: () => void;
     next?: () => void;
