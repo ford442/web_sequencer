@@ -8,6 +8,7 @@ import {
 } from '../components/knobInteraction';
 import { notifyDetentCross, snappedDetentIndex } from '../components/knobDetentFeedback';
 import { findHitKnobIndexFromCanvases } from '../utils/touchHitTesting';
+import { assignedKnobValue, modAssignStore, subscribeModAssign } from '../sequencer/modAssign';
 import { heldLockValue } from '../sequencer/paramLocks/knobCapture';
 import { motionRecorder } from '../sequencer/paramLocks/motionRecorder';
 import { stepHold } from '../sequencer/paramLocks/stepHold';
@@ -94,8 +95,10 @@ export function useHardwareModuleKnobRack({
         return smoothed;
     }, []);
 
-    /** Where a held step has knob `paramId` locked, if one is held and has. */
-    const getLockedValue = useCallback((paramId: string) => heldLockValue(automationTargetRef.current, paramId), []);
+    /** Where knob `paramId` shows instead of its patch: the depth being assigned to it, or its lock on a held step. */
+    const getLockedValue = useCallback((paramId: string) => (
+        assignedKnobValue(automationTargetRef.current, paramId) ?? heldLockValue(automationTargetRef.current, paramId)
+    ), []);
 
     const getCanvasValueAt = useCallback((index: number): number => {
         const ctrl = controlsRef.current[index];
@@ -163,8 +166,9 @@ export function useHardwareModuleKnobRack({
         prevControlsRef.current = controls;
     }, [controls, renderCanvasAt]);
 
-    // A held step shows its locked knobs where they are locked: canvases and one
-    // attribute per knob, written on hold and lock changes only.
+    // A held step shows its locked knobs where they are locked, and a modulator
+    // being assigned the knobs it moves: canvases and one attribute per knob,
+    // written when either changes only.
     useEffect(() => {
         const showLocks = () => {
             for (let i = 0; i < controlsRef.current.length; i++) {
@@ -179,7 +183,12 @@ export function useHardwareModuleKnobRack({
                 else renderCanvasAt(i);
             }
         };
-        return stepHold.subscribe(showLocks);
+        const offHold = stepHold.subscribe(showLocks);
+        const offAssign = subscribeModAssign(showLocks);
+        return () => {
+            offHold();
+            offAssign();
+        };
     }, [getLockedValue, renderCanvasAt]);
 
     // Smooth recording needle + playhead overlay refresh without React re-renders.
@@ -267,7 +276,8 @@ export function useHardwareModuleKnobRack({
         const activateKnob = (hitIndex: number, clientY: number, event: PointerEvent) => {
             activeKnobIndex.current = hitIndex;
             const ctrl = controlsRef.current[hitIndex];
-            dragNudgeRef.current = event.altKey && !!ctrl.automationPreview?.laneId;
+            const assigning = modAssignStore.getSnapshot() !== null;
+            dragNudgeRef.current = !assigning && event.altKey && !!ctrl.automationPreview?.laneId;
             const locked = getLockedValue(ctrl.id);
             const startValue = locked ?? (dragNudgeRef.current && ctrl.isAutomated && ctrl.automatedValue !== undefined
                 ? ctrl.automatedValue
@@ -283,7 +293,7 @@ export function useHardwareModuleKnobRack({
                 KnobGPUContext.setAnimated(handle, true);
             }
 
-            if (ctrl.isAutomated && !event.altKey && stepHold.shown().length === 0) {
+            if (ctrl.isAutomated && !event.altKey && !assigning && stepHold.shown().length === 0) {
                 onAutomationPunchIn?.(ctrl.id);
             }
 

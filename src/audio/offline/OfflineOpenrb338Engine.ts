@@ -154,6 +154,7 @@ export function openrb338PatternScript(pattern: Offline303PatternData, sampleRat
     playedAny = true;
     pendingOff = slide ? null : { frame: startOf(i + (step.gate ?? 1)), note: step.note, origin: i };
   }
+  for (const { step, params } of pattern.paramPoints ?? []) paramEvents(startOf(step), params, events);
   // A gate close inside the render (the one at its very end is never heard).
   if (pendingOff && pendingOff.frame < totalFrames) closeGate(pendingOff);
   return { sampleRate, totalFrames, events: mergeRestOffs(placeRests(sortEvents(events), rests), restOffs, scheduledBy) };

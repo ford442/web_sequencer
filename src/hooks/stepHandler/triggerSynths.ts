@@ -67,6 +67,14 @@ export function triggerSynths(ctx: StepContext): void {
         for (const param in locks) {
             if (isMacroAutomationParam(param)) (noteParams.macro ??= {})[MACRO_AUTOMATION_TARGETS[param].field] = macroControlValue(param, locks[param]);
         }
+        // So do the modulators, over a knob, a lane or a lock alike.
+        if (ctx.modulation?.layer.movesTarget(targetForLane)) {
+            for (const param of MACRO_AUTOMATION_PARAMS) {
+                if (!ctx.modulation.layer.moves(targetForLane, param)) continue;
+                const value = automationValue(ctx, targetForLane, param);
+                if (value !== undefined) (noteParams.macro ??= {})[MACRO_AUTOMATION_TARGETS[param].field] = macroControlValue(param, value);
+            }
+        }
         const at = knobsAt(ctx, trackKey);
         if (at !== undefined) noteParams.knobsAt = at;
         noteParams.volumeAt = time;

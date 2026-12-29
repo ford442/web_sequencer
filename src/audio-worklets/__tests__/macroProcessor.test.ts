@@ -158,6 +158,16 @@ describe('macro-processor', () => {
     ]);
   });
 
+  it('spreads the points of a modulated param over their frames', async () => {
+    const voice = await boot();
+    calls = [];
+    await voice.port.deliver({ type: 'set-param-points', data: { paramId: 1, points: [1, 0.4, 1.5, 0.6] } });
+    expect(calls).toEqual([
+      { fn: 'macro_push_event', h: 7, args: [48000, 4, 1, 0.4, 0, 0, 0, 0] },
+      { fn: 'macro_push_event', h: 7, args: [72000, 4, 1, 0.6, 0, 0, 0, 0] },
+    ]);
+  });
+
   it('applies knob moves now through macro_set_param_now', async () => {
     const voice = await boot();
     calls = [];

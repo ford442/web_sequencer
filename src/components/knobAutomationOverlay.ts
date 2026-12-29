@@ -71,6 +71,25 @@ export function buildKnobAutomationSvgPath(
   return buildKnobArcSvgPath(curveSamples, cx, cy, arcRadius, sweepStart, material.geometry.sweepTotal);
 }
 
+/** Radius of a modulator's ring, as a fraction of the body: outside the automation arc. */
+const MOD_RING_RADIUS = 1.06;
+
+/** SVG arc of the range a modulator moves a knob over (`low`–`high`, 0–1). */
+export function buildKnobRangeSvgPath(low: number, high: number, viewSize: number, material: KnobMaterial = KNOB_MATERIAL): string {
+  const points = Math.max(2, Math.ceil((high - low) * 48) + 1);
+  const samples = Array.from({ length: points }, (_, i) => low + ((high - low) * i) / (points - 1));
+  const { sweepStartAngle, sweepTotal } = material.geometry;
+  const c = viewSize / 2;
+  return buildKnobArcSvgPath(samples, c, c, c * MOD_RING_RADIUS, wgslAngleToCanvas(sweepStartAngle), sweepTotal);
+}
+
+/** Where on that ring `value` is. */
+export function knobRangePosition(value: number, viewSize: number, material: KnobMaterial = KNOB_MATERIAL): { x: number; y: number } {
+  const angle = wgslAngleToCanvas(wgslAngleFromNormalized(value, material.geometry));
+  const c = viewSize / 2;
+  return { x: c + Math.cos(angle) * c * MOD_RING_RADIUS, y: c + Math.sin(angle) * c * MOD_RING_RADIUS };
+}
+
 export function knobIndicatorPosition(
   value: number,
   viewSize: number,

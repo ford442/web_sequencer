@@ -19,8 +19,10 @@ import { withLocks } from '@/audio/automation/lockLanes';
 import { open303ParamForLane, resolveLaneTimeline } from '@/audio/automation/laneResolver';
 import { measurePassStarts, mixSeed, renderNoteFxTimeline } from '@/sequencer/noteFx/chain';
 import { chainIsActive, type NoteFxTrack } from '@/sequencer/noteFx/types';
-import { noteToMidi } from '@/utils/musicTheory';
-import { trackLoopLength } from '@/utils/songMeter';
+import { NEUTRAL_MIXER } from '@/audio/mixer/model';
+import { withModulation } from '@/audio/modulation/offline';
+import { DEFAULT_TIME_SIGNATURE, noteToMidi } from '@/utils/musicTheory';
+import { trackLoopLength, transportGrid } from '@/utils/songMeter';
 import { pickFlashes, type StageFlash } from './flashLimit';
 import { buildWords, type StagePhrase, type StageWord } from './words';
 
@@ -202,16 +204,26 @@ function knobBase(input: StemExportInput, voice: StageVoice, knob: StageKnob): n
   return clamp01((p[knob] ?? 0) / scale[knob]);
 }
 
-function laneTracks(input: StemExportInput, arrangement: Arrangement, { totalSteps, sequences }: ResolvedTimeline): StageTimeline['lanes'] {
+/** The knobs step by step: lanes, locks and modulators as they play (an envelope follower, which has to hear the song, stays at rest). */
+function laneTracks(input: StemExportInput, arrangement: Arrangement, { totalSteps, sequences }: ResolvedTimeline, timing: StepTiming): StageTimeline['lanes'] {
   const { synthA, synthB, bass2 } = input.params;
-  const resolved = resolveLaneTimeline(input.automationLanes ?? [], withLocks(
-    { totalSteps, stepCount: input.stepCount ?? NUM_STEPS, songMode: true, arrangement },
+  const stepCount = input.stepCount ?? NUM_STEPS;
+  const resolved = resolveLaneTimeline(input.automationLanes ?? [], withModulation(withLocks(
+    { totalSteps, stepCount, songMode: true, arrangement },
     [
       { target: 'synthA', patch: synthA, sequence: sequences.partA },
       { target: 'synthB', patch: synthB, sequence: sequences.partB },
       { target: 'bass2', patch: bass2, sequence: sequences.bass2 },
     ],
-  ));
+  ), {
+    modulation: input.modulation,
+    timing,
+    stepsPerBar: transportGrid({ stepCount, timeSignature: input.timeSignature ?? DEFAULT_TIME_SIGNATURE }).stepsPerBar,
+    noteOn: (track, step) => (track === 'sampler' ? sequences.sampler.some((bank) => !!bank.steps[step]) : !!sequences[track].steps[step]),
+    patch: (target) => input.params[target],
+    mixer: NEUTRAL_MIXER, // no strip setting is drawn
+    pcf: null,
+  }));
   const lanes = {} as StageTimeline['lanes'];
   for (const voice of STAGE_VOICES) {
     lanes[voice] = {} as Record<StageKnob, Float32Array>;
@@ -273,7 +285,7 @@ export function buildStageTimeline(song: StageSong): StageTimeline {
     duration,
     notes,
     hits,
-    lanes: laneTracks(input, arrangement, steps),
+    lanes: laneTracks(input, arrangement, steps, timing),
     words: audible('sampler') ? buildWords(steps.sequences.sampler, song.phrases, timing) : [],
     sections: sectionsOf(arrangement, steps.totalSteps, stepCount, timing),
     flashes: pickFlashes([...hits.kick, ...hits.snare], duration),

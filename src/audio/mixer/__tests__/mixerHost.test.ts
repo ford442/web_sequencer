@@ -287,3 +287,30 @@ describe('presets', () => {
         expect(graph.absentStrips.has('mixSampler')).toBe(false);
     });
 });
+
+describe('a modulator on a strip', () => {
+    it('taps a channel after its fader, and the strip leaves again once nobody listens', () => {
+        vi.useFakeTimers();
+        const { graph, host, strip } = boot();
+        const [one, two] = [host.tap('kick')!, host.tap('kick')!];
+        const id = [...graph.ports.keys()].find((key) => /kick/i.test(key) && strip(key))!;
+        const taps = () => [...(strip(id)!.output as unknown as FakeNode).outs].filter((node) => node.kind === 'analyser').length;
+        expect(taps()).toBe(2);
+        one.release();
+        vi.advanceTimersByTime(STRIP_SETTLE_MS * 3);
+        expect(taps()).toBe(1);
+        two.release();
+        vi.advanceTimersByTime(STRIP_SETTLE_MS * 3);
+        expect(absent(graph)).toHaveLength(17);
+        vi.useRealTimers();
+    });
+
+    it('goes back to the song\'s own setting at the time the modulator lets go', () => {
+        const { host, strip } = boot();
+        setMixerStrip('partA', { gainDb: -6 });
+        host.automate('partA', 'gainDb', -20, 1);
+        expect(strip('mixPartA')!.isAutomated).toBe(true);
+        host.releaseParam('partA', 'gainDb', 2);
+        expect(strip('mixPartA')!.isAutomated).toBe(false);
+    });
+});

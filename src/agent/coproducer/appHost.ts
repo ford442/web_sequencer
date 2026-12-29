@@ -21,6 +21,7 @@ import type { Note, PartSequence, SavedSongData, TrackKey } from '../../types';
 import { SAVED_SONG_DATA_VERSION, TRACK_KEYS } from '../../constants';
 import { automationStore } from '../../stores/automationStore';
 import { noteFxStore } from '../../stores/noteFxStore';
+import { modulationStore } from '../../stores/modulationStore';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { migrateTrackStorage } from '../../utils/trackStorageUtils';
@@ -82,6 +83,7 @@ export function songSnapshot(s: AppState): SavedSongData {
         ...optional('trackLengths', bound.trackLengths as SavedSongData['trackLengths']),
         ttsPhrases: bound.ttsPhrases,
         ...optional('automationLanes', bound.automationLanes as SavedSongData['automationLanes']),
+        ...optional('modulation', bound.modulation as SavedSongData['modulation']),
         ...optional('noteFx', bound.noteFx as SavedSongData['noteFx']),
         ...optional('trackParamStorage', trackParamStorage),
     } as SavedSongData;
@@ -138,6 +140,7 @@ function applySong(s: AppState, prev: SavedSongData, next: SavedSongData): void 
         s.editArrangement(() => arrangement);
     }
     if (!same(next.automationLanes ?? [], prev.automationLanes ?? [])) automationStore.importLanes(next.automationLanes ?? []);
+    if (!same(next.modulation ?? null, prev.modulation ?? null)) modulationStore.set(next.modulation ?? null);
     if (!same(next.noteFx ?? {}, prev.noteFx ?? {})) noteFxStore.importChains(next.noteFx);
     if (next.ttsPhrases && !same(next.ttsPhrases, prev.ttsPhrases)) s.setTtsPhrases(next.ttsPhrases);
     if (next.trackParamStorage !== prev.trackParamStorage) {

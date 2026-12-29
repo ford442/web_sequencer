@@ -223,6 +223,23 @@ export const HELP_TOPICS: HelpTopic[] = [
     docLink: 'docs/automation.md',
   },
   {
+    id: 'modulators',
+    title: 'Modulators — knobs that move on their own',
+    summary: 'MOD in the transport: LFOs, envelope followers and random values that turn knobs for you.',
+    body:
+      'A song has up to eight sources, each moving up to four knobs. A source moves a knob from wherever it stands: your setting, its automation lane or a parameter lock. It never changes any of them.\n\n' +
+      'A modulated knob has a pink ring over the range it covers, and a dot where it is right now. A follower set to KICK with a negative amount on a bass fader is sidechain ducking.',
+    keywords: ['modulation', 'modulator', 'lfo', 'mod matrix', 'envelope follower', 'sidechain', 'ducking', 'random', 'sample and hold', 'wobble'],
+    category: 'automation',
+    steps: [
+      'Press MOD in the transport and add an LFO, FOLLOWER or RANDOM source.',
+      'Press ASSIGN on it. The panel folds away.',
+      'Turn a knob or a mixer fader: how far you turn it is how far the source moves it. The knob itself stays put.',
+      'Press DONE or Escape.',
+    ],
+    docLink: 'docs/automation.md',
+  },
+  {
     id: 'automation-rec-auto',
     title: 'REC AUTO — live automation recording',
     summary: 'Bottom bar REC AUTO arms capture while the transport is playing.',

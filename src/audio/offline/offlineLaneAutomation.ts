@@ -22,25 +22,27 @@
  * PCF trio on `master`. Unrouted targets are #1387's.
  */
 
-import type { Bass2Params, PartSequence, SynthParams, UnifiedAutomationLane } from '../../types';
+import type { Bass2Params, MacroSynthParams, PartSequence, SynthParams, UnifiedAutomationLane } from '../../types';
 import { isLockLane, withLocks, type OfflineLockPart } from '../automation/lockLanes';
 import {
   OPEN303_CUTOFF_FULL_SCALE_HZ,
   OPEN303_RESONANCE_FULL_SCALE,
+  PROPHECY_LANE_PARAMS,
   isOpen303LaneTarget,
   open303ParamForLane,
   pcfLaneOverride,
   resolveLaneTimeline,
   resolveOpen303ParamSteps,
   type LaneTimeline,
+  type ModPoint,
   type Open303LaneParam,
   type Open303LaneTarget,
   type ResolvedLaneValue,
 } from '../automation/laneResolver';
-import type { Offline303Params } from './OfflineOpen303Engine';
+import type { Offline303ParamPoint, Offline303Params } from './OfflineOpen303Engine';
 import type { StepTiming } from '../../arrangement/stepTiming';
 import type { PcfTimelineEvent } from '../../engines/PcfEffect';
-import { isMacroAutomationParam, macroEngineForWaveform } from '../../engines/MacroParams';
+import { MACRO_AUTOMATION_TARGETS, isMacroAutomationParam, macroControlValue, macroEngineForWaveform } from '../../engines/MacroParams';
 
 /**
  * Cutoff Hz a full-scale per-note override reaches on a non-303 voice.
@@ -87,6 +89,11 @@ function laneKey(lane: UnifiedAutomationLane): string {
   return `${lane.target}.${lane.parameter}`;
 }
 
+/** A resolved value through its step: a modulated parameter's points, or the one value the step has. */
+export function stepPoints({ value, points }: ResolvedLaneValue): readonly ModPoint[] {
+  return points ?? [{ at: 0, value }];
+}
+
 /**
  * Move the master PCF lanes of a report from `applied` to `notRendered` — for
  * a master-chain bounce whose PCF did not run after all.
@@ -119,7 +126,8 @@ export const PCF_UNAVAILABLE_SKIP_REASON =
 /**
  * Master PCF lanes as timed overrides for the offline PCF: one event per step
  * where a lane plays, at `startTime + timing.at(g)` — the same step values,
- * and the same unit conversion, the live scheduler sends `PcfEffect`.
+ * and the same unit conversion, the live scheduler sends `PcfEffect`. A
+ * modulated parameter has one per point, at its place inside the step.
  */
 export function resolveMasterPcfTimeline(
   lanes: readonly UnifiedAutomationLane[],
@@ -127,7 +135,7 @@ export function resolveMasterPcfTimeline(
   timing: Pick<StepTiming, 'at'>,
   startTime = 0,
 ): PcfTimelineEvent[] {
-  if (!lanes.some((l) => l.target === 'master' && PCF_PARAMETERS.has(l.parameter))
+  if (!timeline.modLayer && !lanes.some((l) => l.target === 'master' && PCF_PARAMETERS.has(l.parameter))
     && !timeline.arrangement?.clips.some((c) => c.kind !== 'audio' && c.lanes?.some((l) => l.target === 'master'))) {
     return [];
   }
@@ -135,19 +143,22 @@ export function resolveMasterPcfTimeline(
   const events: PcfTimelineEvent[] = [];
   const last: Record<string, number | undefined> = {};
   resolved.forEach((entries, g) => {
-    let event: PcfTimelineEvent | null = null;
-    for (const { lane, value } of entries) {
-      if (lane.target !== 'master') continue;
-      const override = pcfLaneOverride(lane.parameter, value);
-      if (!override) continue;
-      for (const [key, v] of Object.entries(override) as Array<[keyof typeof override, number]>) {
-        if (last[key] === v) continue;
-        last[key] = v;
-        event ??= { time: startTime + timing.at(g) };
-        event[key] = v;
+    const inStep = new Map<number, PcfTimelineEvent>();
+    for (const entry of entries) {
+      if (entry.lane.target !== 'master') continue;
+      for (const { at, value } of stepPoints(entry)) {
+        const override = pcfLaneOverride(entry.lane.parameter, value);
+        if (!override) continue;
+        for (const [key, v] of Object.entries(override) as Array<[keyof typeof override, number]>) {
+          if (last[key] === v) continue;
+          last[key] = v;
+          const event = inStep.get(at) ?? { time: startTime + timing.at(g + at) };
+          event[key] = v;
+          inStep.set(at, event);
+        }
       }
     }
-    if (event) events.push(event);
+    events.push(...[...inStep.values()].sort((a, b) => a.time - b.time));
   });
   return events;
 }
@@ -200,6 +211,10 @@ export interface Offline303Automation {
    * Undefined when no drive lane plays.
    */
   driveSteps?: Array<number | undefined>;
+  /** For `Offline303PatternData.paramPoints`: what the modulators do inside the steps. */
+  paramPoints?: Offline303ParamPoint[];
+  /** With `stripDrive`: the same for the drive send. */
+  drivePoints?: Array<{ step: number; amount: number }>;
   report: OfflineAutomationReport;
 }
 
@@ -234,7 +249,7 @@ export function resolveOffline303Automation(
   const skips = new Map<string, string>();
   if (part) reportLocks(part, (param) => param === 'pitch', applied, skips);
   for (const lane of playedLanes(resolved)) {
-    const param = open303ParamForLane(lane.parameter);
+    const param = lane.target === target ? open303ParamForLane(lane.parameter) : null;
     if (!param) continue;
     if (OFFLINE_303_FIELDS[param] || (param === 'drive' && options.stripDrive)) applied.add(laneKey(lane));
     else skips.set(laneKey(lane), OFFLINE_303_SKIP_REASON[param] ?? 'not modelled offline');
@@ -261,9 +276,25 @@ export function resolveOffline303Automation(
       return clamp01(value);
     })
     : undefined;
+  const paramPoints: Offline303ParamPoint[] = [];
+  const drivePoints: Array<{ step: number; amount: number }> = [];
+  resolved.forEach((entries, g) => {
+    for (const { lane, points } of entries) {
+      const param = lane.target === target && points ? open303ParamForLane(lane.parameter) : null;
+      if (!param) continue;
+      const field = OFFLINE_303_FIELDS[param];
+      // The first point is the step's own value, in `paramSteps`.
+      for (const { at, value } of points!.slice(1)) {
+        if (field) paramPoints.push({ step: g + at, params: { [field]: value } });
+        else if (param === 'drive' && options.stripDrive) drivePoints.push({ step: g + at, amount: value });
+      }
+    }
+  });
   return {
     paramSteps: any ? paramSteps : undefined,
     ...(anyDrive ? { driveSteps } : {}),
+    ...(paramPoints.length > 0 ? { paramPoints: paramPoints.sort((a, b) => a.step - b.step) } : {}),
+    ...(drivePoints.length > 0 ? { drivePoints } : {}),
     report: finishReport(applied, skips),
   };
 }
@@ -291,6 +322,22 @@ export interface PatternAutomation {
    * as the step handler's per-note override does.
    */
   perStep: boolean;
+  /** `perStep` voices: what the modulators do inside each step, in time order. */
+  filterPoints?: ReadonlyArray<readonly FilterPoint[] | undefined>;
+  /** Macro voices: their modulated knobs through each step, in time order. */
+  macroPoints?: ReadonlyArray<readonly MacroPoint[] | undefined>;
+}
+
+/** Filter settings, in `SynthParams` units, `at` (0–1) of the way through a step. */
+interface FilterPoint {
+  at: number;
+  filterCutoff?: number;
+  filterResonance?: number;
+}
+
+interface MacroPoint {
+  at: number;
+  macro: MacroSynthParams;
 }
 
 export interface SynthLaneVoice {
@@ -305,6 +352,33 @@ export interface SynthLaneVoice {
 export interface SynthLaneAutomation {
   byTarget: Partial<Record<Open303LaneTarget, PatternAutomation>>;
   report: OfflineAutomationReport;
+}
+
+/** The modulated parameters of `target` on one step that `convert` takes, merged where they change together. */
+function pointsByPlace<T extends object>(
+  entries: readonly ResolvedLaneValue[],
+  target: Open303LaneTarget,
+  convert: (lane: UnifiedAutomationLane, value: number) => T | null,
+  merge: (a: T, b: T) => T,
+): Array<T & { at: number }> | undefined {
+  const byPlace = new Map<number, T>();
+  for (const { lane, points } of entries) {
+    if (lane.target !== target || !points) continue;
+    for (const { at, value } of points) {
+      const next = convert(lane, value);
+      if (!next) break;
+      const there = byPlace.get(at);
+      byPlace.set(at, there ? merge(there, next) : next);
+    }
+  }
+  if (byPlace.size === 0) return undefined;
+  return [...byPlace].map(([at, values]) => ({ ...values, at })).sort((a, b) => a.at - b.at);
+}
+
+function macroPointsOf(entries: readonly ResolvedLaneValue[], target: Open303LaneTarget): MacroPoint[] | undefined {
+  return pointsByPlace(entries, target, (lane, value) => (isMacroAutomationParam(lane.parameter)
+    ? { macro: { [MACRO_AUTOMATION_TARGETS[lane.parameter].field]: macroControlValue(lane.parameter, value) } as MacroSynthParams }
+    : null), (a, b) => ({ macro: { ...a.macro, ...b.macro } }));
 }
 
 function is303Voice(voice: SynthLaneVoice): boolean {
@@ -342,6 +416,7 @@ export function resolveSynthLaneAutomation(
   const applied = new Set<string>();
   const skips = new Map<string, string>();
   const voiceFor = new Map(voices.map((v) => [v.target, v]));
+  const modulated = new Set(resolved.flatMap((entries) => entries.filter((e) => e.points).map((e) => laneKey(e.lane))));
 
   for (const lane of playedLanes(resolved)) {
     if (lane.target === 'master' && PCF_PARAMETERS.has(lane.parameter)) {
@@ -350,10 +425,14 @@ export function resolveSynthLaneAutomation(
       continue;
     }
     if (!isOpen303LaneTarget(lane.target)) continue;
-    const param = open303ParamForLane(lane.parameter);
-    if (!param) continue;
     const voice = voiceFor.get(lane.target);
     if (!voice) continue;
+    if (modulated.has(laneKey(lane))) {
+      if (isMacroAutomationParam(lane.parameter) && macroEngineForWaveform(voice.waveform)) applied.add(laneKey(lane));
+      if (PROPHECY_LANE_PARAMS.has(lane.parameter)) skips.set(laneKey(lane), 'the offline renders have no Prophecy voice');
+    }
+    const param = open303ParamForLane(lane.parameter);
+    if (!param) continue;
     if (isLockLane(lane) && param === (macroEngineForWaveform(voice.waveform) ? 'volume' : 'decay')) {
       applied.add(laneKey(lane)); // each note renders with its step's locked patch
       continue;
@@ -376,7 +455,11 @@ export function resolveSynthLaneAutomation(
 
   const byTarget: SynthLaneAutomation['byTarget'] = {};
   for (const voice of voices) {
-    if (macroEngineForWaveform(voice.waveform)) continue;
+    if (macroEngineForWaveform(voice.waveform)) {
+      const macroPoints = resolved.map((entries) => macroPointsOf(entries, voice.target));
+      if (macroPoints.some(Boolean)) byTarget[voice.target] = { perStep: false, macroPoints };
+      continue;
+    }
     const perStep = is303Voice(voice);
     const cutoffScale = perStep ? OPEN303_CUTOFF_FULL_SCALE_HZ : SYNTH_NOTE_CUTOFF_FULL_SCALE_HZ;
     const resonanceScale = perStep ? OPEN303_RESONANCE_FULL_SCALE : SYNTH_NOTE_RESONANCE_FULL_SCALE;
@@ -387,10 +470,18 @@ export function resolveSynthLaneAutomation(
     const decay = perStep ? steps.map((p) => p?.decay ?? null) : [];
     const has = (values: Array<number | null>) => values.some((v) => v !== null);
     if (!has(cutoff) && !has(resonance) && !has(decay)) continue;
+    const filterPoints = perStep
+      ? resolved.map((entries) => pointsByPlace(entries, voice.target, (lane, value): Omit<FilterPoint, 'at'> | null => {
+        const param = open303ParamForLane(lane.parameter);
+        if (param === 'cutoff') return { filterCutoff: Math.max(20, value * cutoffScale) };
+        return param === 'resonance' ? { filterResonance: value * resonanceScale } : null;
+      }, (a, b) => ({ ...a, ...b })))
+      : [];
     byTarget[voice.target] = {
       ...(has(cutoff) ? { filterCutoff: cutoff } : {}),
       ...(has(resonance) ? { filterResonance: resonance } : {}),
       ...(has(decay) ? { decay } : {}),
+      ...(filterPoints.some(Boolean) ? { filterPoints } : {}),
       perStep,
     };
   }

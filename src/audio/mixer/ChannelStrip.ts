@@ -98,6 +98,11 @@ export class ChannelStrip {
         this.automated.clear();
     }
 
+    /** A modulator lets go of `param` at context time `time`: it returns to `own`, the strip's setting. */
+    releaseParam(param: StripParam, own: number, time: number): void {
+        if (this.automated.delete(param)) this.glide(param, own, time);
+    }
+
     /** Point a send at its bus; null silences it. A send in use moves over. */
     setBus(send: SendBus, bus: AudioNode | null): void {
         if ((this.buses.get(send) ?? null) === bus) return;

@@ -26,7 +26,7 @@ export function testSong({ tempo, measures, kick, snare = '-', lead = [] }: Test
   const empty = steps(() => null);
   const pattern = Object.fromEntries(TRACK_KEYS.map((key) => [key, empty]));
   return patternAsSong({
-    songStructure: [], trackStorage: {}, tempo, stepCount: NUM_STEPS, engines: {}, sampleBuffers: [], automationLanes: [], noteFx: {},
+    songStructure: [], trackStorage: {}, tempo, stepCount: NUM_STEPS, engines: {}, sampleBuffers: [], automationLanes: [], modulation: null, noteFx: {},
     currentPattern: { ...pattern, partA: line, kick: drum(kick), snare: drum(snare), sampler: Array.from({ length: 8 }, () => empty) },
     params: {
       synthA: D.DEFAULT_SYNTH_PARAMS_A, synthB: D.DEFAULT_SYNTH_PARAMS_B, bass2: D.DEFAULT_BASS2_PARAMS, sampler: D.DEFAULT_SAMPLER_PARAMS,

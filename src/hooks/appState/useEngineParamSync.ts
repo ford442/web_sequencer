@@ -27,21 +27,26 @@ export function useEngineParamSync(deps: {
 }): MutableRefObject<AutomationScheduler | null> {
     const { audioEngine, isReady, synthA, synthB, bass2, macroManagerRef, prophecyManagerRef } = deps;
 
+    const automationSchedulerRef = useRef<AutomationScheduler | null>(null);
+
     // A macro part hears its panel at once: knob moves and model switches are
     // pushed now (changed values only), overriding whatever the next notes
     // already queued. Notes still apply their own patch on their frame.
     useEffect(() => {
         const engine = macroEngineForWaveform(synthA.waveform);
         const mgr = macroManagerRef?.current;
-        if (engine && mgr?.canPlay('partA', engine)) mgr.applyParamsNow('partA', synthA, engine);
+        if (engine && mgr?.canPlay('partA', engine)) {
+            mgr.applyParamsNow('partA', synthA, engine, (param) => (automationSchedulerRef.current?.modulatedValue('synthA', param) ?? null) !== null);
+        }
     }, [synthA, macroManagerRef, isReady]);
     useEffect(() => {
         const engine = macroEngineForWaveform(synthB.waveform);
         const mgr = macroManagerRef?.current;
-        if (engine && mgr?.canPlay('partB', engine)) mgr.applyParamsNow('partB', synthB, engine);
+        if (engine && mgr?.canPlay('partB', engine)) {
+            mgr.applyParamsNow('partB', synthB, engine, (param) => (automationSchedulerRef.current?.modulatedValue('synthB', param) ?? null) !== null);
+        }
     }, [synthB, macroManagerRef, isReady]);
 
-    const automationSchedulerRef = useRef<AutomationScheduler | null>(null);
     useEffect(() => {
         const ctx = audioEngine?.context;
         const open303Engine = audioEngine?.open303Engine;

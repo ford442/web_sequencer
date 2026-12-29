@@ -4,6 +4,7 @@ import { OverlayPortal } from '@/components/OverlayPortal';
 import { getPrefersReducedMotion, subscribeReducedMotion } from '@/components/knobMotion';
 import { useAppStateSlice } from '@/contexts/AppStateContext';
 import { automationStore } from '@/stores/automationStore';
+import { modulationStore } from '@/stores/modulationStore';
 import { noteFxStore } from '@/stores/noteFxStore';
 import { samplerBanksStore } from '@/stores/samplerBanksStore';
 import { stageStore } from '@/stores/stageStore';
@@ -72,7 +73,7 @@ export function StageLive() {
       timer = window.setTimeout(() => setTimeline(liveTimeline(latest.current.state)), REBUILD_DELAY_MS);
     };
     rebuild();
-    const off = [noteFxStore, samplerBanksStore, transportMixStore, trackMuteSoloStore, automationStore, tempoMapStore].map((store) => store.subscribe(rebuild));
+    const off = [noteFxStore, samplerBanksStore, transportMixStore, trackMuteSoloStore, automationStore, modulationStore, tempoMapStore].map((store) => store.subscribe(rebuild));
     return () => {
       window.clearTimeout(timer);
       for (const stop of off) stop();

@@ -9,6 +9,7 @@ import { RackPanelChrome } from './ui/RackPanelChrome';
 import { ExpressionLed } from './ExpressionLed';
 import type { ExpressionLedTarget } from '../types';
 import { KnobOverlay } from './KnobOverlay';
+import { KnobModRing } from './modulation/KnobModRing';
 import { useHardwareModuleKnobRack } from '../hooks/useHardwareModuleKnobRack';
 import type { KnobMaterial } from './knobMaterial';
 import { useChassisKnobMaterial } from './chassis/chassisContext';
@@ -248,6 +249,19 @@ export const HardwareModule = memo(
                         )}
                     />
 
+                    {automationTarget && controls.map((c) => (
+                        <KnobModRing
+                            key={c.id}
+                            target={automationTarget}
+                            id={c.id}
+                            label={c.label}
+                            value={c.isAutomated && c.automatedValue !== undefined ? c.automatedValue : c.value}
+                            x={c.x}
+                            y={c.y}
+                            size={c.size}
+                            material={knobMaterial}
+                        />
+                    ))}
                     {controls.map((c, i) => (
                         <KnobOverlay
                             key={c.id}

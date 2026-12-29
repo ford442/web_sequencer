@@ -44,6 +44,7 @@ import { resolveStepLocks } from './stepHandler/stepLocks';
 import { lockedPatch } from '../sequencer/paramLocks/knobScale';
 import { motionRecorder } from '../sequencer/paramLocks/motionRecorder';
 import type { StepContext } from './stepHandler/stepContext';
+import { beginModulation, RunSeconds } from './stepHandler/stepModulation';
 import { triggerSynths } from './stepHandler/triggerSynths';
 import { triggerDrums } from './stepHandler/triggerDrums';
 import { triggerSampler } from './stepHandler/triggerSampler';
@@ -94,6 +95,7 @@ export const useStepHandler = ({
 }: UseStepHandlerOptions) => {
     /** Tracks whose last step had a lock (`held`), and those one starts or ends on now. */
     const lockEdgesRef = useRef<{ held: Partial<Record<TrackKey, boolean>>; edges: Partial<Record<TrackKey, boolean>> }>({ held: {}, edges: {} });
+    const runSecondsRef = useRef(new RunSeconds());
     const lastHandledStepRef = useRef({ step: -1, audioTime: 0 });
     const lastTrakBarRef = useRef(-1);
     // Linear player position: song step last played, and the clock's absStep then.
@@ -401,11 +403,19 @@ export const useStepHandler = ({
             lockEdges.held[key] = locked;
         }
 
+        const modPos = laneSongStep ?? absStep;
+        const modulation = beginModulation({
+            scheduler: automationSchedulerRef?.current ?? null, seconds: runSecondsRef.current,
+            pos: modPos, absStep, time, stepTime, songTiming, meter, pattern: activePattern, trackStep,
+            nominalSeconds: songMap ? tempoMapTiming(songMap).at(modPos) : modPos * stepTime,
+            patches: { synthA: synthARef.current, synthB: synthBRef.current, bass2: bass2Ref.current },
+        });
+
         const ctx: StepContext = {
             audioEngine, step, absStep, time, stepTime, songTiming, meter, e2e,
             pattern: activePattern, trackStep, currentScale: currentScaleRef.current,
             lanePatternIndex: lanePatternIndex(), laneSongStep, clipLayer,
-            locks, lockEdges: lockEdges.edges,
+            locks, lockEdges: lockEdges.edges, modulation,
             synthA: lockedPatch('synthA', synthARef.current, locks.partA),
             synthB: lockedPatch('synthB', synthBRef.current, locks.partB),
             bass2: lockedPatch('bass2', bass2Ref.current, locks.bass2),

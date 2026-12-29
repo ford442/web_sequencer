@@ -10,19 +10,23 @@ import type { TrackKey } from '../constants/appDefaults';
 import { mapTimingSource, stepTimingOf, uniformStepTiming, type MapTimingSource, type StepTiming } from '../arrangement/stepTiming';
 import { createTempoMap } from '../arrangement/tempoMap';
 import { songStepClock, type StepClock } from '../audio/audioTracks/clipTiming';
-import type { SynthParams, UnifiedAutomationLane } from '../types';
+import type { SongModulation, SynthParams, UnifiedAutomationLane } from '../types';
 import { OfflineMixer } from '../audio/mixer/renderStrip';
 import type { LaneTimeline } from '../audio/automation/laneResolver';
+import { withModulation } from '../audio/modulation/offline';
 import { resolveSynthLaneAutomation } from '../audio/offline/offlineLaneAutomation';
+import { getMasterPcf } from '../audio/pcf/masterPcf';
 import { measurePassStarts } from '../sequencer/noteFx/chain';
 import { noteFxLaneLookup } from '../sequencer/noteFx/runtime';
 import { chainIsActive, type NoteFxTrack } from '../sequencer/noteFx/types';
 import { automationStore } from '../stores/automationStore';
 import { mixerStore } from '../stores/mixerStore';
+import { modulationStore } from '../stores/modulationStore';
 import { noteFxStore } from '../stores/noteFxStore';
 import { transportMixStore } from '../stores/transportMixStore';
 import { bass2ToSynthParams, renderDrumPattern, renderSynthPattern, type PatternNoteFx } from './patternRenderer';
-import { trackLoopLength } from './songMeter';
+import { DEFAULT_TIME_SIGNATURE } from './musicTheory';
+import { trackLoopLength, transportGrid } from './songMeter';
 import { resolveSongTimeline, timelineDurationSeconds, type ResolvedTimeline } from './songTimeline';
 import type { Stem303Request, Stem303Track } from './stemExport303';
 import type { StemExportInput } from './stemExportTypes';
@@ -69,6 +73,12 @@ export interface SongParts {
     renderSamplerBank: (bankIndex: number) => Promise<SamplerBankStem>;
 }
 
+/** The modulators a render of `input` plays: its own, else the live song's. */
+export function modulationOf(input: Pick<StemExportInput, 'modulation'>): SongModulation | null {
+    return input.modulation === undefined ? modulationStore.getSnapshot() : input.modulation;
+}
+
+/** A song with envelope followers needs their levels first: `prepareSongParts` (followerLevels.ts). */
 export function createSongParts(input: StemExportInput, options: SongPartsOptions): SongParts {
     const { sampleRate, useSongMode, liveMaster, signal } = options;
     const { params, tempo } = input;
@@ -110,12 +120,24 @@ export function createSongParts(input: StemExportInput, options: SongPartsOption
     // over the song lanes on the steps their clips cover.
     const automationLanes = input.automationLanes
         ?? (automationStore.getState().playbackEnabled ? automationStore.exportLanes() : []);
-    const laneTimeline: LaneTimeline = {
+    const { sequences } = timeline;
+    const laneTimeline: LaneTimeline = withModulation({
         totalSteps: timeline.totalSteps,
         stepCount,
         songMode: useSongMode,
         arrangement: useSongMode ? input.arrangement : undefined,
-    };
+    }, {
+        modulation: modulationOf(input),
+        timing,
+        stepsPerBar: transportGrid({ stepCount, timeSignature: input.timeSignature ?? DEFAULT_TIME_SIGNATURE }).stepsPerBar,
+        noteOn: (track, step) => (track === 'sampler'
+            ? sequences.sampler.some((bank) => !!bank.steps[step])
+            : !!sequences[track].steps[step]),
+        patch: (target) => params[target],
+        mixer: mixerStore.getSnapshot(),
+        pcf: input.pcfSettings === undefined ? getMasterPcf()?.settings ?? null : input.pcfSettings,
+        levels: input.followerLevels,
+    });
     const mixer = new OfflineMixer({
         mixer: mixerStore.getSnapshot(),
         lanes: automationLanes,

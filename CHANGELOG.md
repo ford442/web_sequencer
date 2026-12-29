@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Modulators: knobs that move on their own
+- **MOD** in the transport. Up to 8 sources per song, each moving up to 4 knobs: LFOs (sine, triangle, saw, square, sample and hold, drawn; in Hz or in time from 1/32 to 8 bars), envelope followers of a mixer channel (sidechain ducking), and a random value per step.
+- **ASSIGN** on a source, then turn a knob or a mixer fader: how far you turn it is how far the source moves it. The knob stays put.
+- **On top of everything.** A modulator moves a knob from its setting, its lane or its parameter lock, and changes none of them. The knob shows a ring for the range and a dot for where it is.
+- **Exports** of 303 filter moves match what plays, sample for sample; random values are the same every time the song plays. Followers are read every 10 ms and run 10–20 ms behind live.
+- Saved with the song, shared in rooms, undoable, and an optional `modulation` in AI songs. `.rbs` and `.xm` cannot carry them, and say so.
+- `docs/automation.md#modulators`.
+
 ### Freeze a track to an audio clip
 - **Freeze.** ❄ on a pattern lane in the arrangement renders that track to a clip on a free audio track: the current pattern, or with LOOP SONG on the song or its LOOP / PUNCH range. One undo removes it.
 - **303 parts** freeze through the voice they selected and match their stem sample for sample. When a part has to use the generic synth, the status line says why.

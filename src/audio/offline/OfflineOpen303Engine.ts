@@ -423,6 +423,12 @@ export interface Offline303Step {
   gate?: number;
 }
 
+/** A param change at a fractional step. */
+export interface Offline303ParamPoint {
+  step: number;
+  params: Partial<Offline303Params>;
+}
+
 export interface Offline303PatternData {
   steps: Offline303Step[];
   /** Seconds per step (default derived from tempo / 4 for 16th notes) */
@@ -437,6 +443,11 @@ export interface Offline303PatternData {
    * `scheduleParamAtTime` does to the worklet. Absent / null: no change.
    */
   paramSteps?: ReadonlyArray<Partial<Offline303Params> | null | undefined>;
+  /**
+   * Param changes inside the steps (the song's modulators), in time order,
+   * none on a step's own start: that value is in `paramSteps`.
+   */
+  paramPoints?: readonly Offline303ParamPoint[];
   /**
    * Diode-ladder coefficients (Phase L3) for the `highfid-cpu` engine. Omitted
    * means the canonical preset. Ignored by every other engine.
@@ -537,6 +548,16 @@ export function playGridPattern(
   const block = new Float32Array(blockSize);
 
   let write = 0;
+  const playTo = (frame: number) => {
+    while (write < frame) {
+      const n = Math.min(blockSize, frame - write);
+      engine.process(block, n);
+      out.set(block.subarray(0, n), write);
+      write += n;
+    }
+  };
+  const points = pattern.paramPoints ?? [];
+  let nextPoint = 0;
   let held = -1;
   for (let i = 0; i < pattern.steps.length; i++) {
     const step = pattern.steps[i];
@@ -550,14 +571,11 @@ export function playGridPattern(
       held = step.note;
     }
 
-    let remaining = startOf(i + 1) - startOf(i);
-    while (remaining > 0) {
-      const n = Math.min(blockSize, remaining);
-      engine.process(block, n);
-      out.set(block.subarray(0, n), write);
-      write += n;
-      remaining -= n;
+    for (; nextPoint < points.length && points[nextPoint].step < i + 1; nextPoint++) {
+      playTo(startOf(points[nextPoint].step));
+      engine.setParams(points[nextPoint].params);
     }
+    playTo(startOf(i + 1));
   }
   return out;
 }

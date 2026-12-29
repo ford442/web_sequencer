@@ -48,8 +48,16 @@ export function lockLaneValue(parameter: string, knob: number): number {
   return clamp01(open303ParamForLane(parameter) === 'decay' ? knob * 2 : knob);
 }
 
-/** The lane value the patch itself stands at: where a parameter goes back to after a lock. */
-function patchLaneValue(target: Open303LaneTarget, key: string, patch: SynthParams | Bass2Params): number | null {
+/** Where the knob stands for a lane value: {@link lockLaneValue} the other way. */
+export function laneKnobValue(parameter: string, value: number): number {
+  return open303ParamForLane(parameter) === 'decay' ? value / 2 : value;
+}
+
+/**
+ * The lane value the patch itself stands at: where a parameter goes back to
+ * after a lock, and what a modulator moves it from.
+ */
+export function patchLaneValue(target: Open303LaneTarget, key: string, patch: SynthParams | Bass2Params): number | null {
   const bass2 = target === 'bass2' ? patch as Bass2Params : null;
   const synth = patch as SynthParams;
   switch (key) {
@@ -61,6 +69,13 @@ function patchLaneValue(target: Open303LaneTarget, key: string, patch: SynthPara
     // SYNTH A / B have no knob for these: their 303 stands at its defaults.
     case 'envMod': return clamp01(bass2 ? bass2.envMod : DEFAULT_303_PARAMS.envMod);
     case 'accent': return clamp01(bass2 ? bass2.accent : DEFAULT_303_PARAMS.accent);
+    // No knob sets these two on the voice: concert pitch, and the A/B switch's side.
+    case 'tuning': return 0.5;
+    case 'abMix': return clamp01(patch.model303Extra?.ab?.mix ?? 0);
+    // Prophecy parts (`ProphecyManager.applyParams`); a vowel lane covers its five vowels.
+    case 'vowel': return clamp01((synth.vowel ?? 0) / 4);
+    case 'portamento': return clamp01(synth.portamento ?? 0);
+    case 'formantShift': return clamp01(synth.formantShift ?? 0);
     default:
       return isMacroAutomationParam(key) ? macroControlKnob(key, resolveMacroParams(synth.macro)) : null;
   }

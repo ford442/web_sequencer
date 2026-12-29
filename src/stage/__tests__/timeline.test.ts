@@ -7,6 +7,8 @@ import { drawScene, STAGE_SCENES } from '../scenes';
 import { createSceneFrame, type SceneView } from '../scenes/draw';
 import { testSong } from '../testSong';
 import { CLICK_TEMPO_MAP, expectedStepSeconds } from '@/arrangement/__tests__/clickTrack';
+import { createModSource } from '@/audio/modulation/model';
+import type { ModSource } from '@/types';
 import { bpmAt, buildStageTimeline, laneAt, lastAt, secondsAt, stepAt, patternAsSong, patternPeriod, type StageSong } from '../timeline';
 import type { StagePhrase } from '../words';
 
@@ -46,6 +48,16 @@ describe('buildStageTimeline', () => {
     expect(tl.hits.snare).toHaveLength(8);
     // The flash follows what sounds.
     expect(tl.flashes.map((f) => f.t)).toEqual(tl.hits.snare.map((h) => h.t));
+  });
+
+  it('moves with the song\'s modulators', () => {
+    const lfo = { ...createModSource('lfo', 'a'), destinations: [{ target: 'synthA', parameter: 'filterCutoff', depth: 0.2 }] } as ModSource;
+    const still = buildStageTimeline(song(SONG));
+    const tl = buildStageTimeline(song({ ...SONG, modulation: { seed: 1, sources: [lfo] } }));
+    const knob = laneAt(still, 'partA', 'cutoff', 0);
+    expect(laneAt(tl, 'partA', 'cutoff', 4 * STEP)).toBeCloseTo(knob + 0.2);
+    expect(laneAt(tl, 'partA', 'cutoff', 12 * STEP)).toBeCloseTo(knob - 0.2);
+    expect(tl.lanes.partB).toEqual(still.lanes.partB);
   });
 
   it('follows the filter lane, between the steps too', () => {

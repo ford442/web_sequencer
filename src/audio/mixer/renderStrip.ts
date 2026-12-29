@@ -18,7 +18,7 @@ import type { StepTiming } from '@/arrangement/stepTiming';
 import { resolveLaneTimeline, type LaneTimeline } from '../automation/laneResolver';
 import type { GraphNodeId } from '../graph/types';
 import { createOfflineBuffer, createOfflineContext } from '../offline/createOfflineContext';
-import type { OfflineAutomationReport } from '../offline/offlineLaneAutomation';
+import { stepPoints, type OfflineAutomationReport } from '../offline/offlineLaneAutomation';
 import { ChannelStrip, type SendBus } from './ChannelStrip';
 import { mixLaneTarget, mixLaneValue, type StripParam } from './mixParams';
 import { isNeutralStrip } from './model';
@@ -57,15 +57,18 @@ function stripEvents(input: OfflineMixerInput): { events: Map<MixTrackKey, Strip
     const lanes = new Map<string, StripParam>();
     const last = new Map<string, number>();
     resolveLaneTimeline(input.lanes, input.timeline).forEach((entries, step) => {
-        for (const { lane, value } of entries) {
+        for (const entry of entries) {
+            const { lane } = entry;
             const target = mixLaneTarget(lane.target, lane.parameter);
             if (!target) continue;
             const key = `${lane.target}.${lane.parameter}`;
             lanes.set(key, target.param);
-            if (last.get(key) === value) continue;
-            last.set(key, value);
             const list = events.get(target.track) ?? [];
-            list.push({ time: input.timing.at(step), param: target.param, value: mixLaneValue(lane.parameter, value) });
+            for (const { at, value } of stepPoints(entry)) {
+                if (last.get(key) === value) continue;
+                last.set(key, value);
+                list.push({ time: input.timing.at(step + at), param: target.param, value: mixLaneValue(lane.parameter, value) });
+            }
             events.set(target.track, list);
         }
     });

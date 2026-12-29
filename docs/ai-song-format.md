@@ -35,7 +35,8 @@ effect on the resulting song — do not spend tokens generating it.
   "patterns": { ... },   // v1.1 only
   "song":     [ ... ],   // v1.1 only
   "automation": [ ... ], // optional
-  "locks":    [ ... ]    // v1.1 only, optional, beside "tracks"
+  "locks":    [ ... ],   // v1.1 only, optional, beside "tracks"
+  "modulation": { ... }  // optional
 }
 ```
 
@@ -48,6 +49,7 @@ effect on the resulting song — do not spend tokens generating it.
 | `song` | v1.1 | One row per measure; required with `patterns` |
 | `automation` | — | Array of automation lanes |
 | `locks` | v1.1 | Parameter locks of the one pattern in `tracks`; with `patterns` they go inside each pattern. See [Locks](#locks) |
+| `modulation` | — | LFOs, envelope followers and random sources that move knobs. See [Modulation](#modulation) |
 
 `patterns`, `song`, `locks` and `globals.stepCount` in a file that says `"1.0"` are a
 `VALIDATION_ERROR` (`… requires meta.version "1.1"`), not something the
@@ -417,6 +419,28 @@ Cutoff, resonance, decay, env mod, accent, volume and drive of a 303 voice move
 on the step even during a held note. Everywhere else a lock is heard by a note on
 its step. A pattern's locks go to the slot of each track that plays the pattern,
 so they repeat wherever it does.
+
+### Modulation
+
+Up to 8 sources that move knobs for the whole song, each with up to 4
+destinations ([automation.md](automation.md#modulators) has every setting).
+It moves the parameter from its lock, lane or knob, and `depth` is −1…1.
+
+```jsonc
+"modulation": {
+  "seed": 1,
+  "sources": [
+    { "id": "wobble", "kind": "lfo", "enabled": true, "shape": "triangle", "sync": true, "division": "1 bar",
+      "rateHz": 1, "phase": 0, "reset": "free", "resetTrack": "partA",
+      "destinations": [{ "target": "synthB", "parameter": "filterCutoff", "depth": 0.3 }] },
+    { "id": "duck", "kind": "follower", "enabled": true, "track": "kick", "gain": 4, "attackMs": 5, "releaseMs": 120,
+      "destinations": [{ "target": "bass2", "parameter": "mixGain", "depth": -0.2 }] }
+  ]
+}
+```
+
+Every field shown is required, `id`s are unique, and tracks go by the app's names
+(`partA`, `partB`, `bass2`, `kick`, …). A destination nothing plays is kept, with a warning.
 
 ### Automation in v1.1
 

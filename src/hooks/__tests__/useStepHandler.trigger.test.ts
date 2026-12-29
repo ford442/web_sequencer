@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useStepHandler } from '../useStepHandler';
-import type { Note, Pattern, PartSequence } from '../../types';
+import type { Note, Pattern, PartSequence, SongModulation } from '../../types';
 import type { TrackKey } from '../../constants/appDefaults';
 import type { PlayRest303Fn } from '../audioEngine/audioPlayback/types';
 import { setLocks } from '../../sequencer/paramLocks/locks';
 import { automationStore } from '../../stores/automationStore';
+import { modulationStore } from '../../stores/modulationStore';
+import { AutomationScheduler } from '../../audio/automation/AutomationScheduler';
 import { transportMixStore } from '../../stores/transportMixStore';
 import { resolveSongMeter } from '../../utils/songMeter';
 import { createArrangement, songStructureToArrangement } from '@/arrangement/model';
@@ -297,7 +299,7 @@ describe('useStepHandler parameter locks', () => {
     options.kickRef.current = { volume: 1 } as never;
     options.samplerRef.current = Array.from({ length: 8 }, () => ({ volume: 1 })) as never;
     const scheduleStep = vi.fn();
-    options.automationSchedulerRef = ref({ scheduleStep } as never);
+    options.automationSchedulerRef = ref({ scheduleStep, beginStep: () => null } as never);
     change(options);
     const { result } = renderHook(() => useStepHandler(options));
     for (const step of steps) result.current.onStep(step, 1 + step * 0.125);
@@ -327,6 +329,24 @@ describe('useStepHandler parameter locks', () => {
       ]);
     }
     automationStore.reset();
+  });
+
+  it('notes play a modulated knob where the modulator has it, over the lock and the lane', () => {
+    // A square at its top all through.
+    const modulation: SongModulation = { seed: 1, sources: [{
+      id: 'a', kind: 'lfo', enabled: true, shape: 'square', sync: true, division: '8 bars', rateHz: 1, phase: 0, reset: 'free', resetTrack: 'partA',
+      destinations: [{ target: 'synthA', parameter: 'filterCutoff', depth: 0.05 }],
+    }] };
+    modulationStore.set(modulation);
+    const { lead, options } = play([0, 1, 2, 4], (o) => {
+      o.automationSchedulerRef = ref(new AutomationScheduler({ currentTime: 0 } as AudioContext));
+    });
+    const params = lead.map((c) => c.find((a: unknown): a is { knobsAt?: number; filterCutoff: number } => typeof a === 'object' && a !== null && 'knobsAt' in a));
+    expect(params.map((p) => Number(p?.filterCutoff.toFixed(6)))).toEqual([0.95, 0.25, 0.25, 0.15]);
+    // The knobs land with the note, not ahead of it, while one is moved.
+    expect(params.map((p) => p?.knobsAt)).toEqual([1, 1.125, 1.25, 1.5]);
+    expect(options.synthARef.current).toMatchObject({ filterCutoff: 1600 });
+    modulationStore.set(null);
   });
 
   it('drums and sampler banks play theirs', () => {

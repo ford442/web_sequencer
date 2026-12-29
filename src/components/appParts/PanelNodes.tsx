@@ -4,6 +4,7 @@ import { useAppStateGetter } from '../../contexts/useAppContexts'
 import { useTransportMixStore } from '../../stores/transportMixStore'
 import { usePianoRollStore } from '../../stores/pianoRollStore'
 import { mixPanelStore } from '../../stores/mixPanelStore'
+import { modPanelStore } from '../../stores/modPanelStore'
 import { useValueStore } from '../../stores/valueStore'
 import { useCompactLayoutContext } from '../../contexts/compactLayoutStore'
 import { SongMode } from '../SongMode'
@@ -154,6 +155,18 @@ const MixBody = React.memo(() => {
 })
 
 export const MixNode = React.memo(() => (useValueStore(mixPanelStore) ? <MixBody /> : null))
+
+// Lazy, like the mixer. The modulators themselves play without it.
+const ModPanel = lazy(() => import('../modulation/ModPanel'))
+
+const closeMod = () => modPanelStore.set(false)
+
+const ModBody = React.memo(() => {
+    const { isCompact } = useCompactLayoutContext()
+    return <Suspense fallback={null}><ModPanel isCompact={isCompact} onClose={closeMod} /></Suspense>
+})
+
+export const ModNode = React.memo(() => (useValueStore(modPanelStore) ? <ModBody /> : null))
 
 // Lazy: the piano roll (model, renderers, WGSL) is its own chunk and loads on
 // first open from a row header (#1345). Closed, it mounts nothing.

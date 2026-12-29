@@ -57,9 +57,15 @@ import {
   open303ParamForLane,
   pcfLaneOverride,
   resolveLaneValuesAtStep,
+  type ModPoint,
   type Open303LaneParam,
+  type ResolvedLaneValue,
 } from './laneResolver';
 import { LockLayer, type LockPart } from './lockLanes';
+import { liveModulationStore, modulationStore } from '../../stores/modulationStore';
+import { FollowerPlayer } from '../modulation/FollowerPlayer';
+import { ModulationLayer, type ModBase, type ModStep } from '../modulation/ModulationLayer';
+import { TrakBases } from '../modulation/TrakBases';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -130,6 +136,8 @@ const OPEN303_SETTERS: Record<Exclude<Open303LaneParam, 'slide'>, string> = {
  */
 export type SongAdvanceFn = (nextMeasureIndex: number) => void;
 
+type SchedulerMixer = Pick<MixerHost, 'automate' | 'release' | 'releaseParam' | 'tap'>;
+
 export class AutomationScheduler {
   private readonly ctx: AudioContext;
   /**
@@ -144,7 +152,7 @@ export class AutomationScheduler {
   private macroManager: MacroManager | null = null;
   private pcfEffect: PcfEffect | null = null;
   private wamHost: WamHost | null = null;
-  private mixerHost: Pick<MixerHost, 'automate' | 'release'> | null = null;
+  private mixerHost: SchedulerMixer | null = null;
 
   private readonly rampDuration: number;
   private readonly ppq: number;
@@ -155,6 +163,18 @@ export class AutomationScheduler {
   /** The parameter locks being held, and when their step was scheduled. */
   private readonly locks = new LockLayer();
   private lastStepTime = 0;
+
+  /** The song's modulators (docs/automation.md), over the lanes and locks of each step. */
+  private readonly modulation: ModulationLayer = new ModulationLayer({ level: (id) => this.followers.level(id), deferFollowed: true });
+  private readonly followers = new FollowerPlayer(() => this.modulation, {
+    now: () => this.ctx.currentTime,
+    play: (target, parameter, points, time, length) => this._schedulePoints(target, parameter, points, time, length),
+  });
+  private readonly trakBases = new TrakBases();
+  private knobs: ModBase = () => null;
+  private readonly liveModulation = { read: (target: AutomationTarget, parameter: string) => this.modulatedValue(target, parameter) };
+  /** Seconds the step begun last sounds for. */
+  private lastStepLength = 0;
 
   constructor(
     audioContext: AudioContext,
@@ -193,7 +213,7 @@ export class AutomationScheduler {
   }
 
   /** Route the `mix*` lanes to the channel strips. */
-  setMixerHost(host: Pick<MixerHost, 'automate' | 'release'> | null): void {
+  setMixerHost(host: SchedulerMixer | null): void {
     this.mixerHost = host;
   }
 
@@ -222,7 +242,7 @@ export class AutomationScheduler {
    *                     `timeline: 'song'` lanes are read there.
    */
   scheduleFromLanes(
-    lanes: UnifiedAutomationLane[],
+    lanes: readonly UnifiedAutomationLane[],
     fromStep: number,
     stepCount: number,
     stepTime: number,
@@ -251,9 +271,36 @@ export class AutomationScheduler {
   }
 
   /**
+   * A step is about to be played: move the song's modulators to it. Call it on
+   * every step, ahead of the notes and {@link scheduleStep}. `knobs` says where
+   * a parameter stands with no lane and no lock. Returns the layer when it
+   * moves something, for what a note plays with.
+   */
+  beginStep(step: ModStep & { time: number }, knobs: ModBase): ModulationLayer | null {
+    const modulation = modulationStore.getSnapshot();
+    this.knobs = knobs;
+    this.lastStepLength = step.length;
+    this.modulation.advance(modulation, step);
+    this.followers.follow(modulation, this.mixerHost);
+    liveModulationStore.set(this.modulation.active ? this.liveModulation : null);
+    return this.modulation.active ? this.modulation : null;
+  }
+
+  /** Where a parameter with no lane and no lock stands at `time`. */
+  modulationBase(target: AutomationTarget, parameter: string, time: number): number | null {
+    return this.trakBases.at(target, parameter, time) ?? this.knobs(target, parameter);
+  }
+
+  /** Where a modulator has `target.parameter` right now (0–1), or null when none is moving it. */
+  modulatedValue(target: AutomationTarget, parameter: string): number | null {
+    return this.modulation.valueAtTime(target, parameter, this.ctx.currentTime);
+  }
+
+  /**
    * Schedule one step of live playback: `lanes` (those in scope) with the
-   * playing parts' parameter locks layered on top. The patch comes back on the
-   * step after a lock, so call it on every step, with or without lanes.
+   * playing parts' parameter locks layered on top, and the modulators over
+   * both. The patch comes back on the step after a lock, so call it on every
+   * step, with or without lanes.
    */
   scheduleStep(
     lanes: UnifiedAutomationLane[],
@@ -264,8 +311,11 @@ export class AutomationScheduler {
     songStep?: number
   ): void {
     this.lastStepTime = audioTime;
-    const layered = this.locks.layer(lanes, parts, step, songStep) as UnifiedAutomationLane[];
-    this.scheduleFromLanes(layered, step, 1, stepTime, audioTime, songStep);
+    const layered = this.locks.layer(lanes, parts, step, songStep);
+    const values = resolveLaneValuesAtStep(layered, step, songStep);
+    const played = this.modulation.apply(values, (target, parameter) => this.modulationBase(target, parameter, audioTime));
+    if (played === values) this.scheduleFromLanes(layered, step, 1, stepTime, audioTime, songStep);
+    else for (const value of played) this._scheduleResolved(value, audioTime);
   }
 
   /**
@@ -286,6 +336,7 @@ export class AutomationScheduler {
   ): void {
     if (!events.length) return;
     const tickSeconds = 60 / (tempo * this.ppq);
+    this.modulation.use(modulationStore.getSnapshot());
 
     for (const ev of events) {
       if (ev.tick < fromTick || ev.tick >= toTick) continue;
@@ -300,6 +351,8 @@ export class AutomationScheduler {
       const audioTime = baseAudioTime + (ev.tick - fromTick) * tickSeconds;
       const normValue = normaliseTrakValue(ev.trackIndex, ev.ctrlId, ev.value);
 
+      this.trakBases.add(mapping.target, mapping.parameter, normValue, audioTime);
+      if (this.modulation.moves(mapping.target, mapping.parameter)) continue;
       this._scheduleParam(
         mapping.target,
         mapping.parameter,
@@ -325,7 +378,37 @@ export class AutomationScheduler {
     for (const { lane, value } of this.locks.release()) {
       this._scheduleParam(lane.target, lane.parameter, value, at, this.rampDuration);
     }
+    // So do modulated ones, after the points of that step.
+    const past = Math.max(this.lastStepTime + this.lastStepLength, this.ctx.currentTime);
+    this.followers.stop();
+    liveModulationStore.set(null);
+    for (const value of this.modulation.release((target, parameter) => this.knobs(target, parameter))) this._scheduleResolved(value, past);
+    this.trakBases.clear();
     this.recentScheduleBuckets.clear();
+  }
+
+  /** One parameter of a step: its lane or lock value, the points of a modulator, or its return to the base. */
+  private _scheduleResolved({ lane: { target, parameter }, value, points, released }: ResolvedLaneValue, time: number): void {
+    if (points) return this._schedulePoints(target, parameter, points, time, this.lastStepLength);
+    if (released) {
+      const mix = mixLaneTarget(target, parameter);
+      if (mix) return this.mixerHost?.releaseParam(mix.track, mix.param, time);
+      // The PCF plays its own knobs and pattern again once nothing overrides them.
+      if (target === 'master') return this._clearPcfParam(parameter, time);
+    }
+    this._scheduleParam(target, parameter, value, time, this.rampDuration);
+  }
+
+  /** The points of a modulated parameter, `length` seconds from `time`, less those a late step has missed. */
+  private _schedulePoints(target: AutomationTarget, parameter: string, points: readonly ModPoint[], time: number, length: number): void {
+    const now = this.ctx.currentTime;
+    const timed = points.map(({ at, value }) => ({ time: time + at * length, value }))
+      .filter((_, i, all) => i === all.length - 1 || all[i + 1].time > now);
+    if ((target === 'synthA' || target === 'synthB') && isMacroAutomationParam(parameter)) {
+      this.macroManager?.scheduleParamPoints(target === 'synthA' ? 'partA' : 'partB', parameter, timed);
+      return;
+    }
+    for (const point of timed) this._dispatchParam(target, parameter, point.value, point.time, this.rampDuration);
   }
 
   // --------------------------------------------------------------------------
@@ -370,7 +453,16 @@ export class AutomationScheduler {
     rampDuration: number
   ): void {
     if (this._shouldSkipDuplicate(target, parameter, audioTime)) return;
+    this._dispatchParam(target, parameter, value, audioTime, rampDuration);
+  }
 
+  private _dispatchParam(
+    target: AutomationTarget,
+    parameter: string,
+    value: number,
+    audioTime: number,
+    rampDuration: number
+  ): void {
     const mix = mixLaneTarget(target, parameter);
     if (mix) {
       this.mixerHost?.automate(
@@ -493,6 +585,14 @@ export class AutomationScheduler {
     if (override.cutoffHz !== undefined) target.setAutomationCutoff(override.cutoffHz, audioTime);
     if (override.resonanceMidi !== undefined) target.setAutomationResonance(override.resonanceMidi, audioTime);
     if (override.envAmountNorm !== undefined) target.setAutomationEnvAmount(override.envAmountNorm, audioTime);
+  }
+
+  private _clearPcfParam(parameter: string, audioTime: number): void {
+    if (!this.pcfEffect) return;
+    const target = pcfLaneFanout(this.pcfEffect);
+    if (parameter === 'pcfCutoff') target.setAutomationCutoff(undefined, audioTime);
+    if (parameter === 'pcfResonance') target.setAutomationResonance(null, audioTime);
+    if (parameter === 'pcfEnvAmount') target.setAutomationEnvAmount(null, audioTime);
   }
 }
 

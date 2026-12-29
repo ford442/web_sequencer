@@ -84,7 +84,7 @@ Yjs-free `updateLog.ts`.
 | `mixer` | `tempo`, `swing`, `stepCount`, `timeSignature`, `trackLengths`, `ambianceUrl` (what `transportMixStore` owns), `audioTracks` (`audioTrackStore`, #1629), `mixer` (`mixerStore`, one map per channel: [audio-engine/mixer.md](audio-engine/mixer.md)) |
 | `arrangement` | `arrangement`, `songStructure` |
 | `session` | `session` |
-| `automation` | `automationLanes`, `rbsTrakEvents` |
+| `automation` | `automationLanes`, `modulation`, `rbsTrakEvents` |
 | `patchBay` | `audioGraph`, `pcfFilter` |
 | `wam2Slots` | `wam2` |
 | `lyrics` | `ttsPhrases` — a slot array of `Y.Text`, so two people can type one phrase |

@@ -11,12 +11,14 @@ import type {
     HatParams,
     SamplerParams,
     Bass2Params,
+    SongModulation,
     SongTempoMap,
     UnifiedAutomationLane,
 } from '../types';
 import type { TimeSignature } from './musicTheory';
 import type { TrackKey } from '../constants/appDefaults';
 import type { WavBitDepth } from './audioExport';
+import type { LevelCurve } from '../audio/modulation/envelope';
 import type { OfflineVocalBankReport } from '../audio/offline/vocalOfflineSupport';
 import type { StemVocalInput } from './stemExportVocal';
 import type { OfflineGraphReport } from '../audio/offline/compileOfflineGraph';
@@ -224,6 +226,10 @@ export interface StemExportInput {
      * lanes — none while automation playback is off, as live.
      */
     automationLanes?: readonly UnifiedAutomationLane[];
+    /** The song's modulators, null for none. Defaults to the live store's. */
+    modulation?: SongModulation | null;
+    /** Set by `prepareSongParts`: the level each envelope follower reads, by source id. */
+    followerLevels?: ReadonlyMap<string, LevelCurve>;
     /**
      * Pattern PCF for the live-patch master bounce. Defaults to the live master
      * PCF's state (an imported song's `pcfFilter`); `null` for none.

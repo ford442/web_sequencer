@@ -6,7 +6,9 @@
 
 import { memo, useCallback, useSyncExternalStore } from 'react';
 import { mixLaneParamOf, mixLaneValue, mixTargetOf, mixValueToLane } from '../../audio/mixer/mixParams';
+import { assignedLaneValue, assignLaneValue, subscribeModAssign } from '../../sequencer/modAssign';
 import { automationStore } from '../../stores/automationStore';
+import { modRouteFor, modulationStore } from '../../stores/modulationStore';
 import type { MixTrackKey } from '../../types/song';
 import { knobAriaLabel, KNOB_AUTOMATION_DESCRIPTION } from '../KnobAutomationChrome';
 import { neutralValue, sliderPosition, sliderValue, type MixControl } from './controls';
@@ -38,9 +40,13 @@ export const MixSlider = memo(function MixSlider({
         [target, parameter, patternIndex],
     );
     const laneValue = useSyncExternalStore(subscribeAutomation, () => owner()?.value ?? null);
-    const shown = laneValue === null ? value : mixLaneValue(parameter, laneValue);
+    const assigned = useSyncExternalStore(subscribeModAssign, () => assignedLaneValue(target, parameter));
+    const modulated = useSyncExternalStore(modulationStore.subscribe, () => target !== null && modRouteFor(target, parameter) !== undefined);
+    const shownLane = assigned ?? laneValue;
+    const shown = shownLane === null ? value : mixLaneValue(parameter, shownLane);
 
     const edit = (next: number) => {
+        if (assignLaneValue(target, parameter, mixValueToLane(parameter, next))) return;
         const lane = owner();
         if (lane) editMixLane(lane, mixValueToLane(parameter, next));
         else onSongValue(track, control, next);
@@ -55,7 +61,10 @@ export const MixSlider = memo(function MixSlider({
     return (
         <label className={`flex flex-col min-w-0 ${vertical ? 'items-center' : ''}`}>
             <span className="flex w-full justify-between gap-1 font-mono text-[9px] leading-3 whitespace-nowrap" aria-hidden="true">
-                <span className="text-gray-400">{control.label}</span>
+                <span className="text-gray-400">
+                    {control.label}
+                    {modulated && <span className="text-pink-400" title="Moved by a modulator"> ~</span>}
+                </span>
                 <span className={automated ? 'text-cyan-300' : 'text-gray-200'}>{text}</span>
             </span>
             <input
@@ -75,7 +84,7 @@ export const MixSlider = memo(function MixSlider({
                 aria-label={knobAriaLabel(`${channel} ${control.name}`, automated)}
                 aria-valuetext={text}
                 aria-orientation={vertical ? 'vertical' : 'horizontal'}
-                aria-description={automated ? KNOB_AUTOMATION_DESCRIPTION : undefined}
+                aria-description={automated ? KNOB_AUTOMATION_DESCRIPTION : modulated ? 'Moved by a modulator' : undefined}
                 data-automated={automated || undefined}
                 className={`${size} m-0 cursor-pointer disabled:cursor-not-allowed ${automated ? 'accent-cyan-300' : 'accent-purple-400'} rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500`}
                 style={vertical ? { writingMode: 'vertical-lr', direction: 'rtl' } : undefined}

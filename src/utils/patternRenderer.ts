@@ -151,7 +151,7 @@ function hasAutomation(automation: PatternAutomation | undefined): automation is
  * One note's params under the track's automation (#1384): the values on the
  * note's first step replace the knob's (decay shapes the envelope, so it is
  * read there only), and on a 303 voice every later step the note holds
- * through moves the filter again — a step with no value keeps
+ * through (and every point of a modulator inside one) moves the filter again — a step with no value keeps
  * the last one, as a param the scheduler set does.
  */
 function automatedHit(
@@ -178,7 +178,15 @@ function automatedHit(
     if (!automation.perStep) return { params: hitParams };
 
     const curve: Array<{ time: number; filterCutoff?: number; filterResonance?: number }> = [];
-    for (let step = first + 1; step < start + lengthSteps; step++) {
+    for (let step = first; step < start + lengthSteps; step++) {
+        const points = automation.filterPoints?.[step];
+        if (points) {
+            for (const { at, ...filter } of points) {
+                if (step + at > start && step + at < start + lengthSteps) curve.push({ time: timing.span(start, step + at - start), ...filter });
+            }
+            continue;
+        }
+        if (step === first) continue;
         const c = at(automation.filterCutoff, step);
         const r = at(automation.filterResonance, step);
         if (c === null && r === null) continue;
@@ -264,10 +272,10 @@ function macroNotes(sequence: PartSequence, timing: StepTiming, fxHits: Hit[] | 
  * The part's patch along a macro render with parameter locks, as live playback
  * sends it: a note takes the locked patch whole, and on every step the macro
  * knobs go to that step's locks or back to the patch (the scheduler), while
- * VOLUME and TUNE wait for the next note.
+ * VOLUME and TUNE wait for the next note. Modulated knobs move inside the steps.
  */
-function macroPatches(params: SynthParams, sequence: PartSequence, timing: StepTiming, fxHits: Hit[] | null): OfflineMacroPatchChange[] | undefined {
-    if (!hasLocks(sequence)) return undefined;
+function macroPatches(params: SynthParams, sequence: PartSequence, timing: StepTiming, fxHits: Hit[] | null, modulated: PatternAutomation['macroPoints']): OfflineMacroPatchChange[] | undefined {
+    if (!hasLocks(sequence) && !modulated) return undefined;
     const onsets = new Set(fxHits?.map((hit) => Math.floor(hit.start)));
     const out: OfflineMacroPatchChange[] = [];
     let current = params;
@@ -280,6 +288,10 @@ function macroPatches(params: SynthParams, sequence: PartSequence, timing: StepT
             && JSON.stringify(next.macro) === JSON.stringify(current.macro);
         if (!same) out.push({ startSeconds: timing.at(step), params: next });
         current = next;
+        for (const { at, macro } of modulated?.[step] ?? []) {
+            current = { ...current, macro: { ...current.macro, ...macro } };
+            out.push({ startSeconds: timing.at(step + at), params: current });
+        }
     });
     return out;
 }
@@ -313,7 +325,7 @@ export async function renderSynthPattern(
             params,
             engine: macroEngine,
             notes: macroNotes(sequence, timing, fxHits),
-            patches: macroPatches(params, sequence, timing, fxHits),
+            patches: macroPatches(params, sequence, timing, fxHits, options.automation?.macroPoints),
             durationSeconds: timing.at(sequence.steps.length),
             sampleRate,
         });

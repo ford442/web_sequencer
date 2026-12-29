@@ -135,6 +135,10 @@
             "$ref": "#/$defs/AIParamLock"
           },
           "description": "v1.1: parameter locks of the one pattern in `tracks` (named patterns carry their own)"
+        },
+        "modulation": {
+          "$ref": "#/$defs/SongModulation",
+          "description": "Optional LFOs, envelope followers and random sources that move knobs"
         }
       },
       "required": [
@@ -1967,6 +1971,319 @@
       },
       "additionalProperties": false,
       "description": "One measure of a v1.1 song: the pattern id each track plays. A track that is missing or `null` is silent for the measure."
+    },
+    "SongModulation": {
+      "type": "object",
+      "properties": {
+        "seed": {
+          "type": "integer",
+          "description": "Every random value of the song's modulators comes from this.",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModSource"
+          },
+          "description": "At most `MAX_MOD_SOURCES`.",
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "seed",
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "ModSource": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LfoSource"
+        },
+        {
+          "$ref": "#/$defs/FollowerSource"
+        },
+        {
+          "$ref": "#/$defs/RandomSource"
+        }
+      ]
+    },
+    "LfoSource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable: peers' edits to different sources merge, and it seeds the random ones.",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "destinations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModDestination"
+          },
+          "description": "At most `MAX_MOD_DESTINATIONS`.",
+          "maxItems": 4
+        },
+        "kind": {
+          "type": "string",
+          "const": "lfo"
+        },
+        "shape": {
+          "$ref": "#/$defs/LfoShape"
+        },
+        "sync": {
+          "type": "boolean",
+          "description": "`true`: `division` of the tempo; `false`: `rateHz`."
+        },
+        "division": {
+          "$ref": "#/$defs/LfoDivision"
+        },
+        "rateHz": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 40
+        },
+        "phase": {
+          "type": "number",
+          "description": "0–1: the phase it starts at.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "reset": {
+          "$ref": "#/$defs/LfoReset"
+        },
+        "resetTrack": {
+          "$ref": "#/$defs/TrackKey",
+          "description": "The track whose notes restart it (`reset: 'note'`)."
+        },
+        "customLfoShape": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "`shape: 'custom'`: one period, 0–1 with 0.5 neutral (what `DrawableLFO` draws).",
+          "minItems": 2
+        }
+      },
+      "required": [
+        "destinations",
+        "division",
+        "enabled",
+        "id",
+        "kind",
+        "phase",
+        "rateHz",
+        "reset",
+        "resetTrack",
+        "shape",
+        "sync"
+      ],
+      "additionalProperties": false,
+      "description": "An oscillator, -1…1."
+    },
+    "ModDestination": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/AutomationTarget"
+        },
+        "parameter": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "number",
+          "description": "-1…1: how far, in lane values, a source at 1 pushes the parameter.",
+          "minimum": -1,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "target",
+        "parameter",
+        "depth"
+      ],
+      "additionalProperties": false,
+      "description": "What a source moves. `target` and `parameter` are an automation lane's."
+    },
+    "AutomationTarget": {
+      "type": "string",
+      "enum": [
+        "synthA",
+        "synthB",
+        "bass2",
+        "kick",
+        "snare",
+        "closedHat",
+        "openHat",
+        "sampler",
+        "master",
+        "sampler0",
+        "sampler1",
+        "sampler2",
+        "sampler3",
+        "sampler4",
+        "sampler5",
+        "sampler6",
+        "sampler7",
+        "wam"
+      ],
+      "description": "Automation target — which track/instrument the lane controls"
+    },
+    "LfoShape": {
+      "type": "string",
+      "enum": [
+        "sine",
+        "triangle",
+        "saw",
+        "square",
+        "sh",
+        "custom"
+      ]
+    },
+    "LfoDivision": {
+      "type": "string",
+      "enum": [
+        "1/32",
+        "1/16T",
+        "1/16",
+        "1/8T",
+        "1/8",
+        "1/8D",
+        "1/4T",
+        "1/4",
+        "1/4D",
+        "1/2",
+        "1 bar",
+        "2 bars",
+        "4 bars",
+        "8 bars"
+      ],
+      "description": "A synced LFO's period: note values, then whole bars."
+    },
+    "LfoReset": {
+      "type": "string",
+      "enum": [
+        "free",
+        "pattern",
+        "note"
+      ],
+      "description": "Where an LFO's phase starts over: never (`free`: it runs along the song), on the pattern's first step, or on each note of a track."
+    },
+    "TrackKey": {
+      "type": "string",
+      "enum": [
+        "partA",
+        "partB",
+        "bass2",
+        "kick",
+        "snare",
+        "closedHat",
+        "openHat",
+        "sampler"
+      ]
+    },
+    "FollowerSource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable: peers' edits to different sources merge, and it seeds the random ones.",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "destinations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModDestination"
+          },
+          "description": "At most `MAX_MOD_DESTINATIONS`.",
+          "maxItems": 4
+        },
+        "kind": {
+          "type": "string",
+          "const": "follower"
+        },
+        "track": {
+          "$ref": "#/$defs/TrackKey"
+        },
+        "gain": {
+          "type": "number",
+          "description": "Linear gain ahead of the envelope.",
+          "minimum": 0,
+          "maximum": 16
+        },
+        "attackMs": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "releaseMs": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2000
+        }
+      },
+      "required": [
+        "attackMs",
+        "destinations",
+        "enabled",
+        "gain",
+        "id",
+        "kind",
+        "releaseMs",
+        "track"
+      ],
+      "additionalProperties": false,
+      "description": "The level of a mixer strip, 0…1."
+    },
+    "RandomSource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable: peers' edits to different sources merge, and it seeds the random ones.",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "destinations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModDestination"
+          },
+          "description": "At most `MAX_MOD_DESTINATIONS`.",
+          "maxItems": 4
+        },
+        "kind": {
+          "type": "string",
+          "const": "random"
+        },
+        "smooth": {
+          "type": "number",
+          "description": "0: jumps. 1: glides through the whole step.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "destinations",
+        "enabled",
+        "id",
+        "kind",
+        "smooth"
+      ],
+      "additionalProperties": false,
+      "description": "A new value on every step, -1…1."
     },
     "AISongDataV1_0": {
       "type": "object",
