@@ -150,7 +150,9 @@ undone.
   the doc from project.json and writes the log. A project that never had a session has no log, and
   its saves never load Yjs. A v1 project loads as before and re-saves as v2.
 - **Saves keep the log in step.** With a session open, `saveProject` writes the song into the live
-  doc (`attachLiveDoc`) and the session appends the update. With no session but a log on disk,
+  doc (`attachLiveDoc`) and the session appends the update. In a `?collab=local` tab the stores
+  have already written their fields (`storeFields`), so a save writes only the rest: its snapshot
+  is older than the doc, and would otherwise revert edits made while it was being saved. With no session but a log on disk,
   `saveProject` loads `projectDocCodec.ts`, rebuilds the doc from the log, writes the song and
   appends the diff. A store continues one client id for its session-less edits while the log holds
   them, so the state vector grows per page load, not per save.
@@ -323,7 +325,9 @@ To land on the same moment, a browser needs three things:
 Measured with two browser processes on one machine: 0 to 4 ms apart, also for somebody who joins later.
 
 `tests/collab-webrtc.spec.ts` holds two such processes to 10 ms on the first step both play, wherever
-that step could have been in time. A busy machine's output moves against its own clock, and a start
+that step could have been in time. It runs them on Chromium's clock-driven output
+(`--disable-audio-output`): with the PulseAudio null sink of a Linux runner the output itself moved,
+by 19 to 207 ms on CI, and the bound was never applied. A busy machine's output moves against its own clock, and a start
 planned before it moved is late by as much, whatever the room does. So the test notes, from the
 browser's `getOutputTimestamp()`, where each output stood when the start was planned and at every
 step since (`tests/helpers/roomClock.ts`):
@@ -414,7 +418,10 @@ is copied.
 DTLS already encrypts the channel. The handshake adds what DTLS does not know: that the other end
 has the room secret, that it is the end we negotiated with, and whether it may edit.
 
-1. Each side sends `HELLO` (random 32-byte nonce, doc client id, role) sealed with the `hello` key.
+1. Each side sends `HELLO` (random 32-byte nonce, doc client id, role) sealed with the `hello` key:
+   the offerer as soon as its channel is open, the answerer once it has the offerer's. Chromium can
+   drop a message that reaches an offerer whose channel has not reported open yet, and a dropped
+   `HELLO` made the next frame look like a wrong secret, which blocks the peer.
 2. Both compute a transcript hash over the room id, both DTLS certificate fingerprints, and both
    HELLOs. HKDF of the `session` secret with that hash as salt gives one AES-256-GCM key per
    direction.

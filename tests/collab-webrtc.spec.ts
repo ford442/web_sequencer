@@ -15,6 +15,13 @@ import { comesBack, forget, heard, listenToClock, startsTogether } from './helpe
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'rooms are tested in Chromium');
 
+/**
+ * Chromium's clock-driven output instead of the machine's device. CI's PulseAudio null sink moves
+ * against the machine's clock by tens of milliseconds under load, more than any room can foresee,
+ * and then there is nothing to hold the 10 ms start to (tests/helpers/roomClock.ts).
+ */
+test.use({ launchOptions: { args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] } });
+
 const QUERY = 'e2e=1&chassis=off&collab=webrtc';
 
 /** With a space, which the relay's base64 cannot spell by chance: three letters of it can be anything. */

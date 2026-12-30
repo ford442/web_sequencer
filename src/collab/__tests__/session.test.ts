@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import type { SavedSongData } from '@/types';
 import { ProjectStore } from '@/services/ProjectStore';
 import { decodeUpdateLog } from '../updateLog';
-import { applyUpdates, readSongFromDoc } from '../codec';
+import { applyUpdates, readSongFromDoc, writeSongToDoc } from '../codec';
 import { createProjectDoc } from '../doc';
 import { projectDocCodec } from '../projectDocCodec';
 import { createLocalProvider } from '../providers/local';
@@ -78,6 +78,31 @@ describe('collab session over ProjectStore v2', () => {
         expect(logFrames(backend)).toHaveLength(2);
         expect(songFromLog(backend)).toEqual(await store.loadProjectSnapshot(ID));
         expect(session.readSong().tempo).toBe(141);
+    });
+
+    it('a save does not take back what the stores wrote while its snapshot was on the way', async () => {
+        const backend = memoryBackend();
+        const store = new ProjectStore(backend);
+        await store.saveProject(ID, song);
+        const session = await open({ projectId: ID, store, storeFields: ['tempo', 'tempoMap'] });
+
+        // The snapshot an autosave is writing, and an edit that lands before it arrives.
+        const stale: SavedSongData = { ...song, tempo: 90, rbsLoopStart: 3, tempoMap: { tempo: [], meter: [] } };
+        writeSongToDoc(session.doc, { ...session.readSong(), tempo: 141 });
+        expect(await store.saveProject(ID, stale)).toEqual({ ok: true });
+
+        // The stores' fields stay as the doc has them, absent ones too; the rest is the save's.
+        expect(session.readSong().tempo).toBe(141);
+        expect(session.readSong().tempoMap).toBeUndefined();
+        expect(session.readSong().rbsLoopStart).toBe(3);
+        expect(songFromLog(backend).tempo).toBe(141);
+    });
+
+    it('a save into a doc that is still empty writes the whole song', async () => {
+        const store = new ProjectStore(memoryBackend());
+        const session = await open({ projectId: ID, store, storeFields: ['tempo'] });
+        await store.saveProject(ID, song);
+        expect(session.readSong().tempo).toBe(song.tempo);
     });
 
     it('without a session, a save still keeps an existing log in step', async () => {

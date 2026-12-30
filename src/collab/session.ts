@@ -16,10 +16,12 @@
 
 import * as Y from 'yjs';
 import type { SavedSongData } from '@/types';
+import type { SongField } from './binding';
 import type { ProjectStore } from '@/services/ProjectStore';
 import type { CollabProvider } from './providers/types';
 import { DOC_ORIGINS, createProjectDoc } from './doc';
 import { applyUpdates, readSongFromDoc, writeSongToDoc } from './codec';
+import { isEmptySong } from './fields';
 
 /** The ProjectStore surface a session uses. */
 export type SessionProjectStore = Pick<
@@ -38,6 +40,12 @@ export interface CollabSessionOptions {
      * only makes sure it is on disk.
      */
     remote?: boolean;
+    /**
+     * Fields the app's stores write into the doc as they change. A save leaves them as the doc has
+     * them: its snapshot was taken earlier, and writing it back would revert what was edited since,
+     * where undo cannot see it.
+     */
+    storeFields?: readonly SongField[];
     /** Joins a room with the doc. Omitted: a session with persistence only. */
     connect?: (doc: Y.Doc) => CollabProvider;
     /** Edits are batched for this long before an append. */
@@ -65,7 +73,7 @@ const DEFAULT_SYNC_TIMEOUT_MS = 500;
 const DEFAULT_COMPACT_AFTER_APPENDS = 64;
 
 export async function openCollabSession(options: CollabSessionOptions): Promise<CollabSession> {
-    const { projectId, store, remote = false } = options;
+    const { projectId, store, remote = false, storeFields = [] } = options;
     const persistDelayMs = options.persistDelayMs ?? DEFAULT_PERSIST_DELAY_MS;
     const compactAfterAppends = options.compactAfterAppends ?? DEFAULT_COMPACT_AFTER_APPENDS;
     const doc = createProjectDoc();
@@ -133,10 +141,22 @@ export async function openCollabSession(options: CollabSessionOptions): Promise<
             }, persistDelayMs);
         }
     };
+    /** `song`, with the stores' fields as the doc holds them (there or absent). An empty doc takes it all. */
+    const newerFromDoc = (song: SavedSongData): SavedSongData => {
+        if (storeFields.length === 0 || isEmptySong(doc)) return song;
+        const held = readSongFromDoc(doc);
+        const merged: Partial<Record<SongField, unknown>> = { ...song };
+        for (const field of storeFields) {
+            if (held[field] === undefined) delete merged[field];
+            else merged[field] = held[field];
+        }
+        return merged as SavedSongData;
+    };
+
     // Throws when the project already has a live doc; nothing is open yet then.
     const detach = store.attachLiveDoc(projectId, {
         writeSavedSong: (song) => {
-            if (!remote) writeSongToDoc(doc, song, DOC_ORIGINS.save);
+            if (!remote) writeSongToDoc(doc, newerFromDoc(song), DOC_ORIGINS.save);
             return flush();
         },
     });

@@ -72,9 +72,10 @@ describe('CollabBridge', () => {
         expect(handle.redo()).toBe(true);
         expect(transportMixStore.getSnapshot().tempo).toBe(133);
 
-        // A save goes through the session's doc and reaches the stores.
-        await projectStore.saveProject(AUTOSAVE_PROJECT_ID, { ...handle.readSong(), tempo: 128 });
-        expect(transportMixStore.getSnapshot().tempo).toBe(128);
+        // A save goes through the session's doc, and does not take back an edit its snapshot predates.
+        await projectStore.saveProject(AUTOSAVE_PROJECT_ID, { ...handle.readSong(), tempo: 128, rbsLoopStart: 2 });
+        expect(handle.readSong()).toMatchObject({ tempo: 133, rbsLoopStart: 2 });
+        expect(transportMixStore.getSnapshot().tempo).toBe(133);
         expect(warn).not.toHaveBeenCalled();
 
         view.unmount();
@@ -83,7 +84,7 @@ describe('CollabBridge', () => {
         // the bridge's session are on disk.
         await vi.waitFor(async () => {
             const reopened = await openCollabSession({ projectId: AUTOSAVE_PROJECT_ID, store: projectStore });
-            expect(reopened.readSong()).toMatchObject({ tempo: 128 });
+            expect(reopened.readSong()).toMatchObject({ tempo: 133 });
             await reopened.close();
         });
         warn.mockRestore();
