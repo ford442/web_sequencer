@@ -3,6 +3,15 @@ import type { Page } from '@playwright/test';
 /** What a cable from the output to the input adds, on top of what the browser does. */
 export const LOOPBACK_SECONDS = 0.0374;
 
+/**
+ * The output latency the page is told while the fake cable is in. The cable is
+ * a delay inside the context and never passes through the output device, so it
+ * has none that could change. The device's own figure would: PulseAudio's null
+ * sink moves it between 16 and 88 ms during a run, and the app, which follows a
+ * change of more than 3 ms (`latency.ts`), then moves takes the cable did not.
+ */
+const LOOPBACK_OUTPUT_LATENCY_SECONDS = 0.032;
+
 type LoopbackWindow = Window & {
     audioContext?: AudioContext;
     __LOOPBACK__?: {
@@ -20,7 +29,8 @@ type LoopbackWindow = Window & {
  * `getUserMedia` returns. Call before the page loads.
  */
 export async function installLoopbackInput(page: Page): Promise<void> {
-    await page.addInitScript((delaySeconds) => {
+    await page.addInitScript(({ delaySeconds, outputLatency }) => {
+        Object.defineProperty(AudioContext.prototype, 'outputLatency', { configurable: true, get: () => outputLatency });
         const w = window as LoopbackWindow;
         const buses = new WeakMap<BaseAudioContext, { input: DelayNode; stream: MediaStream }>();
         const connect = Reflect.get(AudioNode.prototype, 'connect') as (this: AudioNode, ...args: unknown[]) => AudioNode;
@@ -60,7 +70,7 @@ export async function installLoopbackInput(page: Page): Promise<void> {
             if (!context) return Promise.reject(new DOMException('no audio context yet', 'NotReadableError'));
             return Promise.resolve(busOf(context).stream.clone());
         };
-    }, LOOPBACK_SECONDS);
+    }, { delaySeconds: LOOPBACK_SECONDS, outputLatency: LOOPBACK_OUTPUT_LATENCY_SECONDS });
 }
 
 /** Someone plays: a tone that glides for minutes, so no two moments of the input are alike. */

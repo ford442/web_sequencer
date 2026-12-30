@@ -116,9 +116,16 @@ test('on an HDR display the canvas is HDR, and SDR again on CALM or another scre
   const SDR = /^(bgra|rgba)8unorm srgb standard$/;
   await expect.poll(canvas).toBe(HDR);
   const calm = page.getByTestId('stage-controls').getByRole('button', { name: 'CALM' });
-  await calm.click();
+  // The controls hide after 2.5 s without the pointer, which the software GPU can spend drawing HDR, and
+  // hidden ones let the click through to the canvas. Go to the button first, as a person does: the move
+  // shows them, and a pointer resting on them keeps them.
+  const pressCalm = async () => {
+    await calm.hover({ force: true });
+    await calm.click();
+  };
+  await pressCalm();
   await expect.poll(canvas).toMatch(SDR);
-  await calm.click();
+  await pressCalm();
   await expect.poll(canvas).toBe(HDR);
   await page.evaluate(() => (window as unknown as { __screen: (hdr: boolean) => void }).__screen(false));
   await expect.poll(canvas).toMatch(SDR);

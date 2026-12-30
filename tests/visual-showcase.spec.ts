@@ -370,6 +370,9 @@ test.describe('designed states', () => {
                 await expect(page.getByTestId('initialize-system')).toBeEnabled({ timeout: 180_000 });
                 // The boot card says so in words, and still lets the person in on the JS engines.
                 await expect(page.getByTestId('start-overlay')).toContainText(/JS FALLBACK/);
+                // The rack mounts behind the overlay after START is enabled, and its knobs then report the 2D
+                // fallback in a toast: wait for it here, so `settle` closes it before the shot and not after.
+                await gridSettled(page);
                 await settle(page);
                 await expectSoundLayout(page, vp, `wasm-fail boot ${vp.name}`);
                 await snapshot(page, testInfo, `state-wasm-fallback-boot-${vp.name}`);

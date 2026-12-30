@@ -92,7 +92,9 @@ test.describe('parameter locks', () => {
             await page.keyboard.press('ControlOrMeta+Shift+z');
             await expect.poll(() => cutoffLock(page, step)).toBe(locked);
 
-            // CLEAR PATTERN takes every lock.
+            // CLEAR PATTERN takes every lock. The knob drag scrolled the page, and `page.mouse` does not
+            // scroll back: where the warning banner is tall (Firefox) the step is then underneath it.
+            await cell.scrollIntoViewIfNeeded();
             const again = await centre(cell);
             await page.mouse.move(again.x, again.y);
             await page.mouse.down();
