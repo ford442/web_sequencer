@@ -160,9 +160,9 @@ instruments are one-shots of the same voices (below).
 **Master ceiling.** A bounced master holds −1 dBTP (`loudness.ceilingDbtp`, or
 the user's own lower ceiling) whatever the live limiter is set to: the graph's
 loudness stage is always asked for an enabled, non-monitor-only limiter, and
-`enforceMasterCeiling` (`src/utils/stemMasterGuard.ts`) then measures the result
-at 8× oversampling, limits it if it is still over, and trims any remaining
-overshoot with a linear gain. `master.wav` is encoded from those post-limiter
+`enforceMasterCeiling` (`src/utils/stemMasterGuard.ts`) then takes that stage's 8×
+reading (or measures, when there is none), limits the master if it is still over,
+and trims any remaining overshoot with a linear gain. `master.wav` is encoded from those post-limiter
 samples; `metadata.json` → `master` (and `StemExportReport.master`) records
 the true peak before and after, the clipped-sample count of the incoming sum,
 the ceiling and the action taken. A dual-mono sum (left and right within one LSB

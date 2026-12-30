@@ -5,11 +5,9 @@
  * not merely close.
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { repoRoot } from '@/test/helpers/requireRepoArtifacts';
+import { acidMix } from '@/test/helpers/acidMix';
 import { TruePeakLimiter } from '../limiter';
 import { LoudnessMeter } from '../loudnessMeter';
 import { TAPS_PER_PHASE, TruePeakDetector, buildPolyphaseCoefficients, dbToLinear } from '../truePeak';
@@ -29,34 +27,6 @@ function noise(seed: number): () => number {
         state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
         return state / 2147483648 - 1;
     };
-}
-
-/** 16-bit mono PCM of the committed 303 baselines. */
-function readBaselineWav(path: string): Float32Array {
-    const bytes = readFileSync(path);
-    let offset = 12;
-    while (bytes.toString('ascii', offset, offset + 4) !== 'data') {
-        offset += 8 + bytes.readUInt32LE(offset + 4);
-    }
-    const frames = bytes.readUInt32LE(offset + 4) >> 1;
-    return fill((i) => bytes.readInt16LE(offset + 8 + i * 2) / 32768, frames);
-}
-
-/** The committed 303 renders layered over a kick, normalised to `level`. */
-function acidMix(level: number): Float32Array {
-    const dir = join(repoRoot(), 'docs/audio-engine/303-baseline');
-    const voices = readdirSync(dir)
-        .filter((name) => name.endsWith('.wav'))
-        .map((name) => readBaselineWav(join(dir, name)));
-    expect(voices.length).toBeGreaterThan(3);
-    const mix = fill((i) => {
-        const beat = i % 11025;
-        let sum = Math.sin(beat / 140 + 20 * Math.exp(-beat / 400)) * Math.exp(-beat / 3000);
-        voices.forEach((voice, v) => { sum += voice[(i + v * 5000) % voice.length]; });
-        return sum;
-    }, 44100);
-    const peak = mix.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
-    return mix.map((x) => (x / peak) * level);
 }
 
 const white = noise(1);

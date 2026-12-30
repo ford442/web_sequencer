@@ -100,6 +100,15 @@ export interface NormalizeResult extends LoudnessReport {
     resultingIntegrated: number;
     /** True peak after normalisation + limiting, dBTP. */
     resultingTruePeak: number;
+    /** Sample peak after normalisation + limiting, dBFS. */
+    resultingSamplePeak: number;
+}
+
+export interface NormalizeOptions {
+    /** Oversampling of both true-peak readings; defaults to the real-time factor. */
+    truePeakFactor?: number;
+    /** `analyzeLoudness` of exactly these samples at `truePeakFactor`; skips the first pass. */
+    before?: LoudnessReport;
 }
 
 /**
@@ -115,9 +124,10 @@ export function normalizeToTarget(
     sampleRate: number,
     target: number | LoudnessTargetKey = 'streaming',
     limiterSettings: Partial<LimiterSettings> = {},
+    { truePeakFactor, before }: NormalizeOptions = {},
 ): NormalizeResult {
     const targetLufs = typeof target === 'number' ? target : LOUDNESS_TARGETS[target];
-    const report = analyzeLoudness(channels, sampleRate);
+    const report = before ?? analyzeLoudness(channels, sampleRate, truePeakFactor);
 
     let appliedGain = 1;
     if (Number.isFinite(report.integrated)) {
@@ -150,13 +160,14 @@ export function normalizeToTarget(
         limiter.process(scratch, outViews, size);
     }
 
-    const after = analyzeLoudness(channels, sampleRate);
+    const after = analyzeLoudness(channels, sampleRate, truePeakFactor);
     return {
         ...report,
         appliedGain,
         targetLufs,
         resultingIntegrated: after.integrated,
         resultingTruePeak: after.truePeak,
+        resultingSamplePeak: after.samplePeak,
     };
 }
 
@@ -179,11 +190,15 @@ export interface MasterLoudnessRenderResult {
  * fed the same persisted `LimiterSettings`, so a bounce carries the ceiling the
  * user was monitoring with. `enabled: false` or `monitorOnly: true` measure
  * without touching a sample, which is what those modes mean live too.
+ *
+ * `known` is an `analyzeLoudness` report of exactly these samples at the
+ * settings' `detectOversample`; passing it skips the first measuring pass.
  */
 export function applyMasterLoudnessOffline(
     channels: Float32Array[],
     sampleRate: number,
     limiterSettings: Partial<LimiterSettings> = {},
+    known?: LoudnessReport,
 ): MasterLoudnessRenderResult {
     const settings: LimiterSettings = {
         ...DEFAULT_LIMITER_SETTINGS,
@@ -192,7 +207,7 @@ export function applyMasterLoudnessOffline(
         // the stricter factor. It can only make the reported dBTP more accurate.
         detectOversample: limiterSettings.detectOversample ?? 8,
     };
-    const before = analyzeLoudness(channels, sampleRate, settings.detectOversample);
+    const before = known ?? analyzeLoudness(channels, sampleRate, settings.detectOversample);
 
     if (!settings.enabled || settings.monitorOnly) {
         return { before, after: before, limited: false, settings };
