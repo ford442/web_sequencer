@@ -47,9 +47,12 @@ import {
     enforceMasterCeiling,
     formatTruePeak,
     isDualMono,
+    measureMaster,
     measureMasterPeak,
+    readingAfterStage,
     resolveExportLimiter,
     sumToMono,
+    TRUE_PEAK_FACTOR,
     type MasterCeilingAction,
     type MasterPeakReading,
     type MasterStemReport,
@@ -301,6 +304,8 @@ async function renderStems(input: StemExportInput, options: StemExportOptions): 
         + 'No limiter: a mix hotter than full scale clips when it is encoded.';
     let offlineGraph: OfflineGraphReport | null = null;
     let fallbackReason: string | null = null;
+    /** Reading of the samples the master stem holds now; null once they change unmeasured. */
+    let masterReading: LoudnessReport | null = null;
     // A bounced (or fallback) master always holds the ceiling, even when the
     // live limiter is bypassed or monitor-only; only an explicit dry-exclusive
     // master is left unlimited.
@@ -333,8 +338,10 @@ async function renderStems(input: StemExportInput, options: StemExportOptions): 
             if (bounced.report.masterPcf !== 'rendered') {
                 automation.report = withMasterPcfNotRendered(automation.report, PCF_UNAVAILABLE_SKIP_REASON);
             }
-            stems.set('master', alignBufferLength(bounced.buffer, targetLength, sampleRate));
+            const aligned = alignBufferLength(bounced.buffer, targetLength, sampleRate);
+            stems.set('master', aligned);
             offlineGraph = bounced.report;
+            if (aligned === bounced.buffer) masterReading = readingAfterStage(offlineGraph.loudness);
             routing = 'live-patch';
             routingNote =
                 'Master stem rendered through the live patch bay (master FX chain + loudness stage); '
@@ -362,9 +369,11 @@ async function renderStems(input: StemExportInput, options: StemExportOptions): 
         const guard = enforceMasterCeiling(bufferChannels(bouncedMaster), sampleRate, {
             limiter: exportLimiter,
             alreadyLimited: offlineGraph?.loudness?.limited === true,
+            reading: masterReading,
         });
         ceilingAction = guard.action;
         incoming = guard.before;
+        masterReading = guard.reading;
     }
 
     throwIfAborted(signal);
@@ -373,15 +382,25 @@ async function renderStems(input: StemExportInput, options: StemExportOptions): 
     // real-time master bus runs, so the exported file and the live meters agree.
     const masterStem = stems.get('master');
     let masterLoudness: LoudnessReport | NormalizeResult | null = null;
+    /** Peaks of the stereo master as it stands after this step. */
+    let encodedPeaks: Pick<LoudnessReport, 'truePeak' | 'samplePeak'> | undefined;
     if (masterStem) {
         const channels = bufferChannels(masterStem);
         const target = options.loudness?.normalizeTo;
-        masterLoudness =
-            target === undefined
-                ? analyzeLoudness(channels, sampleRate, options.loudness?.truePeakFactor ?? 8)
-                : normalizeToTarget(channels, sampleRate, target, {
-                      ceilingDbtp: exportLimiter.ceilingDbtp,
-                  });
+        masterReading ??= measureMaster(channels, sampleRate);
+        if (target !== undefined) {
+            const normalized = normalizeToTarget(
+                channels, sampleRate, target,
+                { ceilingDbtp: exportLimiter.ceilingDbtp },
+                { truePeakFactor: TRUE_PEAK_FACTOR, before: masterReading },
+            );
+            masterLoudness = normalized;
+            encodedPeaks = { truePeak: normalized.resultingTruePeak, samplePeak: normalized.resultingSamplePeak };
+        } else {
+            const factor = options.loudness?.truePeakFactor ?? TRUE_PEAK_FACTOR;
+            masterLoudness = factor === TRUE_PEAK_FACTOR ? masterReading : analyzeLoudness(channels, sampleRate, factor);
+            encodedPeaks = masterReading;
+        }
     }
 
     // A dual-mono sum is a mono file: left and right within one LSB of the
@@ -392,17 +411,17 @@ async function renderStems(input: StemExportInput, options: StemExportOptions): 
     const finalMaster = stems.get('master');
     if (finalMaster) {
         const channels = bufferChannels(finalMaster);
-        incoming ??= measureMasterPeak(channels, sampleRate);
+        incoming ??= measureMasterPeak(channels, sampleRate, encodedPeaks);
         dualMono = isDualMono(channels, bitDepth);
         const encodable = dualMono
             ? channelsToBuffer([sumToMono(channels)], finalMaster.length, sampleRate)
             : finalMaster;
         if (dualMono) stems.set('master', encodable);
         masterChannelCount = dualMono ? 1 : 2;
-        encodedMaster = measureMasterPeak(
-            dualMono ? [encodable.getChannelData(0)] : channels,
-            sampleRate,
-        );
+        // The mono sum is a new set of samples; a stereo master is the one already read.
+        encodedMaster = dualMono
+            ? measureMasterPeak([encodable.getChannelData(0)], sampleRate)
+            : measureMasterPeak(channels, sampleRate, encodedPeaks);
         // `normalizeTo` ran its own limiter over a dry master too.
         if (masterChain === 'dry-exclusive' && options.loudness?.normalizeTo !== undefined) {
             ceilingAction = 'limited';

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Faster exports: the master is measured once (#1849)
+- **Exports.** The loudness and true peak of a master are read once per set of samples, not up to three times over the same ones. The files are bit-identical.
+- `docs/audio-engine/master-loudness.md#export`.
+
 ### Modulators: knobs that move on their own
 - **MOD** in the transport. Up to 8 sources per song, each moving up to 4 knobs: LFOs (sine, triangle, saw, square, sample and hold, drawn; in Hz or in time from 1/32 to 8 bars), envelope followers of a mixer channel (sidechain ducking), and a random value per step.
 - **ASSIGN** on a source, then turn a knob or a mixer fader: how far you turn it is how far the source moves it. The knob stays put.

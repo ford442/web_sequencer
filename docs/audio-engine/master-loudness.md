@@ -78,6 +78,14 @@ and writes the report into `metadata.json`. Passing `options.loudness.normalizeT
 and re-limits it; the result reports what was *actually* achieved, which can fall
 short of an aggressive target once the ceiling binds.
 
+Each distinct set of samples is measured once (#1849). The graph's loudness stage reads
+the mix and what its limiter left. The ceiling guard, `metadata.json` and `master.encoded`
+take that second reading over, and only a step that changes samples (limit, trim,
+normalise, cut to length, mono sum) is followed by a new one. Every reading is at 8×,
+`normalizeTo`'s included. The one exception: a caller that asks for another
+`options.loudness.truePeakFactor` (nothing in the app does) gets one more pass at that
+factor for `metadata.loudness`. `stemExport.measureOnce.test.ts` counts the passes.
+
 An offline *bounce* through the live patch (`compileOfflineGraph`, #1233) also runs
 the limiter itself, not only the meter: `applyMasterLoudnessOffline` feeds the
 rendered mix through the same `TruePeakLimiter` with the persisted settings, at the

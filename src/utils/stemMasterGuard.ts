@@ -4,14 +4,17 @@
  * The per-track stems are dry on purpose. The master stem is the one file a
  * listener hears, so it must not leave the exporter distorted: it is measured
  * at the same 8× true-peak factor the loudness stage uses, brought under the
- * ceiling when it is over, and measured again on the exact samples that get
- * encoded. A dual-mono sum is written as a mono file instead of being labelled
- * stereo.
+ * ceiling when it is over, and the report describes the exact samples that get
+ * encoded. A pass over a long song is expensive, so a reading is carried along
+ * for as long as the samples it describes stay untouched (#1849). A dual-mono
+ * sum is written as a mono file instead of being labelled stereo.
  */
 import {
     analyzeLoudness,
     applyMasterLoudnessOffline,
     dbToLinear,
+    type LoudnessReport,
+    type MasterLoudnessRenderResult,
 } from '../audio/loudness/offline';
 import { loadLimiterSettings } from '../audio/loudness/settings';
 import type { LimiterSettings } from '../audio/loudness/types';
@@ -24,7 +27,8 @@ const CEILING_TOLERANCE_DB = 0.005;
 /** dB the trim aims below the ceiling so 16-bit rounding cannot lift it back over. */
 const TRIM_MARGIN_DB = 0.01;
 const MAX_TRIM_PASSES = 4;
-const TRUE_PEAK_FACTOR = 8;
+/** True-peak oversampling of every master reading of an export. */
+export const TRUE_PEAK_FACTOR = 8;
 
 /** What a master stem reads at one point of the export. */
 export interface MasterPeakReading {
@@ -60,11 +64,25 @@ export interface MasterStemReport {
     encoded: MasterPeakReading;
 }
 
+/** The guard's one full measurement: loudness and true peak at `TRUE_PEAK_FACTOR`. */
+export function measureMaster(channels: readonly Float32Array[], sampleRate: number): LoudnessReport {
+    return analyzeLoudness(channels, sampleRate, TRUE_PEAK_FACTOR);
+}
+
+/**
+ * What the loudness stage read on the samples it left, for use in place of a
+ * fresh `measureMaster`. Null when there is none, or it was taken at another factor.
+ */
+export function readingAfterStage(stage: MasterLoudnessRenderResult | null | undefined): LoudnessReport | null {
+    return stage?.settings?.detectOversample === TRUE_PEAK_FACTOR ? stage.after : null;
+}
+
+/** Peak summary of `channels`. `reading` is their `measureMaster`; without it they are measured here. */
 export function measureMasterPeak(
     channels: readonly Float32Array[],
     sampleRate: number,
+    reading: Pick<LoudnessReport, 'truePeak' | 'samplePeak'> = measureMaster(channels, sampleRate),
 ): MasterPeakReading {
-    const report = analyzeLoudness(channels, sampleRate, TRUE_PEAK_FACTOR);
     let clippedSamples = 0;
     for (const channel of channels) {
         for (let i = 0; i < channel.length; i += 1) {
@@ -72,7 +90,7 @@ export function measureMasterPeak(
             if (value >= 1 || value <= -1) clippedSamples += 1;
         }
     }
-    return { truePeakDbtp: report.truePeak, samplePeakDb: report.samplePeak, clippedSamples };
+    return { truePeakDbtp: reading.truePeak, samplePeakDb: reading.samplePeak, clippedSamples };
 }
 
 /**
@@ -98,50 +116,55 @@ export interface EnforceCeilingOptions {
     limiter: LimiterSettings;
     /** True when the limiter already ran over these samples (the graph's loudness stage). */
     alreadyLimited: boolean;
+    /** `measureMaster` of exactly these samples, when the caller has it. */
+    reading?: LoudnessReport | null;
 }
 
 export interface EnforceCeilingResult {
     action: Exclude<MasterCeilingAction, 'unlimited'>;
     before: MasterPeakReading;
     after: MasterPeakReading;
+    /** `measureMaster` of the samples as this guard left them. */
+    reading: LoudnessReport;
 }
 
 /**
  * Bring `channels` (in place) to `limiter.ceilingDbtp`. A master that is over
  * and has not been limited goes through the true-peak limiter; whatever
  * overshoot remains after that is removed with a plain gain, which cannot
- * raise a peak. Each step is followed by a fresh measurement.
+ * raise a peak. Samples are measured again only after a step changed them.
  */
 export function enforceMasterCeiling(
     channels: Float32Array[],
     sampleRate: number,
-    { limiter, alreadyLimited }: EnforceCeilingOptions,
+    { limiter, alreadyLimited, reading: known }: EnforceCeilingOptions,
 ): EnforceCeilingResult {
     const ceiling = limiter.ceilingDbtp;
-    const before = measureMasterPeak(channels, sampleRate);
-    let current = before;
+    let reading = known ?? measureMaster(channels, sampleRate);
+    const before = measureMasterPeak(channels, sampleRate, reading);
     let limited = false;
     let trimmed = false;
 
-    const over = (reading: MasterPeakReading) => reading.truePeakDbtp > ceiling + CEILING_TOLERANCE_DB;
+    const over = () => reading.truePeak > ceiling + CEILING_TOLERANCE_DB;
 
-    if (over(current) && !alreadyLimited) {
-        applyMasterLoudnessOffline(channels, sampleRate, limiter);
+    if (over() && !alreadyLimited) {
+        const settings = { ...limiter, detectOversample: TRUE_PEAK_FACTOR };
+        reading = applyMasterLoudnessOffline(channels, sampleRate, settings, reading).after;
         limited = true;
-        current = measureMasterPeak(channels, sampleRate);
     }
 
-    for (let pass = 0; pass < MAX_TRIM_PASSES && over(current); pass += 1) {
-        const gain = dbToLinear(ceiling - current.truePeakDbtp - TRIM_MARGIN_DB);
+    for (let pass = 0; pass < MAX_TRIM_PASSES && over(); pass += 1) {
+        const gain = dbToLinear(ceiling - reading.truePeak - TRIM_MARGIN_DB);
         for (const channel of channels) {
             for (let i = 0; i < channel.length; i += 1) channel[i] *= gain;
         }
         trimmed = true;
-        current = measureMasterPeak(channels, sampleRate);
+        reading = measureMaster(channels, sampleRate);
     }
 
+    const after = limited || trimmed ? measureMasterPeak(channels, sampleRate, reading) : before;
     const action = limited && trimmed ? 'limited+trimmed' : limited ? 'limited' : trimmed ? 'trimmed' : 'held';
-    return { action, before, after: current };
+    return { action, before, after, reading };
 }
 
 /** One least-significant bit of a PCM depth, as a float. */
