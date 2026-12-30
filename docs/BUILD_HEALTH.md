@@ -1,18 +1,16 @@
 # BUILD_HEALTH.md — web_sequencer pipeline hygiene pass
 
-> **Current state (2026-12-28, #1827).** This file is a dated log; the sections below
+> **Current state (2026-12-30).** This file is a dated log; the sections below
 > "What a merge needs" describe the tree on their own dates. Today:
 > - **`ci.yml`:** no job is informational any more. `Lint (strict)` blocks, with its four
 >   rules at 0. The unit tier's two intermittent failures (a stuck MIDI note, the app
 >   mount) were product bugs and are fixed.
-> - **`Playwright E2E` is red on `main`.** The last completed run (`de3f5c5`, run
->   52357831485) has 11 failed: `stage.spec.ts` HDR display and
->   `timeline-recording.spec.ts` 1 ms grid (Chromium), `collab-webrtc.spec.ts:215`,
->   `collab-undo.spec.ts:45` (WebKit), `param-locks.spec.ts` mouse (Firefox) and six
->   `visual-showcase.spec.ts` shots (Firefox). Later runs had not finished.
+> - **`Playwright E2E`** was red on every push to `main` up to `a6e02fb`. The causes and
+>   fixes are in "2026-12-30 E2E: the last red tests" below. Three green pushes in a row
+>   (#1811, #1823) are still to be seen, and `E2E summary` is still to be made a required
+>   check.
 > - **Owed from closed issues:** STAGE HDR has not been seen on a real HDR display and
->   its MSAA cost is not measured on a real GPU (#1814, merged as #1826). #1811 asked
->   for three green pushes in a row of both workflows; E2E has not had one (#1823).
+>   its MSAA cost is not measured on a real GPU (#1814, merged as #1826).
 > - **Emscripten pin: 6.0.13**, recorded in `emscripten/toolchain.json` and nowhere
 >   else. Every em++ script refuses any other `emcc` (`emscripten/toolchain_env.sh`),
 >   and every CI workflow reads the same field.
@@ -391,20 +389,15 @@ Measured on Chromium, 4 cores, idle and beside 2–3 `yes` loops.
 | `collab-webrtc.spec.ts` "PLAY starts both on one bar" | every failing repeat of the old test was the output moving (10–100 ms) between the plan and the first step. With both outputs still, 36 of 36 starts were within 10 ms. The ping/pong offset was off by under 1.5 ms usually, 6.4 ms at worst | test premise | 10 ms from the first step when both outputs stayed within 3 ms of the plan; otherwise the two must come within 10 ms for five steps while neither output moves; no such stretch in 30 s skips the test with the reason (`docs/collab.md`, "Playing together") |
 | same spec, "two people edit" | the relay-leak regex looked for `Vic`, which random base64 ciphertext can contain | test | the names have a space in them |
 | `collab-undo.spec.ts`: paints split into two undo steps | the key presses were further apart than the 500 ms capture window (reproduced at 15× CPU throttling) | test premise | the paints are made while the pointer is held, which holds the group open |
-| `collab-undo.spec.ts`: two Ctrl+Z leave the knob or paint in place | **autosave overwrites newer edits** (below) | product | **not fixed here** |
+| `collab-undo.spec.ts`: two Ctrl+Z leave the knob or paint in place | **autosave overwrites newer edits** (below) | product | fixed afterwards (next section) |
 
 The new timing test fails when the product is broken: with `hold()` disabled it reports
 41 ms apart after the injected 40 ms, and with the start planned 25 ms late it reports
 24.7 ms at the first step.
 
-**Product bug, open.** In a `?collab=local` session, autosave (every 8 s) takes a snapshot
-of the song, and `writeSavedSong` (`src/collab/session.ts`) writes it into the live
-document. Edits made while the snapshot was being saved are reverted under `hyphon:save`,
-which undo does not track, so Ctrl+Z stops at the stale value (knob reads 40–70 instead of
-31). With that write disabled, 12 of 12 throttled runs passed; with it, 3 of 12 failed.
-`collab=webrtc` sessions and the app without the flag are not affected. Proposed fix: for a
-live document already bound to the stores, `writeSavedSong` only flushes. So
-`collab-undo.spec.ts` can still fail on a slow runner, and that failure is real.
+**Product bug, fixed afterwards.** In a `?collab=local` session, autosave (every 8 s) took
+a snapshot of the song and `writeSavedSong` wrote it into the live document, reverting
+edits made while the snapshot was on its way. See the next section.
 
 **Open, unclassified.** Two of 30 repeats under three busy loops, with the first version of
 the new criterion, failed the "held to 10 ms" branch (-19.1 ms and -10.2 ms, outputs moved
@@ -425,3 +418,31 @@ Console: no WASM or worklet errors. Outside the STAGE specs the container has no
 adapter, so the app logs its WebGPU fallbacks. The `localStorage` `SecurityError` in the
 collab run comes from the spec's init script on the blank first document. WebKit and
 Firefox were not run.
+
+## 2026-12-30 E2E: the last red tests
+
+Read from the reports of CI runs 52483130133 (`27c374e`), 52599335632 (`32fd3db`),
+52647205780 and 52726436634 (`a6e02fb`).
+
+| Test | Cause | Kind | Fix |
+|---|---|---|---|
+| Chromium 1 ms grid | every click of a take off by the same amount (-29.4 to 28 ms): PulseAudio's null sink reports an `outputLatency` that moves in 8 ms steps, the app follows it, and the test's fake cable never passes through the output | test depends on the runner | the cable reports a fixed latency; the 1 ms bound is unchanged |
+| Chromium collab start within 10 ms | on the null sink the output moved 19–207 ms against the machine's clock, so since #1860 the bound was skipped | test depends on the runner | the spec runs on Chromium's clock-driven output (`--disable-audio-output`) |
+| found on the way: the same spec, after a reload | Chromium dropped the answerer's `HELLO`, sent before the offerer's channel reported open; the next frame read as a wrong secret and blocked the peer (1 reload in 51) | product | the answerer says nothing before the offerer's `HELLO` (80 of 80 reloads) |
+| WebKit `arrangement.spec.ts` playhead | an overdue step ran after a later one, so the playhead went backwards; the test also began watching after PLAY | product and test | `scheduleAtAudioTime` runs steps in audio-time order; the observer starts first |
+| WebKit `collab-undo.spec.ts` | autosave wrote a stale snapshot into the live document | product | a save takes the store-bound fields from the document |
+| Firefox `param-locks.spec.ts` mouse | the knob drag scrolls the page and the step to hold is under the warning banner; `page.mouse` does not scroll | test | scroll the step into view |
+| Chromium wasm-load-failure shot (passes on retry) | the GPU-knob fallback toast arrives with the sequencer behind the overlay | load-order race | wait for the grid before the shot |
+| `stage.spec.ts` HDR display (red on 3 of the 4 runs) | the STAGE controls hide after 2.5 s without the pointer and the canvas takes the click | test depends on the runner | hover before pressing |
+| Firefox `visual-showcase.spec.ts`, 6 shots | TAP/CLICK wraps the header into a fourth row, MIX, MOD, SET, AWAKE, the centred sampler hint, the TEMPO lane and OFF/LOOP/PUNCH | stale baseline | regenerated from CI renders (7 files) |
+
+`collab-webrtc.spec.ts` "two people edit" was already fixed by #1860.
+
+Collab starts on the clock-driven output, 4 cores: 6 runs in a row, 18 measurements, at most
+2.8 ms apart, outputs moved at most 0.4 ms, none skipped.
+
+**Left as it is.** In Firefox at 1280×720 the four-row header leaves the arrangement panel
+showing its TEMPO lane only; the track lanes need scrolling.
+
+**Not verified.** On a real Linux desktop whose reported `outputLatency` wanders, takes move
+with it. Whether that is right depends on the report being true.
