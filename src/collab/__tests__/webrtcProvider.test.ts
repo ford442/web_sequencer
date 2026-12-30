@@ -6,9 +6,10 @@ import { LIMITS, TokenBucket } from '../providers/webrtc/limits';
 import {
     createRoomSecret, decodeRoomSecret, deriveRoomKeys, encodeRoomSecret, type RoomKeys, type RoomSecret,
 } from '../providers/webrtc/roomKeys';
+import { PeerLink, type ChannelBinding, type LinkPeer, type PeerChannel } from '../providers/webrtc/peerLink';
 import { sdpFingerprints } from '../providers/webrtc/rtcConnector';
 import { MESSAGE, Reassembler, frames } from '../providers/webrtc/wire';
-import { createRoomHub, hostile, type RoomHub } from './roomHub';
+import { createChannelPair, createRoomHub, hostile, type RoomHub } from './roomHub';
 
 let secret: RoomSecret;
 let editor: RoomKeys;
@@ -294,5 +295,36 @@ describe('wire', () => {
         const a = 'v=0\r\na=fingerprint:sha-256 AB:CD\r\nm=application\r\na=fingerprint:SHA-256 ab:cd\r\n';
         expect(sdpFingerprints(a)).toBe('sha-256 AB:CD');
         expect(sdpFingerprints('v=0')).toBe('');
+    });
+});
+
+describe('the handshake', () => {
+    it('loses nothing to an offerer that only starts listening after the answerer has its channel', async () => {
+        const [offering, answering] = createChannelPair({ sent: [], tamper: null });
+        const violations: unknown[] = [];
+        const link = (channel: PeerChannel, side: ChannelBinding['side'], clientId: number) => {
+            const ready = vi.fn((_peer: LinkPeer) => true);
+            const peerLink = new PeerLink({
+                channel,
+                binding: { side, offerer: 'sha-256 a', answerer: 'sha-256 b' },
+                keys: editor,
+                clientId,
+                handlers: { onReady: ready, onMessage: () => {}, onClosed: (violation) => void violations.push(violation) },
+            });
+            return { peerLink, ready };
+        };
+
+        const answerer = link(answering, 'answerer', 2);
+        // Whatever the answerer says now reaches nobody.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const offerer = link(offering, 'offerer', 1);
+
+        await vi.waitFor(() => {
+            expect(offerer.ready).toHaveBeenCalled();
+            expect(answerer.ready).toHaveBeenCalled();
+        });
+        expect(violations).toEqual([]);
+        offerer.peerLink.close();
+        answerer.peerLink.close();
     });
 });

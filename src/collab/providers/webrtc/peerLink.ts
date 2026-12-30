@@ -126,10 +126,15 @@ export class PeerLink {
         this.handshakeTimer = setTimeout(() => this.fail(new PeerViolation('handshake-timeout')), LIMITS.handshakeMs);
         this.channel.onMessage = this.onFrame;
         this.channel.onClose = () => this.finish(null);
-        const hello = this.sendHello();
-        // Nothing is read before our own HELLO exists: the transcript needs both.
-        this.inbound = hello;
-        hello.catch((err: unknown) => this.fail(err));
+        // The offerer speaks first. Chromium can drop what reaches an offerer
+        // whose channel has not reported open yet, so the answerer says nothing
+        // until it has the offerer's HELLO, which proves that it has.
+        if (this.binding.side === 'offerer') {
+            const hello = this.sendHello();
+            // Nothing is read before our own HELLO exists: the transcript needs both.
+            this.inbound = hello;
+            hello.catch((err: unknown) => this.fail(err));
+        }
     }
 
     /**
@@ -214,6 +219,7 @@ export class PeerLink {
         const { side, offerer, answerer } = this.binding;
         const hello = await openRandom(this.keys.helloKey, frame, this.helloAad(other(side)));
         if (!hello) throw new PeerViolation('bad-secret');
+        if (side === 'answerer') await this.sendHello();
         if (hello[0] !== PROTOCOL_VERSION) throw new PeerViolation('version', `peer speaks ${hello[0]}`);
         const mine = this.myHello;
         if (hello.byteLength !== HELLO_BYTES || !mine) throw new PeerViolation('malformed', 'hello');

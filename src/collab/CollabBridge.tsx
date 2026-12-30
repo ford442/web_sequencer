@@ -19,6 +19,7 @@
 import { Suspense, lazy, useEffect, type ReactNode } from 'react';
 import { AUTOSAVE_PROJECT_ID, projectStore } from '@/services/ProjectStore';
 import type { CollabMode } from './collabQuery';
+import { BOUND_SONG_FIELDS } from './appBindings';
 import { exposeCollabSession } from './debugHandle';
 import { liveProject } from './liveProject';
 import { bindPeerCursors, peerColor, peerColors } from './peerCursors';
@@ -48,6 +49,7 @@ function acquire(): SharedSession {
             promise: openCollabSession({
                 projectId,
                 store: projectStore,
+                storeFields: BOUND_SONG_FIELDS,
                 connect: (doc) => createLocalProvider(doc, { room: `project:${projectId}` }),
             }),
         };
