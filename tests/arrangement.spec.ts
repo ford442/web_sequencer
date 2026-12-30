@@ -37,18 +37,25 @@ test('ARR: add a kick clip, play the arrangement, playhead moves, kick on clip s
     await expect(arm).toHaveAttribute('aria-pressed', 'true');
 
     await page.evaluate(() => { window.__HYPHON_E2E_DRUM_HITS__ = []; });
-    await startPlaybackAndAwaitClock(page);
 
-    // Collect playhead positions in-page so no step is missed between round trips.
+    // Collect playhead positions in-page so no step is missed between round trips, from before PLAY:
+    // a slow browser can be several steps in by the time the clock check returns. The old values keep
+    // every step when a busy page moves the playhead more than once before the observer runs.
     const playhead = page.getByTestId('arrangement-playhead');
     await playhead.evaluate((el) => {
         const steps: number[] = [];
         (window as Window & { __ARR_SEEN__?: number[] }).__ARR_SEEN__ = steps;
-        new MutationObserver(() => {
-            const s = Number((el as HTMLElement).dataset.step ?? -1);
+        const see = (value: string | null) => {
+            const s = Number(value ?? -1);
             if (s >= 0 && steps[steps.length - 1] !== s) steps.push(s);
-        }).observe(el, { attributes: true, attributeFilter: ['data-step'] });
+        };
+        new MutationObserver((records) => {
+            for (const record of records.slice(1)) see(record.oldValue);
+            see((el as HTMLElement).getAttribute('data-step'));
+        }).observe(el, { attributes: true, attributeFilter: ['data-step'], attributeOldValue: true });
     });
+    await startPlaybackAndAwaitClock(page);
+
     await expect
         .poll(() => playhead.evaluate((el) => Number((el as HTMLElement).dataset.step ?? -1)), {
             timeout: 20_000,
