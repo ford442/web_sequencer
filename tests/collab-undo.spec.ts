@@ -56,17 +56,22 @@ test.describe('two tabs on ?collab=local', () => {
             await expect.poll(() => a.evaluate(() => window.__HYPHON_COLLAB__!.peers())).toContain(bId);
             await expect.poll(() => songJson(b)).toBe(await songJson(a));
 
-            // Tab A paints eight empty open-hat steps (eight quick presses: one step).
+            // Tab A paints eight empty open-hat steps as one gesture, with the pointer held down as
+            // for a drag. Key presses alone are one undo step only when they are less than the
+            // 500 ms capture window apart, and how fast a runner delivers them is not under test.
             const steps = (await readSong(a)).pattern.openHat.steps
                 .map((step, i) => (step === null ? i : -1))
                 .filter((i) => i >= 0)
                 .slice(0, 8);
             expect(steps).toHaveLength(8);
+            await a.mouse.move(1, 1); // the page's corner: nothing there takes a pointer
+            await a.mouse.down();
             for (const i of steps) {
                 const cell = a.getByTestId(`step-openHat-${i}`);
                 await cell.focus();
                 await a.keyboard.press('Enter');
             }
+            await a.mouse.up();
             await expect.poll(() => paintedSteps(b, steps)).toEqual(steps);
 
             // Tab A drags the first CUTOFF knob up.

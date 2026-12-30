@@ -381,3 +381,47 @@ Baselines are refreshed from the `visual-report` artifact the E2E workflow now u
 
 The 2026-12-27 entry above says of the mount test that "nothing was stuck". It was.
 
+
+## 2026-12-30 E2E: the collab timing and undo tests (#1801)
+
+Measured on Chromium, 4 cores, idle and beside 2–3 `yes` loops.
+
+| Test | Finding | Wrong side | Fix |
+|---|---|---|---|
+| `collab-webrtc.spec.ts` "PLAY starts both on one bar" | every failing repeat of the old test was the output moving (10–100 ms) between the plan and the first step. With both outputs still, 36 of 36 starts were within 10 ms. The ping/pong offset was off by under 1.5 ms usually, 6.4 ms at worst | test premise | 10 ms from the first step when both outputs stayed within 3 ms of the plan; otherwise the two must come within 10 ms for five steps while neither output moves; no such stretch in 30 s skips the test with the reason (`docs/collab.md`, "Playing together") |
+| same spec, "two people edit" | the relay-leak regex looked for `Vic`, which random base64 ciphertext can contain | test | the names have a space in them |
+| `collab-undo.spec.ts`: paints split into two undo steps | the key presses were further apart than the 500 ms capture window (reproduced at 15× CPU throttling) | test premise | the paints are made while the pointer is held, which holds the group open |
+| `collab-undo.spec.ts`: two Ctrl+Z leave the knob or paint in place | **autosave overwrites newer edits** (below) | product | **not fixed here** |
+
+The new timing test fails when the product is broken: with `hold()` disabled it reports
+41 ms apart after the injected 40 ms, and with the start planned 25 ms late it reports
+24.7 ms at the first step.
+
+**Product bug, open.** In a `?collab=local` session, autosave (every 8 s) takes a snapshot
+of the song, and `writeSavedSong` (`src/collab/session.ts`) writes it into the live
+document. Edits made while the snapshot was being saved are reverted under `hyphon:save`,
+which undo does not track, so Ctrl+Z stops at the stale value (knob reads 40–70 instead of
+31). With that write disabled, 12 of 12 throttled runs passed; with it, 3 of 12 failed.
+`collab=webrtc` sessions and the app without the flag are not affected. Proposed fix: for a
+live document already bound to the stores, `writeSavedSong` only flushes. So
+`collab-undo.spec.ts` can still fail on a slow runner, and that failure is real.
+
+**Open, unclassified.** Two of 30 repeats under three busy loops, with the first version of
+the new criterion, failed the "held to 10 ms" branch (-19.1 ms and -10.2 ms, outputs moved
+under 3 ms). They did not recur in 88 later loaded repeats. Either the output moved between
+the two points the test samples, or `watchStart` nudged on a single reading.
+
+The week's merges, Chromium, once each:
+
+| Spec | Result |
+|---|---|
+| `release-smoke.spec.ts` | 8 passed, 1 skipped |
+| `param-locks.spec.ts` (#1824) | 2 passed |
+| `timeline-recording.spec.ts` (#1825) | 3 passed |
+| `stage.spec.ts`, `stage-export.spec.ts` (#1809, #1826) | 5 and 2 passed (software WebGPU) |
+| MIDI out (#1807) | no E2E spec; unit tests only, passing |
+
+Console: no WASM or worklet errors. Outside the STAGE specs the container has no WebGPU
+adapter, so the app logs its WebGPU fallbacks. The `localStorage` `SecurityError` in the
+collab run comes from the spec's init script on the blank first document. WebKit and
+Firefox were not run.

@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { startSignalServer, type SignalServer } from '../tools/collab-signal/server.mjs';
 import { initializeHyphonAudio } from './helpers/boot';
+import { comesBack, forget, heard, listenToClock, startsTogether } from './helpers/roomClock';
 
 /**
  * Rooms between machines (#1597 P3 and the P5 groundwork), `?collab=webrtc`:
@@ -15,6 +16,9 @@ import { initializeHyphonAudio } from './helpers/boot';
 test.skip(({ browserName }) => browserName !== 'chromium', 'rooms are tested in Chromium');
 
 const QUERY = 'e2e=1&chassis=off&collab=webrtc';
+
+/** With a space, which the relay's base64 cannot spell by chance: three letters of it can be anything. */
+const NAMES = { ann: 'Ann Lee', bob: 'Bob Ray', vic: 'Vic Day' };
 
 interface RoomSong {
     tempo: number;
@@ -96,7 +100,7 @@ test('two people edit one song at once; each sees the other and undoes only thei
     try {
         const a = await ann.newPage();
         await a.goto(`/?${QUERY}`);
-        const links = await share(a, 'Ann');
+        const links = await share(a, NAMES.ann);
         const ownTempo = (await readSong(a)).tempo;
 
         // Opening the link connects to nobody.
@@ -104,7 +108,7 @@ test('two people edit one song at once; each sees the other and undoes only thei
         await b.goto(`/?${QUERY}${links.edit}`);
         await expect(room(b).getByRole('button', { name: 'JOIN' })).toBeVisible();
         expect(relay.stats().sockets).toBe(1);
-        await join(b, 'Bob');
+        await join(b, NAMES.bob);
         await expect.poll(() => songJson(b).catch(() => '')).toBe(await songJson(a));
 
         // Presence: names, and what the other is on.
@@ -150,7 +154,7 @@ test('two people edit one song at once; each sees the other and undoes only thei
         // Somebody with the other link sees it all, and changes nothing.
         const v = await vic.newPage();
         await v.goto(`/?${QUERY}${links.view}`);
-        await join(v, 'Vic');
+        await join(v, NAMES.vic);
         await expect.poll(() => songJson(v).catch(() => '')).toBe(await songJson(a));
         await expect(a.getByTestId('room-peers').getByRole('listitem').filter({ hasText: 'Vic' })).toContainText('viewing');
         await expect(room(v).getByRole('button', { name: 'COPY LINK TO EDIT' })).toHaveCount(0);
@@ -170,47 +174,19 @@ test('two people edit one song at once; each sees the other and undoes only thei
         // What the relay saw: enough to connect three people, and none of it readable.
         const seen = relayed.join('\n');
         expect(relayed.length).toBeGreaterThan(10);
-        expect(seen).not.toMatch(/candidate|fingerprint|ice-ufrag|openHat|tempo|pattern|Ann|Bob|Vic/);
+        expect(seen).not.toMatch(/candidate|fingerprint|ice-ufrag|openHat|tempo|pattern/);
+        for (const name of Object.values(NAMES)) expect(seen).not.toContain(name);
         for (const link of [links.edit, links.view]) expect(seen).not.toContain(link.slice('#room=e.'.length, 40));
     } finally {
         await Promise.all([ann.close(), bob.close(), vic.close()]);
     }
 });
 
-interface HeardStep {
-    absStep: number;
-    /** When it comes out of the speaker, on the machine's clock. */
-    at: number;
-}
-
-declare global {
-    interface Window {
-        __heard?: HeardStep[];
-    }
-}
-
-/**
- * Notes when each step the clock worklet schedules will be heard, from the
- * browser's own account of its output and not from anything the room code measures.
- */
-function listenToClock(): void {
-    const heard: HeardStep[] = (window.__heard = []);
-    const Native = window.AudioWorkletNode;
-    window.AudioWorkletNode = class extends Native {
-        constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
-            super(context, name, options);
-            if (name !== 'clock-processor') return;
-            this.port.addEventListener('message', ({ data }: MessageEvent<{ type?: string; audioTime: number; absStep: number }>) => {
-                if (data.type !== 'step') return;
-                const { contextTime = 0, performanceTime = 0 } = (context as AudioContext).getOutputTimestamp();
-                heard.push({
-                    absStep: data.absStep,
-                    at: performance.timeOrigin + performanceTime + (data.audioTime - contextTime) * 1000,
-                });
-            });
-        }
-    };
-}
+/** Measurements of this worker that the machine's audio gave no answer to. */
+let unanswered = 0;
+test.afterAll(() => {
+    if (unanswered > 0) console.log(`[collab-webrtc] measurements with no quiet stretch: ${unanswered}`);
+});
 
 test('PLAY starts both on one bar, STOP stops both, and somebody who comes later falls in', async ({ browser, playwright, launchOptions }) => {
     // Two audio engines in one browser process crash it (see playwright.config.ts).
@@ -225,38 +201,34 @@ test('PLAY starts both on one bar, STOP stops both, and somebody who comes later
         await join(b, 'Bob');
         await expect.poll(() => peers(b)).toBe(1);
 
-        const heard = (page: Page) => page.evaluate(() => window.__heard!);
-        const forget = () => Promise.all([a, b].map((page) => page.evaluate(() => void (window.__heard!.length = 0))));
         const playing = (page: Page) => page.getByRole('button', { name: 'Stop Playback', exact: true });
-        /** How far apart the two hear the first step that both play. */
-        const apart = async () => {
-            await expect.poll(async () => Math.min((await heard(a)).length, (await heard(b)).length), { timeout: 30_000 }).toBeGreaterThan(2);
-            const [inA, inB] = [await heard(a), await heard(b)];
-            const first = Math.max(inA[0].absStep, inB[0].absStep);
-            expect(first % 16).toBe(0);
-            const at = (steps: HeardStep[]) => steps.find((step) => step.absStep === first)!.at;
-            const ms = at(inB) - at(inA);
-            test.info().annotations.push({ type: 'apart', description: `${ms.toFixed(2)} ms at step ${first}` });
-            return Math.abs(ms);
-        };
+        const unclear: string[] = [];
+        const told = (answered: boolean, what: string) => void (answered || unclear.push(what));
 
         // The offset between the two clocks takes a few round trips.
         await a.waitForTimeout(1500);
-        await forget();
+        await forget([a, b]);
         await a.getByRole('button', { name: 'Start Playback', exact: true }).click();
-        expect(await apart()).toBeLessThanOrEqual(10);
+        told(await startsTogether(a, b, 'Ann starts'), 'Ann starts');
+        // Whatever the machine does on its own: a browser that falls behind is brought back.
+        told(await comesBack(a, b, 40, 'Bob falls 40 ms behind'), 'Bob falls behind');
 
         await playing(b).click();
         await expect(playing(a)).toBeHidden();
         await expect(playing(b)).toBeHidden();
 
         // Bob starts this time, and Ann comes back in the middle of it after a reload.
-        await forget();
+        await forget([a, b]);
         await b.getByRole('button', { name: 'Start Playback', exact: true }).click();
-        expect(await apart()).toBeLessThanOrEqual(10);
+        told(await startsTogether(a, b, 'Bob starts'), 'Bob starts');
+        await b.evaluate(() => void (window.__plans!.length = 0)); // Bob plans nothing when Ann comes back.
         await initializeHyphonAudioAgain(a);
-        expect(await apart()).toBeLessThanOrEqual(10);
+        told(await startsTogether(a, b, 'Ann comes back'), 'Ann comes back');
         expect((await heard(a))[0].absStep).toBeGreaterThan(0);
+
+        // Everything above that could be judged passed; what could not be is no pass.
+        unanswered += unclear.length;
+        test.skip(unclear.length > 0, `the audio outputs never held still (${unclear.join(', ')})`);
     } finally {
         await Promise.all([ann.close(), bob.close()]);
         await second.close();

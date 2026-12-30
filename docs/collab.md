@@ -321,7 +321,23 @@ To land on the same moment, a browser needs three things:
    is corrected (`nudge`) if the output skips before that step is heard.
 
 Measured with two browser processes on one machine: 0 to 4 ms apart, also for somebody who joins later.
-`tests/collab-webrtc.spec.ts` holds both to 10 ms.
+
+`tests/collab-webrtc.spec.ts` holds two such processes to 10 ms on the first step both play, wherever
+that step could have been in time. A busy machine's output moves against its own clock, and a start
+planned before it moved is late by as much, whatever the room does. So the test notes, from the
+browser's `getOutputTimestamp()`, where each output stood when the start was planned and at every
+step since (`tests/helpers/roomClock.ts`):
+
+- **Both outputs within 3 ms of the plan** for the first three steps (for a browser already playing:
+  still since five steps before): the first step is within 10 ms, or the test fails.
+- **Either moved:** the room has to bring them within 10 ms, for five steps, while neither output
+  moves. It fails when both held still for 72 steps (long enough to close 100 ms in 15 ms nudges)
+  and the two are still apart.
+- **Neither happened in 30 s:** the test ends as *skipped*, with the reason, not as passed, and
+  prints how many measurements had no answer.
+
+It also puts one browser's clock 40 ms late on purpose and requires the other rule: the room brings
+it back.
 
 After the start each browser runs on its own audio clock, and holds it to the run. No two clocks run
 exactly alike (20 parts per million is 12 ms in ten minutes), and an output that skips a buffer is late
